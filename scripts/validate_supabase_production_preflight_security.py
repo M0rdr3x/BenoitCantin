@@ -420,7 +420,7 @@ def validate_text(text: str) -> list[str]:
         dry_line = '          (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-after.txt" 2>&1'
         if (text.splitlines().count(live_line) != 1
                 or not all(has_exact_line(final, line) for line in (
-                    '        id: final_verify', APPLY_STEP_GUARD, '          set -euo pipefail',
+                    '        id: final_verify', '        ' + APPLY_STEP_GUARD, '          set -euo pipefail',
                     dry_line, live_line, final_success))
                 or not 0 <= final.find(dry_line) < final.find(live_line) < final.find(final_success)
                 or not final.rstrip().endswith(final_success.strip())):
