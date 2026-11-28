@@ -607,6 +607,31 @@ def test_home_session_visibility(browser):
         context.close()
 
 
+def test_touch_tablet_rendering(browser):
+    """Rendu tactile sans filtres coûteux, avec focus clavier toujours visible."""
+    context=browser.new_context(viewport={"width":820,"height":600},
+        has_touch=True, reduced_motion="reduce", service_workers="block", locale="fr-CA")
+    try:
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        for width in (768,820,1020):
+            page.set_viewport_size({"width":width,"height":600})
+            # Certains moteurs de test ne simulent pas pointer:coarse.
+            if page.evaluate("() => matchMedia('(pointer:coarse)').matches"):
+                verify(page.locator(".sinjira-orbit img").evaluate("(e)=>getComputedStyle(e).filter")=="none",
+                       f"filtre du logo tactile à {width}px")
+                for selector in (".site-header",".manifesto-panel",".feature-panel"):
+                    verify(page.locator(selector).evaluate("(e)=>{const s=getComputedStyle(e);return (s.backdropFilter||s.webkitBackdropFilter||'none')==='none'}"),
+                           f"flou tactile {selector} à {width}px")
+            orbit=page.locator(".sinjira-orbit")
+            orbit.focus()
+            verify(orbit.evaluate("(e)=>getComputedStyle(e).transform==='none'"),
+                   "zoom malgré la réduction du mouvement")
+            verify(not geometry(page)["overflow"],f"débordement tablette à {width}px")
+    finally:
+        context.close()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
@@ -632,6 +657,7 @@ def run():
             test_home_partial_stylesheet_failure(browser)
             test_home_session_intent(browser)
             test_home_session_visibility(browser)
+            test_touch_tablet_rendering(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")

@@ -90,6 +90,11 @@ def main() -> int:
                 ":focus-visible", "prefers-reduced-motion"):
         if key not in css:
             errors.append(f"Ergonomie/accessibilité CSS manquante: {key}")
+    for marker in ("@media(min-width:701px) and (max-width:1020px) and (pointer:coarse)", "@media(hover:none)", "transform:none;transition:none"):
+        if marker not in css:
+            errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
+    if "home-sinjira-only-v1.css?v=1.1.9" not in home:
+        errors.append("Version CSS accueil non actualisée.")
     if ".home-sinjira-only" not in css:
         errors.append("CSS global non isolé sous home-sinjira-only.")
 
