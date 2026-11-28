@@ -105,6 +105,9 @@ def require_step_env(errors: list[str], job: str, name: str, required: tuple[str
     if "\n        env:\n" not in block:
         errors.append(f"L'étape distante n'a pas d'env local: {name}")
         return
+    shell = block.partition("        run: |\n")[2]
+    if not shell.startswith("          set -euo pipefail\n          umask 077\n"):
+        errors.append(f"Permissions temporaires privées obligatoires: {name}")
     for key in required:
         if f"          {key}:" not in block:
             errors.append(f"Secret/env {key} non borné à l'étape: {name}")
@@ -150,6 +153,22 @@ def validate_text(text: str) -> list[str]:
                 block.find("- name: Vérifier le commit exact du workflow") <
                 block.find("- name: Configurer Python")):
             errors.append(f"Ordre de vérification du commit exact invalide: {job_name}")
+
+    # Cleanup must remain unconditional and after every privileged operation.
+    for job_name in ("remote-preflight", "apply-production"):
+        job = jobs[job_name]
+        cleanup = step_block(job, "Nettoyer les diagnostics privilégiés temporaires")
+        summary_name = "ÉTAT PRÉVOL DISTANT" if job_name == "remote-preflight" else "ÉTAT PRODUCTION"
+        cleanup_line = '          rm -f -- "$RUNNER_TEMP"/sinjira-*.txt "$RUNNER_TEMP"/sinjira-migration-history*.json'
+        if not all(has_exact_line(cleanup, line) for line in (
+            "        if: ${{ always() }}", "          set -euo pipefail", cleanup_line,
+        )):
+            errors.append(f"Nettoyage privé obligatoire: {job_name}")
+        last = "Prévisualiser les migrations sans modifier la production" if job_name == "remote-preflight" else "Vérifier l'historique et le dry-run après déploiement"
+        if not (0 <= job.find("- name: " + last) <
+                job.find("- name: Nettoyer les diagnostics privilégiés temporaires") <
+                job.find("- name: " + summary_name)):
+            errors.append(f"Ordre du nettoyage privé invalide: {job_name}")
 
     # The public repository must never publish raw privileged CLI diagnostics.
     diagnostics = (
