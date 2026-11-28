@@ -170,9 +170,22 @@ def validate_text(text: str) -> list[str]:
                 job.find("- name: " + summary_name)):
             errors.append(f"Ordre du nettoyage privé invalide: {job_name}")
 
+    audit_line = '          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"'
+    for job_name, name in (
+        ("remote-preflight", "Auditer l’inventaire Edge Functions de production"),
+        ("apply-production", "Vérifier les Edge Functions déployées"),
+    ):
+        block = step_block(jobs[job_name], name)
+        if not has_exact_line(block, audit_line) or "grep " in block or "supabase functions list" in block:
+            errors.append(f"Inventaire Edge exact obligatoire: {job_name}")
+    if text.splitlines().count(audit_line) != 2:
+        errors.append("Inventaire Edge exact obligatoire aux deux frontières.")
+    if text.splitlines().count("          python scripts/audit_remote_edge_inventory.py --self-test") != 2:
+        errors.append("Auto-test local de l'inventaire Edge obligatoire.")
+    if text.count("      - 'scripts/audit_remote_edge_inventory.py'") != 2:
+        errors.append("Déclencheurs de l'inventaire Edge obligatoires.")
     # The public repository must never publish raw privileged CLI diagnostics.
     diagnostics = (
-        "          supabase functions list --project-ref \"$PROJECT_ID\" > \"$RUNNER_TEMP/sinjira-functions-before.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > \"$RUNNER_TEMP/sinjira-db-lint-before.txt\" 2>&1",
         "          (cd .prod-workspace && supabase migration list --linked --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-migrations-before.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db push --linked --dry-run --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-dry-run.txt\" 2>&1",
@@ -180,7 +193,6 @@ def validate_text(text: str) -> list[str]:
         "          (cd .prod-workspace && supabase migration list --linked --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-migrations-approval.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db push --linked --dry-run --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-dry-run-approval.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > \"$RUNNER_TEMP/sinjira-db-lint-after.txt\" 2>&1",
-        "          supabase functions list --project-ref \"$PROJECT_ID\" > \"$RUNNER_TEMP/sinjira-functions.txt\" 2>&1",
         "          (cd .prod-workspace && supabase migration list --linked --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-migrations-after.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db push --linked --dry-run --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-dry-run-after.txt\" 2>&1",
     )
