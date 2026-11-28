@@ -355,6 +355,35 @@ def check_app(playwright):
         browser.close()
 
 
+def check_community_layout(playwright):
+    # Page réelle, scripts désactivés : aucun compte et aucun accès distant.
+    browser = getattr(playwright, ENGINE).launch()
+    try:
+        ctx = browser.new_context(java_script_enabled=False, locale="fr-CA",
+                                  viewport={"width":390,"height":780})
+        try:
+            ctx.route("**/*", lambda route: route.continue_() if
+                      route.request.url.startswith(BASE) else route.abort())
+            page = ctx.new_page()
+            page.goto(urljoin(BASE, "compte/communaute.html"), wait_until="load")
+            for width in (240,320,390,768,1024,1440):
+                page.set_viewport_size({"width":width,"height":780})
+                state=page.evaluate("""() => ({
+                    overflow:document.documentElement.scrollWidth>innerWidth+2,
+                    links:[...document.querySelectorAll('.v25-social-nav a,.v25-community-jump a')]
+                      .map(a=>({h:a.getBoundingClientRect().height,w:a.getBoundingClientRect().width})),
+                    composer:document.querySelector('[data-real-post-form]').getBoundingClientRect().width
+                })""")
+                verify(not state["overflow"], f"communauté déborde à {width}px : {state}")
+                verify(len(state["links"])==8 and all(a["h"]>=47.5 and a["w"]>=44 for a in state["links"]),
+                       f"navigation sociale masquée ou trop petite à {width}px : {state}")
+                verify(state["composer"]>0, "compositeur inaccessible")
+        finally:
+            ctx.close()
+    finally:
+        browser.close()
+
+
 def run():
     verify(ENGINE in {"chromium","firefox","webkit"}, "navigateur non autorisé")
     with sync_playwright() as playwright:
@@ -380,6 +409,7 @@ def run():
         finally:
             browser.close()
         check_app(playwright)
+        check_community_layout(playwright)
     print(f"OK {ENGINE}: dock et PWA mobiles, zoom, ARIA, site social, sans authentification")
 
 
