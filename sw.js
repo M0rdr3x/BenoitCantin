@@ -1,5 +1,5 @@
 /* Cache hors ligne réservé aux ressources publiques (pas de réponses privées/dynamiques). */
-const CACHE='benoitcantin-v24-4-95-public-21';
+const CACHE='benoitcantin-v24-4-95-public-22';
 const CORE=[
   '/','/offline.html','/manifest.webmanifest','/transparence-ia.html',
   '/assets/css/site-personality-v25.css','/assets/css/sinjira-universe-nav-v2.css',
@@ -46,7 +46,13 @@ async function installPublicCache(){
       entries.push(...batch.map(result=>result.value));
     }
     const cache=await caches.open(CACHE);
-    await Promise.all(entries.map(([request,response])=>cache.put(request,response)));
+    // Éviter un pic d'écritures simultanées et attendre la fin de chaque
+    // lot avant nettoyage : une écriture tardive ne doit pas recréer le cache.
+    for(let offset=0;offset<entries.length;offset+=batchSize){
+      const batch=await Promise.allSettled(entries.slice(offset,offset+batchSize).map(async ([request,response])=>cache.put(request,response)));
+      const failed=batch.find(result=>result.status==='rejected');
+      if(failed)throw failed.reason;
+    }
   }catch(error){
     await caches.delete(CACHE);
     throw error;
