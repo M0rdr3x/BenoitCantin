@@ -165,12 +165,19 @@ def validate_text(text: str) -> list[str]:
         "          (cd .prod-workspace && supabase migration list --linked --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-migrations-after.txt\" 2>&1",
         "          (cd .prod-workspace && supabase db push --linked --dry-run --password \"$SUPABASE_DB_PASSWORD\") > \"$RUNNER_TEMP/sinjira-dry-run-after.txt\" 2>&1",
     )
+    diagnostics += (
+        '          (cd .prod-workspace && supabase db push --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-db-apply.txt" 2>&1',
+        '          (cd .prod-workspace && supabase functions deploy --project-ref "$PROJECT_ID" --use-api) > "$RUNNER_TEMP/sinjira-edge-deploy.txt" 2>&1',
+    )
+    fetch_line = '          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1'
+    if sum(line == fetch_line for line in text.splitlines()) != 3:
+        errors.append("Sortie de récupération privilégiée non confinée.")
     for command in diagnostics:
-        if text.count(command) != 1:
+        if text.splitlines().count(command) != 1:
             errors.append("Sortie de diagnostic privilégiée non confinée.")
-    if re.search(r"(?m)^\s*(?:cat|tail|head|less|more)\b[^\n]*sinjira-[^\n]*\.txt", text):
+    if re.search(r"(?m)^\s*(?:cat|tail|head|less|more)\b[^\n]*(?:sinjira-[^\n]*\.txt|fetch\.log)", text):
         errors.append("Publication brute de diagnostics de production interdite.")
-    if re.search(r"(?m)^\s*[^#\n]*supabase (?:db lint|migration list|db push --linked --dry-run|functions list)[^\n]*\|\s*tee\b", text):
+    if re.search(r"(?m)^\s*[^#\n]*supabase (?:db lint|migration list|db push --linked|functions list|functions deploy|migration fetch)[^\n]*\|\s*tee\b", text):
         errors.append("Publication brute de diagnostics de production interdite.")
 
     uses = re.findall(r"(?m)^\s*-?\s*uses:\s+(\S+)", text)
