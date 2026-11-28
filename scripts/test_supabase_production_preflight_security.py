@@ -82,6 +82,20 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
             changed[i] = changed[i].replace("        if: ${{ always() }}", "        if: ${{ success() }}", 1)
             self.assertRejected(step.join(changed), "Nettoyage privé obligatoire")
 
+    def test_exact_edge_inventory_required_at_both_boundaries(self):
+        marker = '          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"'
+        parts = self.valid.split(marker)
+        self.assertEqual(len(parts), 3)
+        for i in range(2):
+            for bad in ("          echo skipped", marker + " || true",
+                        '          grep -Fq "$name" "$RUNNER_TEMP/inventory.txt"'):
+                with self.subTest(boundary=i, mutation=bad):
+                    self.assertRejected(marker.join(parts[:i+1]) + bad + marker.join(parts[i+1:]),
+                                        "Inventaire Edge exact obligatoire")
+        check = "          python scripts/audit_remote_edge_inventory.py --self-test"
+        self.assertRejected(self.valid.replace(check, "          echo skipped", 1),
+                            "Auto-test local de l'inventaire Edge obligatoire")
+
     def test_diagnostics_must_remain_private(self):
         marker = '> "$RUNNER_TEMP/sinjira-db-lint-before.txt" 2>&1'
         self.assertIn(marker, self.valid)
