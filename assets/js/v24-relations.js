@@ -83,17 +83,63 @@ redeemButton?.addEventListener('click',async()=>{
 });
 
 if(form&&list){
-  let ready=true;
-  function setFormReady(value){ready=value;for(const el of form.elements){if(el.type==='submit'||el.tagName==='BUTTON')el.disabled=!value}}
-  async function render(){
-    const {data,error}=await s.from('family_relationships').select('*').eq('owner_user_id',user.id).order('created_at',{ascending:true});
-    if(error){ready=!serverMissing(error);setFormReady(ready);list.innerHTML=serverMissing(error)?'<div class="v2433-server-note"><strong>Relations privées en préparation</strong><br>Le serveur doit encore être synchronisé pour cette section.</div>':'<div class="v24-empty">Impossible de charger vos relations privées.</div>';return}
-    setFormReady(true);const rows=Array.isArray(data)?data:[];
-    list.innerHTML=rows.length?rows.map(x=>`<article class="v24-panel"><strong>${escapeHtml(x.relationship_type)}</strong><p>${escapeHtml(x.relative_name)}</p>${x.since_date?`<small>Depuis ${escapeHtml(x.since_date)}</small>`:''}<div class="hero-actions"><button class="btn btn-secondary btn-small" type="button" data-delete-relation="${x.id}">Retirer</button></div></article>`).join(''):'<div class="v24-empty">Aucune relation enregistrée.</div>';
-    list.querySelectorAll('[data-delete-relation]').forEach(b=>b.addEventListener('click',async()=>{if(!confirm('Retirer cette relation de votre profil privé?'))return;const {error}=await s.from('family_relationships').delete().eq('id',b.dataset.deleteRelation).eq('owner_user_id',user.id);if(error){setStatus(status,'Impossible de retirer cette relation.','error');return}await render()}));
+  let ready=false,busy=false,refreshRequired=false;
+  function syncControls(){
+    const locked=!ready||busy||refreshRequired;
+    for(const el of form.elements)el.disabled=locked;
+    for(const button of list.querySelectorAll('[data-delete-relation]'))button.disabled=locked;
+    form.setAttribute('aria-busy',String(busy));
   }
-  form.addEventListener('submit',async e=>{e.preventDefault();if(!ready){setStatus(status,'Enregistrement temporairement indisponible.','info');return}const d=new FormData(form),relativeName=String(d.get('relative_name')||'').trim(),relationshipType=String(d.get('relationship_type')||'').trim();if(!relationshipType||!relativeName){setStatus(status,'Choisissez le type de relation et indiquez un nom ou un pseudo.','error');return}const payload={owner_user_id:user.id,relationship_type:relationshipType,relative_name:relativeName,since_date:d.get('since_date')||null,until_date:d.get('until_date')||null,private_note:String(d.get('private_note')||'').trim()||null,status:'private_record'};const {error}=await s.from('family_relationships').insert(payload);if(error){setStatus(status,error.message||'Impossible d’ajouter cette relation.','error');return}form.reset();setStatus(status,'Relation ajoutée dans votre espace privé.','success');await render()});
-  await render();
+  async function render(){
+    ready=false;syncControls();
+    list.setAttribute('aria-busy','true');
+    try{
+      const {data,error}=await s.from('family_relationships').select('*').eq('owner_user_id',user.id).order('created_at',{ascending:true});
+      if(error)throw error;
+      const rows=Array.isArray(data)?data:[];
+      list.innerHTML=rows.length?rows.map(x=>`<article class="v24-panel"><strong>${escapeHtml(x.relationship_type)}</strong><p>${escapeHtml(x.relative_name)}</p>${x.since_date?`<small>Depuis ${escapeHtml(x.since_date)}</small>`:''}${x.until_date?`<small>Jusqu’au ${escapeHtml(x.until_date)}</small>`:''}<div class="hero-actions"><button class="btn btn-secondary btn-small" type="button" data-delete-relation="${escapeHtml(x.id)}" aria-label="Retirer cette relation privée">Retirer</button></div></article>`).join(''):'<div class="v24-empty">Aucune relation enregistrée.</div>';
+      ready=true;
+      list.querySelectorAll('[data-delete-relation]').forEach(button=>button.addEventListener('click',async()=>{
+        if(!ready||busy||refreshRequired)return;
+        if(!confirm('Retirer cette relation de votre profil privé?'))return;
+        await mutate(()=>s.from('family_relationships').delete().eq('id',button.dataset.deleteRelation).eq('owner_user_id',user.id),'Relation retirée.','Impossible de retirer cette relation.');
+      }));
+      return true;
+    }catch(error){
+      list.innerHTML=serverMissing(error)?'<div class="v2433-server-note">Relations privées en préparation. Le serveur doit encore être synchronisé.</div>':'<div class="v24-empty">Impossible de charger vos relations privées. Actualisez la page pour réessayer.</div>';
+      return false;
+    }finally{list.setAttribute('aria-busy','false');syncControls();}
+  }
+  async function mutate(write,success,failure,reset=false){
+    if(!ready||busy||refreshRequired)return;
+    busy=true;syncControls();setStatus(status,'Enregistrement en cours…','info');
+    let confirmed=false;
+    try{
+      const {error}=await write();
+      if(error){setStatus(status,failure,'error');return;}
+      confirmed=true;
+      if(reset)form.reset();
+      if(!await render()){
+        refreshRequired=true;
+        setStatus(status,'Modification enregistrée, mais la liste n’a pas pu être actualisée. Rechargez la page.','error');
+      }else setStatus(status,success,'success');
+    }catch(_){
+      refreshRequired=true;
+      setStatus(status,confirmed?'Modification enregistrée. Actualisez la page.':'Envoi non confirmé. Vérifiez la liste après actualisation avant de réessayer.','error');
+    }finally{busy=false;syncControls();status?.focus();}
+  }
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!ready||busy||refreshRequired)return;
+    const d=new FormData(form),relativeName=String(d.get('relative_name')||'').trim(),relationshipType=String(d.get('relationship_type')||'').trim();
+    if(!relationshipType||!relativeName){setStatus(status,'Choisissez le type de relation et indiquez un nom ou un pseudo.','error');return;}
+    const since=d.get('since_date')||null,until=d.get('until_date')||null;
+    if(since&&until&&until<since){setStatus(status,'La date de fin doit être égale ou postérieure à la date de début.','error');form.elements.until_date.focus();return;}
+    const payload={owner_user_id:user.id,relationship_type:relationshipType,relative_name:relativeName,since_date:since,until_date:until,private_note:String(d.get('private_note')||'').trim()||null,status:'private_record'};
+    await mutate(()=>s.from('family_relationships').insert(payload),'Relation ajoutée dans votre espace privé.','Impossible d’ajouter cette relation. Votre saisie est conservée.',true);
+  });
+  syncControls();await render();
 }
+
 await refreshAgeBand();
 await renderGuardian();
