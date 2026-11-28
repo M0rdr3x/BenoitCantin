@@ -31,9 +31,15 @@ def main():
         'enregistrer mes informations personnelles','annuler les modifications',
         'value="woman"','value="man"','value="non_binary"','value="other"','value="prefer_not_to_say"',
         'value="single"','value="partnered"','value="engaged"','value="married"','value="separated"','value="divorced"','value="widowed"',
-        'sinjira-private-profile-v24-5-23.js?v=24.5.23'
+        'sinjira-private-profile-v24-5-23.js?v=24.5.24'
     ]:
         if marker not in pl: errors.append(f'Page Profil incomplète: {marker}')
+    for marker in ('data-private-profile-form method="post"', 'id="contenu" tabindex="-1"', '<button disabled class="btn btn-primary" data-private-profile-save'):
+        if marker not in pl: errors.append(f'Verrou initial ou accessibilité absent: {marker}')
+    for marker in ('const submitted=payload();', "rpc('private_profile_save',submitted)", 'if(busy||!ready||refreshrequired)return;', 'refreshrequired=true;'):
+        if marker not in jl: errors.append(f'Protection saisie absente: {marker}')
+    if jl.find('const submitted=payload();') > jl.find("setstatus(status,'enregistrement sécurisé en cours"):
+        errors.append('La saisie doit être capturée avant le verrou du formulaire.')
     if re.search(r'<fieldset[^>]*\bdisabled\b',pl): errors.append('Le coffre privé ne doit plus être enfermé dans un fieldset disabled.')
     if 'v24-private-profile.js' in pl: errors.append('L’ancien contrôleur lecture seule ne doit plus être chargé.')
     if 'ils ne peuvent pas être modifiés' in pl or 'lecture seule' in pl: errors.append('Le texte de l’ancien mode lecture seule ne doit plus être affiché.')
