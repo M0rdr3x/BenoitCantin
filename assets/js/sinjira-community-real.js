@@ -2,12 +2,16 @@ import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,socialS
 import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.72';
 import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
 
-const UI_VERSION='24.4.94';
+const UI_VERSION='24.4.95';
 const feed=document.querySelector('[data-real-feed]');
 const form=document.querySelector('[data-real-post-form]');
 const status=document.querySelector('[data-social-status]');
 const identity=document.querySelector('[data-real-identity]');
 let user,me;
+let posting=false;
+let refreshRequired=false;
+let composerReady=false;
+let loadGeneration=0;
 
 function fail(error,fallback='Action impossible dans la Communauté.'){
   socialErrorStatus(status,error,fallback);
@@ -21,7 +25,56 @@ async function profileMap(ids){
   return new Map(rows.map(row=>[row.user_id,row]));
 }
 
+function syncPostingControls(){
+  for(const target of [form,...feed.querySelectorAll('[data-comment-form]')]){
+    const locked=posting||refreshRequired||!composerReady;
+    target.querySelector('[name="body"]').disabled=!composerReady;
+    target.querySelector('[name="body"]').readOnly=locked;
+    target.querySelector('[type="submit"]').disabled=locked;
+  }
+}
+function submissionFeedback(target,message,type='info'){
+  const local=target?.querySelector('[data-post-feedback]');
+  if(local){local.textContent=message;local.dataset.statusType=type;}
+  socialStatus(status,message,type);
+}
+async function submitText(target,write){
+  if(posting||refreshRequired||!composerReady)return;
+  const input=target.querySelector('[name="body"]');
+  const body=String(input.value||'').trim();
+  if(!body)return;
+  const postId=target.closest('[data-post]')?.dataset.post;
+  posting=true;syncPostingControls();
+  target.setAttribute('aria-busy','true');
+  submissionFeedback(target,'Envoi en cours…');
+  let confirmed=false;
+  try{
+    const {error}=await write(body);
+    if(error){
+      fail(error,'Impossible de publier. Votre texte est conservé.');
+      submissionFeedback(target,status?.textContent||'Envoi refusé. Votre texte est conservé.','error');
+      return;
+    }
+    confirmed=true;
+    // Si le fil a été reconstruit pendant la requête, effacer également
+    // la copie du brouillon correspondant, jamais les autres commentaires.
+    target.reset();
+    if(postId){
+      for(const card of feed.querySelectorAll('[data-post]')){
+        if(card.dataset.post===postId)card.querySelector('[data-comment-form]')?.reset();
+      }
+    }
+    await load();
+    submissionFeedback(target,'Publication enregistrée.','success');
+  }catch(error){
+    refreshRequired=true;
+    submissionFeedback(target,confirmed?'Publication enregistrée, mais le fil ne peut pas être actualisé. Rechargez la page.':'Envoi non confirmé. Votre texte est conservé; vérifiez le fil avant de réessayer après actualisation.','error');
+  }finally{
+    posting=false;target.setAttribute('aria-busy','false');syncPostingControls();
+  }
+}
 async function load(){
+  const generation=++loadGeneration;
   const s=getSupabase();
   const {data:postData,error}=await s.from('social_real_posts').select('*').order('created_at',{ascending:false}).limit(60);
   if(error)throw error;
@@ -39,6 +92,8 @@ async function load(){
   userIds.push(...comments.map(row=>row.user_id));
   const profiles=await profileMap(userIds);
 
+  if(generation!==loadGeneration)return;
+  const drafts=new Map([...feed.querySelectorAll('[data-post]')].map(card=>[card.dataset.post,card.querySelector('[data-comment-form] input')?.value||'']));
   feed.innerHTML=posts.map(post=>{
     const profile=profiles.get(post.user_id)||{};
     const postComments=comments.filter(row=>row.post_id===post.id);
@@ -59,12 +114,17 @@ async function load(){
     return `<article class="v20-social-card" data-post="${escapeHtml(post.id)}">
       <div class="v20-social-meta"><div class="v20-social-identity"><img class="v20-social-avatar" src="${escapeHtml(avatarUrl(profile.avatar_path))}" alt=""><div><span class="v20-social-name">${escapeHtml(profile.display_name||profile.pseudo||'Membre SINJIRA')}</span><time class="v20-social-time">${escapeHtml(formatDate(post.created_at)+editedSuffix(post))}</time></div></div>${postControls}</div>
       <p class="v20-social-body">${escapeHtml(post.body)}</p>
-      <div class="v20-social-actions"><button class="btn btn-secondary btn-small" data-like>${liked?'♥':'♡'} ${postLikes.length}</button><span>${postComments.length} commentaire(s)</span></div>
+      <div class="v20-social-actions"><button class="btn btn-secondary btn-small" type="button" data-like aria-label="Réaction à la publication" aria-pressed="${liked}">${liked?'♥':'♡'} ${postLikes.length}</button><span>${postComments.length} commentaire(s)</span></div>
       <div class="v20-comments">${commentHtml}</div>
-      <form class="v20-comment-form" data-comment-form><input name="body" maxlength="1000" placeholder="Écrire un commentaire…" required><button class="btn btn-secondary btn-small" type="submit">Envoyer</button></form>
+      <form class="v20-comment-form" data-comment-form method="post"><input name="body" aria-label="Écrire un commentaire" maxlength="1000" placeholder="Écrire un commentaire…" required><button class="btn btn-secondary btn-small" type="submit">Envoyer</button><p data-post-feedback role="status" aria-live="polite" aria-atomic="true"></p></form>
     </article>`;
   }).join('')||'<article class="v20-social-card"><h2>Bienvenue dans la Communauté SINJIRA</h2><p>Soyez la première personne à publier.</p></article>';
+  for(const card of feed.querySelectorAll('[data-post]')){
+    const input=card.querySelector('[data-comment-form] input');
+    if(input&&drafts.has(card.dataset.post))input.value=drafts.get(card.dataset.post);
+  }
   bind(posts,comments);
+  syncPostingControls();
 }
 
 function reportTarget({network='real',targetType,targetId,label}){
@@ -131,19 +191,7 @@ function bind(posts,comments){
 
     card.querySelector('[data-comment-form]')?.addEventListener('submit',async event=>{
       event.preventDefault();
-      const commentForm=event.currentTarget;
-      const body=String(new FormData(commentForm).get('body')||'').trim();
-      if(!body)return;
-      const button=commentForm.querySelector('button[type="submit"]');
-      if(button)button.disabled=true;
-      try{
-        const {error}=await getSupabase().from('social_real_comments').insert({post_id:id,user_id:user.id,body});
-        if(error)return fail(error,'Impossible de publier ce commentaire.');
-        commentForm.reset();
-        await load();
-      }finally{
-        if(button)button.disabled=false;
-      }
+      await submitText(event.currentTarget,body=>getSupabase().from('social_real_comments').insert({post_id:id,user_id:user.id,body}));
     });
   });
 }
@@ -158,22 +206,11 @@ function bind(posts,comments){
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
-      const body=String(new FormData(form).get('body')||'').trim();
-      if(!body)return;
-      const button=form.querySelector('button[type="submit"]');
-      if(button)button.disabled=true;
-      try{
-        const {error:insertError}=await getSupabase().from('social_real_posts').insert({user_id:user.id,body});
-        if(insertError)return fail(insertError,'Impossible de publier dans la Communauté pour le moment.');
-        form.reset();
-        await load();
-        socialStatus(status,`Publication enregistrée · interface ${UI_VERSION}.`,'success');
-      }finally{
-        if(button)button.disabled=false;
-      }
+      await submitText(form,body=>getSupabase().from('social_real_posts').insert({user_id:user.id,body}));
     });
 
     await load();
+    composerReady=true;syncPostingControls();
     socialStatus(status,`Communauté prête · interface ${UI_VERSION}.`,'success');
   }catch(error){
     if(error?.message!=='RULES_REQUIRED'&&error?.message!=='Connexion requise'){
