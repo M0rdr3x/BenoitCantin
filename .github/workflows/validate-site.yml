@@ -107,7 +107,9 @@ jobs:
           python scripts/validate_message_read_state_v24_4_71.py
           node scripts/test_messaging_ux.cjs
       - name: Vérifier la gestion self-only du contenu social V24.4.72
-        run: python scripts/validate_social_content_v24_4_72.py
+        run: |
+          python scripts/validate_social_content_v24_4_72.py
+          node scripts/test_community_submissions.cjs
       - name: Vérifier les avis de réponses sociales V24.4.73
         run: python scripts/validate_social_reply_notifications_v24_4_73.py
       - name: Vérifier les Rencontres par compatibilité V24.4.74

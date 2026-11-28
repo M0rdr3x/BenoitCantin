@@ -34,7 +34,7 @@ def main() -> int:
         'data-social-status="" role="status"',
         'Prochaine étape · Realtime sécurisé',
         'Cette carte n’affiche pas de faux statut en direct',
-        '../assets/js/sinjira-community-real.js?v=24.4.94',
+        '../assets/js/sinjira-community-real.js?v=24.4.95',
     ):
         require(marker in html, f'marqueur HTML absent: {marker}')
 
@@ -61,6 +61,10 @@ def main() -> int:
         ".from('social_real_comments')",
         ".from('social_real_likes')",
         'openSocialReport',
+        'if(posting||refreshRequired||!composerReady)return',
+        'target.reset()',
+        'refreshRequired=true',
+        'if(generation!==loadGeneration)return',
         'editOwnContent',
         'deleteOwnContent',
     ):
