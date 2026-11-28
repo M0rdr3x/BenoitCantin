@@ -61,8 +61,10 @@ def reviewed_files(batch_path, directory):
 
 def classify(reviewed, remote, baseline):
     remote_meta = validate([{"version": r["version"], "name": r["name"]} for r in remote])
-    if set(baseline) & set(reviewed) or min(reviewed) <= max(baseline):
+    if not baseline or not reviewed or set(baseline) & set(reviewed) or min(reviewed) <= max(baseline):
         raise ValueError("manifest overlap")
+    if len({name for name, _ in reviewed.values()}) != len(reviewed) or any(not sql.strip() for _, sql in reviewed.values()):
+        raise ValueError("ambiguous or empty reviewed migration")
     by_name = {}
     by_version = {r["version"]: r for r in remote}
     for row in remote:
@@ -124,6 +126,13 @@ def self_test():
     assert classify(reviewed,[baseline_row,row(other),row(conflict,"unrelated")],base)["additional_remote_unmatched"] == 1
     assert classify(reviewed,[row(other)],base)["baseline_missing"] == 1
     assert classify(reviewed,[row(next(iter(base)),"wrong"),row(other)],base)["baseline_name_mismatch"] == 1
+    for invalid_review in ({v:(name,sql),other:(name,sql)}, {v:(name," ")}, {}):
+        try:
+            classify(invalid_review,[baseline_row,row(v)],base)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("ambiguous reviewed batch accepted")
     assert parse_export(json.dumps([row(v)]).encode()) == [row(v)]
     for raw in (b'[]', b'null', b'[{"version":"20260201000000","name":"x","statements":false}]',
                 b'[{"version":"20260201000000","name":"x","name":"y","statements":[]}]',
