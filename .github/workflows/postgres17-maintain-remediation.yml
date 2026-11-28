@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/tests/postgres17_maintain_postcheck.test.sql'
+      - 'scripts/validate_maintain_exact_replay.py'
       - 'supabase/tests/security_advisor_contract_v24_5_24.test.sql'
       - 'supabase/tests/privileged_rpc_effective_acl.test.sql'
       - '.github/workflows/postgres17-maintain-remediation.yml'
@@ -33,6 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' '9f77166a8e87388b2ec37595dbe25916f81ed7b58368608104f1bf26961f5821' 'supabase/migrations/20261127230813_sinjira_pg17_maintain_least_privilege.sql' | sha256sum --check --strict
+      - name: Prouver la copie exacte du SQL exécuté par pgTAP
+        run: python3 scripts/validate_maintain_exact_replay.py
       - name: Rejouer les migrations sur la pile locale isolée
         run: supabase start
       - name: Contrôler la migration et ses postconditions
