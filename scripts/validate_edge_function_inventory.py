@@ -471,10 +471,17 @@ def main() -> int:
     searchable_roots.append(FUNCTIONS)
     searchable_roots.extend(p for p in ROOT.iterdir()
                             if p.suffix.lower() in EDGE_REFERENCE_SUFFIXES and p.suffix.lower() not in {".md", ".toml"})
-    for slug in sorted(FORBIDDEN_EDGE_CALLS):
-        hits = find_edge_calls(searchable_roots, slug)
-        if hits:
-            errors.append(f"Appel à une Edge Function retirée: {slug} — " + ", ".join(hits))
+    # Read each source only once and keep all matching slugs separate.
+    patterns = {slug: edge_call_patterns(slug) for slug in sorted(FORBIDDEN_EDGE_CALLS)}
+    hits = {slug: set() for slug in patterns}
+    for file in reference_sources(searchable_roots):
+        source = read_security_text(file)
+        for slug, checks in patterns.items():
+            if any(check.search(source) for check in checks):
+                hits[slug].add(str(file.relative_to(ROOT)))
+    for slug, files in hits.items():
+        if files:
+            errors.append(f"Appel à une Edge Function retirée: {slug} — " + ", ".join(sorted(files)))
 
     if errors:
         print(f"ECHEC inventaire Edge Functions: {len(errors)} problème(s).")
