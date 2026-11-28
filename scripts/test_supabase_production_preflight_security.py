@@ -93,8 +93,14 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
                     self.assertRejected(marker.join(parts[:i+1]) + bad + marker.join(parts[i+1:]),
                                         "Inventaire Edge exact obligatoire")
         check = "          python scripts/audit_remote_edge_inventory.py --self-test"
-        self.assertRejected(self.valid.replace(check, "          echo skipped", 1),
-                            "Auto-test local de l'inventaire Edge obligatoire")
+        parts = self.valid.split(check)
+        self.assertEqual(len(parts), 3)
+        for i in range(2):
+            self.assertRejected(check.join(parts[:i+1]) + "          echo skipped" + check.join(parts[i+1:]),
+                                "Auto-test local de l'inventaire Edge obligatoire.")
+        # Two checks in the same job cannot substitute for a fresh post-approval check.
+        self.assertRejected(parts[0] + check + "\n" + check + parts[1] + parts[2],
+                            "Auto-test local de l'inventaire Edge obligatoire.")
 
     def test_diagnostics_must_remain_private(self):
         marker = '> "$RUNNER_TEMP/sinjira-db-lint-before.txt" 2>&1'
