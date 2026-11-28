@@ -333,6 +333,7 @@ jobs:
           set -euo pipefail
           if [ "$PREFLIGHT_STATUS" != "success" ] || [ "$AUTH_READY" != "true" ] || [ "$DRY_RUN_OUTCOME" != "success" ]; then
             echo '⛔ NON SYNCHRONISÉ : prévol distant échoué, annulé ou incomplet. Aucune écriture de production n’a eu lieu dans ce job.' >> "$GITHUB_STEP_SUMMARY"
+            exit 67
           elif [ "$REQUESTED_APPLY" = "false" ]; then
             echo '🟡 PRÉVOL MANUEL SEULEMENT : aucune modification de production, car apply=false.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$REQUESTED_APPLY" = "true" ]; then
@@ -549,12 +550,18 @@ jobs:
 
       - name: ÉTAT PRODUCTION
         if: ${{ always() }}
+        env:
+          APPLY_STATUS: ${{ job.status }}
+          AUTH_READY: ${{ steps.auth.outputs.ready }}
+          HISTORY_OUTCOME: ${{ steps.final_history.outcome }}
+          VERIFY_OUTCOME: ${{ steps.final_verify.outcome }}
         shell: bash
         run: |
           set -euo pipefail
           echo '## ÉTAT PRODUCTION' >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ job.status }}" = "success" ] && [ "${{ steps.final_history.outcome }}" = "success" ] && [ "${{ steps.final_verify.outcome }}" = "success" ]; then
+          if [ "$APPLY_STATUS" = "success" ] && [ "$AUTH_READY" = "true" ] && [ "$HISTORY_OUTCOME" = "success" ] && [ "$VERIFY_OUTCOME" = "success" ]; then
             echo '✅ APPLIQUÉ ET VÉRIFIÉ : migrations appliquées depuis le workspace protégé, Edge Functions contrôlées, historique relu et dry-run final réussi sans étape restante.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo '❌ ÉCHEC OU SYNCHRONISATION PARTIELLE : apply=true a été demandé mais la vérification finale n’est pas verte. Ne pas considérer la production synchronisée; consulter la première étape en échec.' >> "$GITHUB_STEP_SUMMARY"
+            exit 68
           fi
