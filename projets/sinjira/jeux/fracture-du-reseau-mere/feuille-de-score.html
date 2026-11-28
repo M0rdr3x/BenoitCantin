@@ -16,7 +16,7 @@
 <link rel="icon" href="/assets/icons/sinjira-favicon.png" type="image/png">
 <link rel="stylesheet" href="/assets/css/site.css?v=24.4.3">
 <link rel="stylesheet" href="/assets/css/fracture-online.css?v=24.4.3">
-<link rel="stylesheet" href="/assets/css/fracture-score-v35.css?v=35.11.07">
+<link rel="stylesheet" href="/assets/css/fracture-score-v35.css?v=35.11.08">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/css/site-ux-sinjira-v1.css?v=1.0.0">
 </head>
@@ -29,7 +29,7 @@
 <nav class="main-nav" id="navigation-principale" data-main-nav aria-label="Navigation principale"><a href="/">Accueil</a><a href="/projets/sinjira/">SINJIRA™</a><a href="/projets/sinjira/romans/">Romans</a><a aria-current="location" href="/projets/sinjira/jeux/">Jeux</a><a href="/projets/sinjira/registre/">Registre</a><a href="/projets/sinjira/communaute/">Communauté</a><a class="nav-cta" href="/compte/">Compte</a></nav>
 </div>
 </header>
-<main class="fracture-online-main" id="contenu">
+<main class="fracture-online-main" id="contenu" tabindex="-1">
 <section class="fracture-online-hero">
 <a class="project-back" href="index.html">← Présentation de Fracture</a>
 <span class="eyebrow">Édition Déduction simplifiée · Partie physique</span>
@@ -40,16 +40,17 @@
 <a class="btn btn-secondary" href="jouer.html">État du mode Web</a>
 </div>
 </section>
+<nav class="fracture-score-jump" aria-label="Sections de la feuille"><a href="#fracture-config-title">Configuration</a><a href="#fracture-round-title">Rondes</a><a href="#fracture-result-title">Résultat</a></nav>
 <section class="fracture-score-panel" aria-labelledby="fracture-config-title">
 <h2 id="fracture-config-title">1. Configurer la partie</h2>
-<form id="fracture-score-config" class="fracture-score-config">
+<form id="fracture-score-config" class="fracture-score-config" method="post">
 <label for="fracture-humans">Joueurs humains
-<input id="fracture-humans" type="number" min="1" max="20" step="1" value="3" required>
+<input id="fracture-humans" type="number" inputmode="numeric" min="1" max="20" step="1" value="3" required>
 </label>
 <label class="fracture-score-check" for="fracture-express">
 <input id="fracture-express" type="checkbox" disabled> Format Express — 6 rondes, uniquement 13 à 20 humains
 </label>
-<button class="btn btn-primary" type="submit">Créer la feuille</button>
+<button class="btn btn-primary" type="submit" disabled>Créer la feuille</button>
 </form>
 <p id="fracture-score-rules" class="fracture-score-facts"></p>
 <p id="fracture-score-range" class="fracture-score-help"></p>
@@ -60,7 +61,7 @@
 <div><h2 id="fracture-round-title">2. Points des rondes</h2><p>Entrez le score total révélé des cartes Opération pour chaque faction à chaque ronde. Aucun nom de joueur n’est demandé.</p></div>
 <strong id="fracture-progress" aria-live="polite">0 / 10 rondes</strong>
 </div>
-<form id="fracture-score-form" novalidate>
+<form id="fracture-score-form" method="post" novalidate>
 <div class="fracture-score-table-wrap">
 <table class="fracture-score-table">
 <caption>Score des cartes récupérées, par faction et par ronde</caption>
@@ -81,7 +82,7 @@
 </div>
 </fieldset>
 </form>
-<p id="fracture-score-status" class="fracture-score-status" role="status" aria-live="polite"></p>
+<p id="fracture-score-status" class="fracture-score-status" role="status" aria-live="polite" aria-atomic="true"></p>
 </section>
 <section class="fracture-score-panel fracture-score-results" aria-labelledby="fracture-result-title">
 <h2 id="fracture-result-title">Résultat de la partie</h2>
@@ -99,8 +100,8 @@
 <p id="fracture-conclusion" class="fracture-score-conclusion" role="status" aria-live="polite">Saisissez les scores pour obtenir le résultat.</p>
 <p class="fracture-score-help">Départage officiel : total de points, puis nombre de rondes remportées. Si l’égalité persiste, jouez une ronde supplémentaire sans nouveau bonus d’accusation. Une égalité ne donne pas automatiquement une victoire.</p>
 <div class="hero-actions fracture-score-actions">
-<button id="fracture-print" type="button" class="btn btn-secondary">Imprimer la feuille</button>
-<button id="fracture-reset" type="button" class="btn btn-secondary">Effacer les scores</button>
+<button id="fracture-print" type="button" class="btn btn-secondary" disabled>Imprimer la feuille</button>
+<button id="fracture-reset" type="button" class="btn btn-secondary" disabled>Effacer les scores</button>
 </div>
 </section>
 <section class="fracture-score-panel fracture-score-privacy" aria-labelledby="fracture-privacy-title">
@@ -111,6 +112,6 @@
 </main>
 <footer class="site-footer"><div class="container"><div class="footer-bottom">© 2026 Benoit Cantin · SINJIRA™ · <a href="/projets/sinjira/jeux/">Retour aux jeux</a></div></div></footer>
 <script defer src="/assets/js/site.js?v=24.4.101"></script>
-<script type="module" src="/assets/js/sinjira-fracture-score-page-v35.mjs?v=35.11.07"></script>
+<script type="module" src="/assets/js/sinjira-fracture-score-page-v35.mjs?v=35.11.08"></script>
 </body>
 </html>

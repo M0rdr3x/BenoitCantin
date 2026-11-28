@@ -104,3 +104,26 @@
   .fracture-score-page input[type="number"]{color:#111!important;background:#fff!important;border:1px solid #777!important}
   .fracture-score-page .fracture-score-conclusion{color:#111!important;background:#fff!important;border-color:#777!important}
 }
+
+/* Tableaux lisibles sans défilement latéral, y compris à 240 px. */
+.fracture-score-page :is(.fracture-online-hero,.fracture-score-panel,.fracture-score-final,.fracture-score-config label,.fracture-score-accusations label){min-width:0;overflow-wrap:anywhere}
+.fracture-score-page .fracture-score-jump{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px;margin-block:16px}
+.fracture-score-page .fracture-score-jump a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px;border:1px solid #405870;border-radius:10px;color:#edf5ff;text-decoration:none;text-align:center}
+.fracture-score-page :is(h2[id],input){scroll-margin-top:100px}
+.fracture-score-page .fracture-online-main .btn{min-height:48px!important;white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:center}
+.fracture-score-page .fracture-score-check{min-height:48px}
+.fracture-score-page input[type=number]{box-sizing:border-box;min-width:0;min-height:48px;font-size:max(16px,1rem)}
+.fracture-score-page input[aria-invalid=true]{border-color:#c63d3d;outline:2px solid #ffb8b8;outline-offset:-2px}
+.fracture-score-page .fracture-score-table{min-width:0;table-layout:fixed}
+.fracture-score-page .fracture-score-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+.fracture-score-page #fracture-rounds-body th{width:20%}
+.fracture-score-page .fracture-score-table:not(.fracture-score-totals) thead th:first-child{width:20%}
+.fracture-score-page .fracture-score-table input{min-width:0;width:100%}
+@media(max-width:480px){
+ .fracture-score-page .fracture-score-panel,.fracture-score-page .fracture-online-hero{padding:clamp(10px,4vw,18px)}
+ .fracture-score-page .fracture-score-final{padding:10px}
+ .fracture-score-page .fracture-score-table :is(th,td){padding:7px 3px;font-size:.85rem}
+ .fracture-score-page .fracture-score-table input{padding:5px 3px}
+ .fracture-score-page .fracture-online-main .btn{width:100%}
+}
+@media print{.fracture-score-page .fracture-score-jump{display:none!important}}
