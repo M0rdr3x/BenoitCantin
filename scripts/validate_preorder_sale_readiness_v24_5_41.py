@@ -26,6 +26,10 @@ def main():
         if marker not in page: errors.append(f'Page readiness incomplète: {marker}')
     for marker in ['admin_preorder_sale_readiness','requireadminaal2','getauthenticatorassurancelevel','ready_for_future_manual_opening','sales_enabled','checkout_enabled','payment_enabled','external_fulfillment_enabled','auto_conversion_allowed','external_carrier_api_enabled','external_shipping_purchase_enabled','shipping_customer_pays','pickup_shipping_charge_cents','taxes_calculated_by_sinjira']:
         if marker not in js: errors.append(f'Contrôleur readiness incomplet: {marker}')
+    for marker in ['data-readiness-refresh type="button" disabled','data-readiness-status role="status"','data-readiness-grid aria-busy="true"','data-readiness-ux="v1"']:
+        if marker not in page: errors.append(f'Contrat UX absent: {marker}')
+    for marker in ['if (!authorized || busy) return','validchecklist(data)','clearchecklist(','locksok','if (!validchecklist(data)) throw']:
+        if marker not in js: errors.append(f'Garde UX absente: {marker}')
     for forbidden in ['stripe','paypal','resend','twilio','shippo','easypost','fedex','canadapost','canada post','paymentintent','checkout.session','row.user_id','user.email']:
         if forbidden in js+page: errors.append(f'Activation/donnée interdite V24.5.41: {forbidden}')
     for marker in ['lecture seule','décision humaine séparée','livraison à la charge du client','ramassage avec 0 $','172 migrations','aucune migration supabase']:

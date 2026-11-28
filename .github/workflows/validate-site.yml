@@ -80,6 +80,8 @@ jobs:
         run: node scripts/test_home_session_lazy.cjs
       - name: Vérifier la conservation de la saisie du profil privé
         run: node scripts/test_private_profile_save_ux.cjs
+      - name: Tester la checklist administrative en lecture seule
+        run: node scripts/test_admin_readiness_ux.cjs
       - name: Vérifier le shell public et les canaux officiels SINJIRA
         run: python scripts/validate_sinjira_public_shell.py
       - name: Vérifier SEO, indexation et données structurées
