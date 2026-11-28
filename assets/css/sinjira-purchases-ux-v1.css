@@ -29,3 +29,16 @@ body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment
  body[data-v20-page="purchases"] .sinjira-preorder-check{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px}
  body[data-v20-page="purchases"] :is(.sinjira-fulfillment-empty,.sinjira-commercial-waiting,.sinjira-shipping-warning){padding:10px}
 }
+
+/* Les flèches de navigation et leur zone de défilement ne doivent pas
+ * propager la largeur intrinsèque du menu au viewport WebKit. */
+@media(max-width:600px){
+ body[data-v20-page="purchases"] .sinjira-account-nav-frame{box-sizing:border-box;max-width:calc(100% - 32px);min-width:0}
+ body[data-v20-page="purchases"] .account-nav-scroll{box-sizing:border-box;min-width:0;contain:inline-size;overflow-x:auto!important;overflow-y:hidden}
+ body[data-v20-page="purchases"] .sinjira-account-nav-frame .account-nav-scroll{width:100%;max-width:100%}
+ body[data-v20-page="purchases"] .nav-shell{min-width:0;gap:8px}
+ body[data-v20-page="purchases"] .brand{gap:8px;min-width:0}
+ body[data-v20-page="purchases"] .brand-text strong{overflow-wrap:anywhere}
+ body[data-v20-page="purchases"] .footer-bottom{min-width:0;overflow-wrap:anywhere}
+ body[data-v20-page="purchases"] .skip-link{box-sizing:border-box;max-width:calc(100% - 32px);overflow-wrap:anywhere}
+}

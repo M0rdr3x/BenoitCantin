@@ -13,7 +13,7 @@ def run():
     with sync_playwright() as p:
         browser=getattr(p,ENGINE).launch()
         try:
-            ctx=browser.new_context(locale="fr-CA",service_workers="block",reduced_motion="reduce")
+            ctx=browser.new_context(locale="fr-CA",service_workers="block",reduced_motion="reduce",viewport={"width":240,"height":800})
             ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).hostname in {"127.0.0.1","localhost"} else r.abort())
             ctx.route("**/assets/js/sinjira-*.js*",lambda r:r.fulfill(content_type="text/javascript",body="") if "nav-boot" not in r.request.url else r.continue_())
             page=ctx.new_page()
@@ -29,7 +29,21 @@ def run():
             }""")
             for width in (240,320,390,768,1024,1440):
                 page.set_viewport_size({"width":width,"height":800})
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"), (width, page.evaluate("""() => [...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+2).slice(0,12).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right,width:e.getBoundingClientRect().width}))"""))
+                # Attendre le redimensionnement du viewport et le recalcul
+                # des flèches du compte, sans masquer ni tolérer un débordement.
+                page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                page.wait_for_function("(w) => innerWidth === w",arg=width)
+                state=page.evaluate("""() => ({
+                    viewport:innerWidth, root:document.documentElement.scrollWidth,
+                    body:document.body.scrollWidth,
+                    offenders:[...document.querySelectorAll('body *')].map(e=>{
+                        const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+                        return {tag:e.tagName,cls:String(e.className),right:r.right,left:r.left,
+                                width:r.width,scroll:e.scrollWidth,client:e.clientWidth,
+                                overflow:s.overflowX};
+                    }).filter(e=>e.width>0&&(e.right>innerWidth+2||e.left< -2||e.scroll>e.client+2)).slice(0,30)
+                })""")
+                assert state["root"]<=state["viewport"]+2, (width,state)
                 for sel in (".purchases-jump-nav a","[data-preorder-submit]","[data-pf-estimate]","[data-pf-save-preference]","[data-preorder-format]","[data-pf-method]"):
                     for node in page.locator(sel).all():
                         r=node.bounding_box()
