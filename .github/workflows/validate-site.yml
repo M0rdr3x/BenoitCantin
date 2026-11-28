@@ -84,6 +84,8 @@ jobs:
         run: node scripts/test_admin_license_export_ux.cjs
       - name: Tester la checklist administrative en lecture seule
         run: node scripts/test_admin_readiness_ux.cjs
+      - name: Tester la fiabilité des mutations de livraison administratives
+        run: node scripts/test_admin_fulfillment_ux.cjs
       - name: Tester le verrou et les liens confidentiels de l’héritage numérique
         run: node scripts/test_admin_heritage_ux.cjs
       - name: Vérifier le shell public et les canaux officiels SINJIRA

@@ -1,0 +1,20 @@
+/* Précommandes administratives : adaptation locale, sans modification des droits. */
+body[data-admin-preorders-ux] .universe-subnav .container,body[data-admin-preorders-ux] .preorder-jump{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;min-width:0}
+body[data-admin-preorders-ux] .preorder-jump{padding-block:12px}
+body[data-admin-preorders-ux] :is(.universe-subnav,.preorder-jump) a{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px;white-space:normal;overflow-wrap:anywhere;text-align:center}
+body[data-admin-preorders-ux] .preorder-jump a{border:1px solid var(--line);border-radius:10px;text-decoration:none;color:var(--text)}
+body[data-admin-preorders-ux] :is(.account-card,.field,.preorder-admin-stat,.pf-admin-row,.preorder-status-pill,.preorder-commercial-summary,.preorder-admin-contract>div,.pf-admin-locks>div){min-width:0;overflow-wrap:anywhere}
+body[data-admin-preorders-ux] :is(.preorder-admin-main,.preorder-fulfillment-admin) :is(input:not([type=checkbox]):not([type=hidden]),textarea,select){box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:48px;font-size:max(16px,1rem)}
+body[data-admin-preorders-ux] .preorder-admin-main .btn{min-height:48px!important;max-width:100%;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-admin-preorders-ux] .preorder-admin-main .field{grid-template-columns:minmax(0,1fr)}
+body[data-admin-preorders-ux] .preorder-status-pill{white-space:normal}
+body[data-admin-preorders-ux] .preorder-admin-main :is(button,a,input,select,textarea):focus-visible{outline:3px solid #a1f4ec;outline-offset:2px}
+body[data-admin-preorders-ux] [hidden]{display:none!important}
+body[data-admin-preorders-ux] [id]{scroll-margin-top:100px}
+@media(max-width:640px){
+ body[data-admin-preorders-ux] :is(.preorder-admin-layout,.preorder-commercial-admin-grid,.preorder-fulfillment-admin-grid,.preorder-format-grid,.pf-admin-form,.preorder-admin-contract,.pf-admin-locks,.pf-admin-summary){grid-template-columns:minmax(0,1fr)}
+ body[data-admin-preorders-ux] .account-card{padding:clamp(12px,4vw,22px)}
+ body[data-admin-preorders-ux] .preorder-admin-main .btn{width:100%}
+ body[data-admin-preorders-ux] :is(.preorder-admin-contract>div,.pf-admin-locks>div){flex-wrap:wrap}
+ body[data-admin-preorders-ux] .preorder-admin-filters label{min-width:0;grid-template-columns:minmax(0,1fr)}
+}

@@ -90,6 +90,10 @@ def main()->int:
         if marker not in account:errors.append(f'Ergonomie compte achats: {marker}')
     for marker in ['data-pf-admin-settings','data-pf-admin-zone-form','data-pf-admin-pickup-form','api transporteur','frais de livraison','ramassage']:
         if marker not in admin:errors.append(f'Console admin: marqueur absent: {marker}')
+    for marker in ['data-admin-preorders-ux="v1"','data-pf-admin-settings method="post"','data-pf-admin-zone-form method="post"','data-pf-admin-pickup-form method="post"','data-pf-admin-refresh type="button" disabled','data-pf-admin-status role="status"']:
+        if marker not in admin:errors.append(f'Contrat ergonomique admin absent: {marker}')
+    for marker in ['function canmutate()', 'if(!canmutate())return', 'markunverified()', 'result!==true', 'settingsdirty']:
+        if marker not in admin_js:errors.append(f'Garde mutation livraison absente: {marker}')
     privacy_wording = 'adresse personnelle' in admin_js or 'adresse privée' in admin_js
     if 'publier ce point de ramassage' not in admin_js or not privacy_wording:errors.append('La publication d’un point de ramassage ne comporte plus l’avertissement de confidentialité.')
     if 'publier cette estimation de livraison' not in admin_js:errors.append('Publication explicite des estimations absente.')
