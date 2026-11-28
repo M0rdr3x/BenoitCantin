@@ -44,7 +44,7 @@ def check_page(path, expected):
         errors.append(f"{path}: aide de validation absente")
     if f"/assets/css/sinjira-forms-ux-v1.css?v={css_version}" not in text:
         errors.append(f"{path}: style responsive manquant")
-    if auth_nav and 'sinjira-auth-nav-v1.js?v=1.0.0' not in text:
+    if auth_nav and 'sinjira-auth-nav-v1.js?v=1.0.1' not in text:
         errors.append(f"{path}: commandes de navigation Auth absentes")
     found = list(FIELD.finditer(text))
     if len(found) != expected:
@@ -140,6 +140,12 @@ def main():
         problems.append("Aide de validation : faux positif sur ValidityState")
     if forbidden_feedback.search(feedback):
         problems.append("Aide de validation : aucune lecture de valeur ni transmission autorisée")
+    auth_script = (ROOT / "assets/js/sinjira-auth-nav-v1.js").read_text("utf-8")
+    for marker in ("function focusSafely", "function revealLink", "scroll.addEventListener('focusin'", "if(reduce)scroll.scrollLeft=target", "focused===forward", "focused===back"):
+        if marker not in auth_script:
+            problems.append("Navigation Auth : continuité clavier absente " + marker)
+    if re.search(r'\b(localStorage|sessionStorage|indexedDB|fetch\s*\(|sendBeacon|XMLHttpRequest)\b', auth_script):
+        problems.append("Navigation Auth : stockage ou transmission interdits")
     css = CSS.read_text("utf-8")
     for marker in ('font-size:max(1rem,16px)', 'min-height:46px',
                    '.account-optional-details summary:focus-visible',

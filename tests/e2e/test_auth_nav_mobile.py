@@ -164,6 +164,31 @@ def run():
                       const b=document.querySelector('.sinjira-auth-nav-arrow');
                       return n && b && n.scrollLeft<=2 && b.disabled;
                     }""",timeout=5_000)
+                    # Aux bornes, une commande qui perd son utilité ne doit
+                    # pas perdre le focus du clavier au profit du document.
+                    nxt.focus()
+                    track.evaluate("(el)=>{el.scrollLeft=el.scrollWidth;el.dispatchEvent(new Event('scroll'))}")
+                    page.wait_for_function("""() => {
+                      const [back,forward]=document.querySelectorAll('.sinjira-auth-nav-arrow');
+                      return forward.disabled && document.activeElement===back;
+                    }""",timeout=5_000)
+                    last=track.locator("a").last
+                    last.focus()
+                    check(last.evaluate("""e=>{
+                        const a=e.getBoundingClientRect(),b=e.closest('.container').getBoundingClientRect();
+                        return a.left<b.right-1 && a.right>b.left+1;
+                    }"""),f"lien focalisé hors écran {path}")
+                    page.set_viewport_size({"width":1440,"height":800})
+                    page.wait_for_function("""() => {
+                      const el=document.activeElement;
+                      return el?.matches('.universe-subnav a') && el.getBoundingClientRect().width>0;
+                    }""",timeout=5_000)
+                    page.set_viewport_size({"width":320,"height":800})
+                    page.wait_for_function("""() => {
+                      const el=document.activeElement;
+                      const a=el.getBoundingClientRect(),b=el.closest('.container')?.getBoundingClientRect();
+                      return b&&a.left<b.right-1&&a.right>b.left+1;
+                    }""",timeout=5_000)
                 fallback=browser.new_context(java_script_enabled=False,
                   viewport={"width":320,"height":800})
                 try:
