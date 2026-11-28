@@ -1350,6 +1350,23 @@ def run() -> None:
                 "Étape 2 sur 9" in wizard.locator(".registry-wizard-step").inner_text(),
                 f"{BROWSER_NAME}: passage à l'étape 2 impossible",
             )
+            # Une photo invalide doit rester sur l'étape facultative ; le choix
+            # n'est jamais envoyé. Le texte saisi survit aux retours.
+            page.locator('[name="appearance_hair"]').fill("Fixture cheveux")
+            page.locator('[name="photo"]').set_input_files({
+                "name": "fixture.txt", "mimeType": "text/plain", "buffer": b"fixture"
+            })
+            page.locator('[data-registry-wizard-next]').click()
+            assert_true(
+                "Étape 2 sur 9" in wizard.locator(".registry-wizard-step").inner_text()
+                and "JPG" in page.locator('[data-registry-wizard-error]').inner_text(),
+                f"{BROWSER_NAME}: photo de format non pris en charge non signalée",
+            )
+            page.locator('[name="photo"]').set_input_files([])
+            page.locator('[data-registry-wizard-back]').click()
+            page.locator('[data-registry-wizard-next]').click()
+            assert_true(page.locator('[name="appearance_hair"]').input_value()=="Fixture cheveux",
+                        f"{BROWSER_NAME}: saisie perdue lors du retour")
             # L'apparence (étape 2) est facultative; la personnalité
             # (étape 3) contient huit réponses obligatoires.
             page.locator('[data-registry-wizard-next]').click()
@@ -1391,6 +1408,37 @@ def run() -> None:
                 f"{BROWSER_NAME}: soumission prématurée du Registre non interceptée",
             )
             page.locator('[data-registry-wizard-back]').click()
+            # Contrôler le dernier écran avec données fictives. Un listener
+            # capture au formulaire bloque toute propagation métier même si
+            # la validation échoue à détecter une réponse effacée.
+            validation = page.evaluate("""() => {
+                const form=document.querySelector('[data-character-form]');
+                const next=form.querySelector('[data-registry-wizard-next]');
+                for(const el of form.querySelectorAll('select[required]')){
+                    const opt=[...el.options].find(o=>o.value&&!o.disabled);
+                    if(opt)el.value=opt.value;
+                }
+                for(const el of form.querySelectorAll('input[required]:not([type=checkbox]):not([readonly]),textarea[required]')){
+                    if(!el.value)el.value='Fixture questionnaire';
+                }
+                form.querySelector('[name=confirm_original]').checked=true;
+                for(let i=0;i<8;i++)next.click();
+                const last=!form.querySelector('fieldset[data-registry-wizard-step="9"]').hidden;
+                const early=form.querySelector('[name=scale_reserved_social]');
+                early.value='';
+                let reached=false;
+                const blocker=e=>{reached=true;e.preventDefault();e.stopImmediatePropagation();};
+                form.addEventListener('submit',blocker,true);
+                const event=new Event('submit',{bubbles:true,cancelable:true});
+                form.dispatchEvent(event);
+                form.removeEventListener('submit',blocker,true);
+                return {last,reached,prevented:event.defaultPrevented,
+                    step3:!form.querySelector('fieldset[data-registry-wizard-step="3"]').hidden,
+                    described:(early.getAttribute('aria-describedby')||'').includes('registry-wizard-error')};
+            }""")
+            assert_true(validation["last"] and not validation["reached"] and validation["prevented"]
+                        and validation["step3"] and validation["described"],
+                        f"{BROWSER_NAME}: validation d’une réponse antérieure : {validation}")
             wait_for_assistant(page)
             assert_true(page.evaluate("window.__SINJIRA_ASSISTANT__.contextLabel") == "Registre des Consciences", f"{BROWSER_NAME}: contexte Registre invalide")
             page.locator(".sinjira-assistant-toggle").click()
