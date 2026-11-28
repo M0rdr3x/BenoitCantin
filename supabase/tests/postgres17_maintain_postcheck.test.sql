@@ -49,15 +49,16 @@ select c.oid,a.grantor,a.grantee,a.privilege_type,a.is_grantable
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 cross join lateral aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
 where n.nspname in ('public','private') and c.relkind in ('r','p')
-and not (a.privilege_type='MAINTAIN' and a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid));
+and not (a.privilege_type='MAINTAIN' and (a.grantee=0 or a.grantee in (select oid from pg_roles where rolname in ('anon','authenticated'))));
 create temp table maintain_preserved_table_before on commit drop as select * from maintain_preserved_table_acl;
 
 create temp view maintain_preserved_default_acl as
 select d.defaclrole,d.defaclnamespace,d.defaclobjtype,a.grantor,a.grantee,a.privilege_type,a.is_grantable
 from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
-where not (d.defaclrole='postgres'::regrole and d.defaclnamespace in ('public'::regnamespace::oid,'private'::regnamespace::oid)
+where not (d.defaclrole in (select oid from pg_roles where rolname='postgres')
+  and d.defaclnamespace in (select oid from pg_namespace where nspname in ('public','private'))
 and d.defaclobjtype='r' and a.privilege_type='MAINTAIN'
-and a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid));
+and (a.grantee=0 or a.grantee in (select oid from pg_roles where rolname in ('anon','authenticated'))));
 create temp table maintain_preserved_default_before on commit drop as select * from maintain_preserved_default_acl;
 
 \ir ../migrations/20261127230813_sinjira_pg17_maintain_least_privilege.sql
