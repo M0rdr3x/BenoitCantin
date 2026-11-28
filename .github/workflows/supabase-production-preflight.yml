@@ -267,8 +267,8 @@ jobs:
           cp -a .prod-workspace/supabase "$tmp/supabase"
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
-          (cd "$tmp" && supabase migration fetch --linked)
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" > "$RUNNER_TEMP/sinjira-migration-history.json"
+          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only > "$RUNNER_TEMP/sinjira-migration-history.json"
           echo "Historique distant aligné sur le ledger (métadonnées uniquement)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publier l'historique distant comme artefact de prévol
@@ -422,8 +422,8 @@ jobs:
           cp -a .prod-workspace/supabase "$tmp/supabase"
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
-          (cd "$tmp" && supabase migration fetch --linked)
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" > "$RUNNER_TEMP/sinjira-migration-history-approval.json"
+          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only > "$RUNNER_TEMP/sinjira-migration-history-approval.json"
           (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > "$RUNNER_TEMP/sinjira-db-lint-approval.txt" 2>&1
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-approval.txt" 2>&1
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-approval.txt" 2>&1
@@ -436,7 +436,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd .prod-workspace && supabase db push --linked --password "$SUPABASE_DB_PASSWORD")
+          (cd .prod-workspace && supabase db push --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-db-apply.txt" 2>&1
 
       - name: Auditer les fonctions SQL après migrations
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.auth.outputs.ready == 'true' }}
@@ -483,7 +483,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd .prod-workspace && supabase functions deploy --project-ref "$PROJECT_ID" --use-api)
+          (cd .prod-workspace && supabase functions deploy --project-ref "$PROJECT_ID" --use-api) > "$RUNNER_TEMP/sinjira-edge-deploy.txt" 2>&1
 
       - name: Vérifier les Edge Functions déployées
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.auth.outputs.ready == 'true' }}
@@ -524,7 +524,7 @@ jobs:
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
           (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --after-apply > "$tmp/history.json"
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only --after-apply > "$tmp/history.json"
           echo "Inventaire distant conforme au ledger et au lot attendu (métadonnées)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Vérifier l'historique et le dry-run après déploiement

@@ -61,6 +61,26 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         self.assertRejected(self.valid.replace(marker, "| tee /tmp/sinjira-db-lint-before.txt", 1), "Sortie de diagnostic privilégiée non confinée")
         self.assertRejected(self.valid.replace(marker, "", 1), "Sortie de diagnostic privilégiée non confinée")
 
+    def test_write_diagnostics_must_remain_private(self):
+        for filename in ("sinjira-db-apply.txt", "sinjira-edge-deploy.txt"):
+            marker = f' > "$RUNNER_TEMP/{filename}" 2>&1'
+            self.assertEqual(self.valid.count(marker), 1)
+            self.assertRejected(self.valid.replace(marker, "", 1), "Sortie de diagnostic privilégiée non confinée")
+            self.assertRejected(self.valid.replace(marker, marker + " || true", 1), "Sortie de diagnostic privilégiée non confinée")
+
+    def test_all_three_fetch_diagnostics_must_remain_private(self):
+        marker = '          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1'
+        self.assertEqual(self.valid.count(marker), 3)
+        parts = self.valid.split(marker)
+        for i in range(3):
+            with self.subTest(boundary=i):
+                bad = marker.join(parts[:i+1]) + marker.split(" > ")[0] + marker.join(parts[i+1:])
+                self.assertRejected(bad, "Sortie de récupération privilégiée non confinée")
+
+    def test_raw_fetch_log_must_not_be_published(self):
+        marker = '          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1'
+        self.assertRejected(self.valid.replace(marker, marker + '\n          cat "$tmp/fetch.log"', 1), "Publication brute de diagnostics de production interdite")
+
     def test_raw_diagnostic_summary_is_rejected(self):
         marker = '          echo "Historique distant aligné sur le ledger (métadonnées uniquement)."'
         self.assertIn(marker, self.valid)
@@ -84,6 +104,21 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
     def test_broad_python_is_rejected(self):
         bad = self.valid.replace("          python-version: '3.12.14'", "          python-version: '3.12'", 1)
         self.assertRejected(bad, "3.12.14")
+
+    def test_history_reports_must_be_aggregate_and_fail_closed(self):
+        prefix = '          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only'
+        self.assertEqual(self.valid.count(prefix), 3)
+        expected = (
+            "Réconciliation distante obligatoire",
+            "Réconciliation après approbation obligatoire",
+            "Preuve finale de l'inventaire distant",
+        )
+        lines = [line for line in self.valid.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(lines), 3)
+        for line, message in zip(lines, expected):
+            with self.subTest(boundary=message):
+                for changed in (line.replace(" --summary-only", ""), line + " || true", "          # " + line.strip()):
+                    self.assertRejected(self.valid.replace(line, changed, 1), message)
 
     def test_remote_history_gate_cannot_be_removed(self):
         marker = 'python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations"'

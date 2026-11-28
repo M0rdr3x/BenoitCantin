@@ -42,3 +42,8 @@ body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment
  body[data-v20-page="purchases"] .footer-bottom{min-width:0;overflow-wrap:anywhere}
  body[data-v20-page="purchases"] .skip-link{box-sizing:border-box;max-width:calc(100% - 32px);overflow-wrap:anywhere}
 }
+
+/* Le label est lui-même une grille : sa piste auto prenait la largeur
+ * intrinsèque du texte de l'option sous WebKit, malgré la largeur du select. */
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{contain:inline-size;width:0;min-width:100%;max-width:100%;justify-self:stretch}

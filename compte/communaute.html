@@ -15,7 +15,7 @@
   <link href="../assets/css/v20-social.css?v=24.4.94" rel="stylesheet"/>
   <link href="../assets/css/v20-community-portals.css?v=24.4.44" rel="stylesheet"/>
   <link href="../assets/css/sinjira-social-safety-v24-4-79.css?v=24.4.79" rel="stylesheet"/>
-  <link href="../assets/css/v25-social-home.css?v=25.0.1" rel="stylesheet"/>
+  <link href="../assets/css/v25-social-home.css?v=25.0.2" rel="stylesheet"/>
 <link rel="stylesheet" href="/assets/css/site-ux-sinjira-v1.css?v=1.0.1">
 </head>
 <body class="account-page" data-v20-page="community" data-social-runtime="24.4.94" data-sinjira-ux="v1">
@@ -26,14 +26,15 @@
     <nav aria-label="Navigation du compte" class="account-nav"><a href="index.html">Mon espace</a><a href="bibliotheque.html">Bibliothèque</a><a href="licences.html">Licences</a><a href="mes-lectures.html">Lectures</a><a href="mes-achats.html">Achats</a><a href="notifications.html">Notifications</a><a href="mon-personnage.html">Personnage</a><a aria-current="page" href="communaute.html">Communauté</a><a href="messages.html">Messages</a><a href="profil.html">Profil</a><a href="securite.html">Sécurité</a><a href="parametres.html">Paramètres</a><a data-admin-nav hidden href="/admin/sinjira/">Administration</a><button data-logout type="button">Déconnexion</button></nav>
   </div>
 
-  <main id="contenu">
+  <main id="contenu" tabindex="-1">
     <section class="account-hero v25-community-hero">
       <div class="account-shell">
         <div class="v25-community-hero-copy">
           <span class="eyebrow">Réseau social SINJIRA · L’humain avant tout</span>
           <h1>Votre communauté, sans perdre le contrôle.</h1>
           <p>Publiez, échangez et découvrez les personnes de SINJIRA avec votre identité de profil. Votre identifiant technique privé, votre personnage et vos espaces sensibles restent séparés.</p>
-          <div class="account-status" data-social-status="" hidden=""></div>
+          <nav class="v25-community-jump" aria-label="Accès rapide à la Communauté"><a href="#community-composer">Écrire une publication</a><a href="#community-feed">Lire le fil</a></nav>
+          <div class="account-status" data-social-status="" role="status" aria-live="polite" aria-atomic="true" hidden=""></div>
         </div>
         <div class="v20-mode-banner real v25-community-identity">
           <span class="v20-mode-dot"></span>
@@ -46,13 +47,13 @@
       <div class="account-shell v25-social-layout">
         <aside class="v25-social-rail" aria-label="Raccourcis sociaux">
           <div class="v25-social-panel">
-            <nav class="v25-social-nav">
-              <a aria-current="page" href="communaute.html"><span class="v25-social-nav-symbol">⌂</span>Fil</a>
-              <a href="messages.html"><span class="v25-social-nav-symbol">✉</span>Messages</a>
-              <a href="relations.html"><span class="v25-social-nav-symbol">◎</span>Relations</a>
-              <a href="profil.html"><span class="v25-social-nav-symbol">◉</span>Mon profil</a>
-              <a href="rencontres.html"><span class="v25-social-nav-symbol">♡</span>Rencontres par compatibilité</a>
-              <a href="reseau-personnage.html"><span class="v25-social-nav-symbol">◇</span>Réseau personnage</a>
+            <nav class="v25-social-nav" aria-label="Rubriques sociales">
+              <a aria-current="page" href="communaute.html"><span class="v25-social-nav-symbol" aria-hidden="true">⌂</span>Fil</a>
+              <a href="messages.html"><span class="v25-social-nav-symbol" aria-hidden="true">✉</span>Messages</a>
+              <a href="relations.html"><span class="v25-social-nav-symbol" aria-hidden="true">◎</span>Relations</a>
+              <a href="profil.html"><span class="v25-social-nav-symbol" aria-hidden="true">◉</span>Mon profil</a>
+              <a href="rencontres.html"><span class="v25-social-nav-symbol" aria-hidden="true">♡</span>Rencontres par compatibilité</a>
+              <a href="reseau-personnage.html"><span class="v25-social-nav-symbol" aria-hidden="true">◇</span>Réseau personnage</a>
             </nav>
           </div>
           <div class="v25-social-panel">
@@ -68,9 +69,9 @@
         </aside>
 
         <div class="v25-social-main">
-          <form class="v20-composer" data-real-post-form="">
+          <form class="v20-composer" data-real-post-form="" id="community-composer" aria-labelledby="community-composer-title">
             <div class="v25-composer-head">
-              <strong>Créer une publication</strong>
+              <strong id="community-composer-title">Créer une publication</strong>
               <span>Visible dans la Communauté</span>
             </div>
             <label>
@@ -84,10 +85,10 @@
           </form>
 
           <div class="v25-feed-heading">
-            <div><h2>Fil de la Communauté</h2><p>Les publications les plus récentes de votre espace social.</p></div>
+            <div><h2 id="community-feed" tabindex="-1">Fil de la Communauté</h2><p>Les publications les plus récentes de votre espace social.</p></div>
             <span class="v25-feed-mode">Ordre chronologique</span>
           </div>
-          <div class="v20-social-feed" data-real-feed="" aria-live="polite"></div>
+          <div class="v20-social-feed" data-real-feed="" aria-live="polite" aria-labelledby="community-feed"><p>Chargement du fil de la Communauté…</p></div><noscript><p>Activez JavaScript pour consulter le fil et publier après connexion.</p></noscript>
         </div>
 
         <aside class="v25-social-discovery" aria-label="Découverte et sécurité">

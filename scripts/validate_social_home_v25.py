@@ -18,7 +18,7 @@ def main() -> int:
     runtime = RUNTIME.read_text(encoding='utf-8')
 
     for marker in (
-        '../assets/css/v25-social-home.css?v=25.0.1',
+        '../assets/css/v25-social-home.css?v=25.0.2',
         'class="account-shell v25-social-layout"',
         'class="v25-social-rail"',
         'class="v25-social-main"',
@@ -27,6 +27,11 @@ def main() -> int:
         'data-real-feed=""',
         'data-real-identity=""',
         'Ordre chronologique',
+        'id="contenu" tabindex="-1"',
+        'aria-label="Rubriques sociales"',
+        'href="#community-composer"',
+        'href="#community-feed"',
+        'data-social-status="" role="status"',
         'Prochaine étape · Realtime sécurisé',
         'Cette carte n’affiche pas de faux statut en direct',
         '../assets/js/sinjira-community-real.js?v=24.4.94',
@@ -46,6 +51,8 @@ def main() -> int:
         '@media(max-width:720px)',
         '.v25-social-main .v20-social-card',
         '.v25-live-preview',
+        '.v25-social-rail{display:grid;position:static',
+        '.v20-composer label:focus-within',
     ):
         require(marker in css, f'contrat CSS absent: {marker}')
 
