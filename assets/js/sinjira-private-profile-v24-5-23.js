@@ -5,6 +5,9 @@ const status=document.querySelector('[data-private-profile-status]');
 const saveButton=document.querySelector('[data-private-profile-save]');
 const resetButton=document.querySelector('[data-private-profile-reset]');
 let loadedSnapshot=null;
+let busy=false;
+let ready=false;
+let refreshRequired=false;
 
 const FIELD_NAMES=[
   'birth_date','gender','languages',
@@ -76,12 +79,15 @@ function userMessage(error){
   return 'Impossible d’enregistrer les informations personnelles pour le moment. Réessayez plus tard.';
 }
 
-function setBusy(busy){
-  if(saveButton)saveButton.disabled=busy;
-  if(resetButton)resetButton.disabled=busy;
+function setBusy(value){
+  busy=value;
+  const locked=busy||!ready||refreshRequired;
+  form?.setAttribute('aria-busy',String(busy));
+  if(saveButton)saveButton.disabled=locked;
+  if(resetButton)resetButton.disabled=locked;
   for(const field of form?.elements||[]){
     if(field===saveButton||field===resetButton)continue;
-    field.disabled=busy;
+    field.disabled=locked;
   }
 }
 
@@ -95,26 +101,34 @@ async function loadProfile(){
 }
 
 if(form){
-  await requireUser();
+  setBusy(true);
   try{
+    await requireUser();
     await loadProfile();
+    ready=true;
   }catch(error){
     setStatus(status,userMessage(error),'error');
-  }
+  }finally{setBusy(false);}
 
   resetButton?.addEventListener('click',()=>{
-    if(!loadedSnapshot)return;
+    if(!loadedSnapshot||busy||!ready||refreshRequired)return;
     fillForm(loadedSnapshot);
     setStatus(status,'Les modifications non enregistrées ont été annulées.','info');
   });
 
   form.addEventListener('submit',async event=>{
     event.preventDefault();
+    if(busy||!ready||refreshRequired)return;
+    // FormData exclut les champs désactivés : capturer la saisie AVANT le verrou.
+    const submitted=payload();
     setBusy(true);
+    setStatus(status,'Enregistrement sécurisé en cours…','info');
+    let confirmed=false;
     try{
       const s=getSupabase();
-      const {data,error}=await s.rpc('private_profile_save',payload());
-      if(error)throw error;
+      const {data,error}=await s.rpc('private_profile_save',submitted);
+      if(error){setStatus(status,userMessage(error),'error');return;}
+      confirmed=true;
       await loadProfile();
       const reconfirm=Boolean(data?.dating_reconfirmation_required||data?.birth_date_changed);
       setStatus(status,reconfirm
@@ -122,9 +136,11 @@ if(form){
         :'Informations personnelles enregistrées. Vous pourrez les corriger de nouveau ici si nécessaire.',
       reconfirm?'info':'success');
     }catch(error){
-      setStatus(status,userMessage(error),'error');
+      refreshRequired=true;
+      setStatus(status,confirmed?'Informations enregistrées, mais leur relecture a échoué. Rechargez la page avant toute autre modification.':'Enregistrement non confirmé. Vos champs sont conservés; rechargez la page pour vérifier le résultat avant de réessayer.','error');
     }finally{
       setBusy(false);
+      status?.focus();
     }
   });
 }
