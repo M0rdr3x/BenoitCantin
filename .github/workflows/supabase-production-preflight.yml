@@ -368,6 +368,7 @@ jobs:
           set -euo pipefail
           python scripts/validate_supabase.py
           python scripts/validate_edge_function_inventory.py
+          python scripts/audit_remote_edge_inventory.py --self-test
           python scripts/validate_social_rls_contract.py
           python scripts/validate_production_migration_ledger.py
           rm -rf .prod-workspace
