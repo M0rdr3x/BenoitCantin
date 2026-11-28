@@ -11,6 +11,7 @@ on:
       - 'scripts/validate_social_rls_contract.py'
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/audit_production_migration_history.py'
+      - 'scripts/audit_remote_edge_inventory.py'
       - 'scripts/build_supabase_production_workspace.py'
       - 'scripts/validate_supabase_production_preflight_security.py'
       - 'scripts/test_supabase_production_preflight_security.py'
@@ -26,6 +27,7 @@ on:
       - 'scripts/validate_social_rls_contract.py'
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/audit_production_migration_history.py'
+      - 'scripts/audit_remote_edge_inventory.py'
       - 'scripts/build_supabase_production_workspace.py'
       - 'scripts/validate_supabase_production_preflight_security.py'
       - 'scripts/test_supabase_production_preflight_security.py'
@@ -94,6 +96,7 @@ jobs:
           set -euo pipefail
           python scripts/validate_supabase.py
           python scripts/validate_edge_function_inventory.py
+          python scripts/audit_remote_edge_inventory.py --self-test
           python scripts/validate_social_rls_contract.py
           python scripts/validate_production_migration_ledger.py
 
@@ -226,25 +229,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          supabase functions list --project-ref "$PROJECT_ID" > "$RUNNER_TEMP/sinjira-functions-before.txt" 2>&1
-          missing=0
-          while IFS= read -r name; do
-            [ -z "$name" ] && continue
-            if ! grep -Fq "$name" "$RUNNER_TEMP/sinjira-functions-before.txt"; then
-              echo "Edge Function canonique absente de production: $name"
-              missing=1
-            fi
-          done < <(find .prod-workspace/supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' -printf '%f\n' | sort)
-          retired=(admin-reader generate-sinjira-character admin-literary validate-phone-v22 guardian-create-youth-v22 create-youth-account)
-          retired_found=0
-          for name in "${retired[@]}"; do
-            if grep -Fq "$name" "$RUNNER_TEMP/sinjira-functions-before.txt"; then
-              echo "Edge Function retirée physiquement présente (stub neutralisé attendu): $name"
-              retired_found=$((retired_found+1))
-            fi
-          done
-          echo "Fonctions retirées physiquement présentes avant synchronisation: $retired_found" >> "$GITHUB_STEP_SUMMARY"
-          test "$missing" -eq 0
+          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: Lier le projet de production dans le workspace protégé
         if: ${{ github.event_name == 'workflow_dispatch' && steps.auth.outputs.ready == 'true' }}
@@ -507,22 +492,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          supabase functions list --project-ref "$PROJECT_ID" > "$RUNNER_TEMP/sinjira-functions.txt" 2>&1
-          missing=0
-          while IFS= read -r name; do
-            [ -z "$name" ] && continue
-            if ! grep -Fq "$name" "$RUNNER_TEMP/sinjira-functions.txt"; then echo "Edge Function manquante après déploiement: $name"; missing=1; fi
-          done < <(find .prod-workspace/supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' -printf '%f\n' | sort)
-          retired=(admin-reader generate-sinjira-character admin-literary validate-phone-v22 guardian-create-youth-v22 create-youth-account)
-          retired_found=0
-          for name in "${retired[@]}"; do
-            if grep -Fq "$name" "$RUNNER_TEMP/sinjira-functions.txt"; then
-              echo "Edge Function retirée physiquement présente après synchronisation (stub neutralisé attendu): $name"
-              retired_found=$((retired_found+1))
-            fi
-          done
-          echo "Fonctions retirées encore physiquement présentes: $retired_found" >> "$GITHUB_STEP_SUMMARY"
-          test "$missing" -eq 0
+          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prouver l'inventaire exact des migrations appliquées
         id: final_history
