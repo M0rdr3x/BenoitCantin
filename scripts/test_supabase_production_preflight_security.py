@@ -58,6 +58,30 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         self.assertIn(marker, self.valid)
         self.assertRejected(self.valid.replace(marker, "false", 1), "Résumé distant sans preuve de succès complet")
 
+    def test_private_umask_required_in_every_privileged_step(self):
+        marker = "          umask 077\n"
+        parts = self.valid.split(marker)
+        self.assertEqual(len(parts), 17)
+        for i in range(16):
+            with self.subTest(step=i):
+                bad = marker.join(parts[:i+1]) + "          umask 022\n" + marker.join(parts[i+1:])
+                self.assertRejected(bad, "Permissions temporaires privées obligatoires")
+
+    def test_unconditional_cleanup_is_required_in_both_jobs(self):
+        marker = '          rm -f -- "$RUNNER_TEMP"/sinjira-*.txt "$RUNNER_TEMP"/sinjira-migration-history*.json'
+        parts = self.valid.split(marker)
+        self.assertEqual(len(parts), 3)
+        for i in range(2):
+            with self.subTest(job=i):
+                self.assertRejected(marker.join(parts[:i+1]) + "          echo skipped" + marker.join(parts[i+1:]), "Nettoyage privé obligatoire")
+        step = "      - name: Nettoyer les diagnostics privilégiés temporaires\n"
+        parts = self.valid.split(step)
+        self.assertEqual(len(parts), 3)
+        for i in range(1,3):
+            changed = parts.copy()
+            changed[i] = changed[i].replace("        if: ${{ always() }}", "        if: ${{ success() }}", 1)
+            self.assertRejected(step.join(changed), "Nettoyage privé obligatoire")
+
     def test_diagnostics_must_remain_private(self):
         marker = '> "$RUNNER_TEMP/sinjira-db-lint-before.txt" 2>&1'
         self.assertIn(marker, self.valid)
