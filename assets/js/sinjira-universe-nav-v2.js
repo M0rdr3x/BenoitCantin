@@ -20,7 +20,11 @@
         button.addEventListener('click', function () {
           var distance = Math.max(120, Math.round(strip.clientWidth * .75));
           var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          strip.scrollBy({ left: direction * distance, behavior: reduced ? 'auto' : 'smooth' });
+          if(button.disabled)return;
+          if(reduced)strip.scrollLeft+=direction*distance;
+          else strip.scrollBy({left:direction*distance,behavior:'smooth'});
+          update();
+          window.requestAnimationFrame(update);
         });
         return button;
       }
@@ -32,35 +36,65 @@
       nav.insertBefore(previous, strip);
       nav.appendChild(next);
 
+      function focusWithoutScroll(link){
+        if(!link)return;
+        try{link.focus({preventScroll:true});}catch(_){link.focus();}
+      }
       function update() {
+        var focused=document.activeElement;
+        // Mesurer avant les modifications de présentation; les flèches
+        // réduisent ensuite la largeur disponible pour les rubriques.
         var overflow = strip.scrollWidth - strip.clientWidth > 3;
         nav.classList.toggle('has-universe-scroll', overflow);
+        var atStart=strip.scrollLeft<=3;
+        var atEnd=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-3;
+        // Déplacer le focus AVANT de désactiver ou masquer sa commande.
+        if(focused===previous&&(!overflow||atStart)){
+          if(overflow&&!atEnd){next.hidden=false;next.disabled=false;focusWithoutScroll(next);}
+          else focusWithoutScroll(strip.querySelector('a[aria-current="page"]')||strip.querySelector('a'));
+        }else if(focused===next&&(!overflow||atEnd)){
+          if(overflow&&!atStart){previous.hidden=false;previous.disabled=false;focusWithoutScroll(previous);}
+          else focusWithoutScroll(strip.querySelector('a[aria-current="page"]')||strip.querySelector('a'));
+        }
         previous.hidden = !overflow;
         next.hidden = !overflow;
-        if (!overflow) return;
-        previous.disabled = strip.scrollLeft <= 3;
-        next.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 3;
+        previous.disabled = !overflow||atStart;
+        next.disabled = !overflow||atEnd;
       }
 
+      function revealLink(link) {
+        if(!link)return;
+        var viewport=strip.getBoundingClientRect();
+        var rect=link.getBoundingClientRect();
+        if(rect.width>viewport.width-4||rect.left<viewport.left+2)
+          strip.scrollLeft+=rect.left-viewport.left-2;
+        else if(rect.right>viewport.right-2)
+          strip.scrollLeft+=rect.right-viewport.right+2;
+      }
       function revealActive() {
-        var active = strip.querySelector('a[aria-current="page"]');
-        if (!active) return;
-        var start = active.offsetLeft - strip.offsetLeft;
-        var end = start + active.offsetWidth;
-        if (start < strip.scrollLeft || end > strip.scrollLeft + strip.clientWidth) {
-          strip.scrollLeft = Math.max(0, start - 12);
-        }
+        var focused=document.activeElement;
+        var link=strip.contains(focused)&&focused.matches('a')?focused:strip.querySelector('a[aria-current="page"]');
+        revealLink(link);
       }
-
+      strip.addEventListener('focusin',function(event){
+        var link=event.target.closest('a');
+        if(link){revealLink(link);update();}
+      });
       strip.addEventListener('scroll', update, { passive: true });
-      window.addEventListener('resize', update, { passive: true });
+      function resize(){
+        // Recalculer la largeur naturelle lors d'un changement de viewport.
+        // Ne pas déplacer le focus pendant un simple défilement.
+        nav.classList.remove('has-universe-scroll');
+        update();revealActive();update();
+      }
+      window.addEventListener('resize', function(){
+        resize();window.requestAnimationFrame(resize);
+      }, { passive: true });
       if (typeof ResizeObserver === 'function') {
         var observer = new ResizeObserver(update);
         observer.observe(strip);
       }
-      update();
-      revealActive();
-      update();
+      resize();
     });
   }
   if (document.readyState === 'loading') {

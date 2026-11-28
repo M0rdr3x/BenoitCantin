@@ -54,3 +54,14 @@
 @media(prefers-reduced-motion:reduce){
   .universe-subnav .container{scroll-behavior:auto}
 }
+
+/* Les liens focalisés restent lisibles dans le ruban, sans contour rogné. */
+.universe-subnav .container a:focus-visible{
+  outline:3px solid #ffb8a8;outline-offset:-3px
+}
+.universe-subnav .universe-scroll-button:focus-visible{
+  outline-offset:-3px
+}
+.universe-subnav.has-universe-scroll .container{
+  scroll-snap-type:none;
+}

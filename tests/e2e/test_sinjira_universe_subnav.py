@@ -36,8 +36,8 @@ def test_sources() -> None:
     for page in PAGES:
         source = ROOT / page.lstrip("/") / "index.html"
         html = source.read_text(encoding="utf-8")
-        assert html.count("sinjira-universe-nav-v2.css?v=2.0.1") == 1, page
-        assert html.count("sinjira-universe-nav-v2.js?v=2.0.0") == 1, page
+        assert html.count("sinjira-universe-nav-v2.css?v=2.0.2") == 1, page
+        assert html.count("sinjira-universe-nav-v2.js?v=2.0.1") == 1, page
         assert 'class="universe-subnav"' in html, page
         assert 'aria-current="page"' in html, page
     assert "démo de validation de 62 pages" not in (ROOT / "projets/sinjira/index.html").read_text("utf-8")
@@ -106,6 +106,26 @@ def main() -> None:
                                 arg=[before],
                                 timeout=3000,
                             )
+                            # Le clavier ne doit pas perdre le focus à la borne.
+                            strip.evaluate("(e) => {e.scrollLeft=0;e.dispatchEvent(new Event('scroll'))}")
+                            following.focus()
+                            strip.evaluate("(e) => {e.scrollLeft=e.scrollWidth;e.dispatchEvent(new Event('scroll'))}")
+                            page.wait_for_function("""() => {
+                                const n=document.querySelector('nav.universe-subnav');
+                                const [prev,next]=n.querySelectorAll('button.universe-scroll-button');
+                                return next.disabled && document.activeElement===prev;
+                            }""",timeout=5000)
+                            # Le dernier lien focalisé reste visible au moins en partie.
+                            links.last.focus()
+                            assert links.last.evaluate("""e=>{
+                                const a=e.getBoundingClientRect(),b=e.closest('.container').getBoundingClientRect();
+                                return a.left<b.right-1&&a.right>b.left+1;
+                            }"""),(path,width,"lien focalisé hors écran")
+                            page.set_viewport_size({"width":1440,"height":820})
+                            page.wait_for_function("""() => {
+                                const e=document.activeElement;
+                                return e?.matches('nav.universe-subnav a')&&e.getBoundingClientRect().width>0;
+                            }""",timeout=5000)
                         else:
                             assert not previous.is_visible() and not following.is_visible(), (path, width)
                         print(f"OK {ENGINE}: {path} — {width}px")
