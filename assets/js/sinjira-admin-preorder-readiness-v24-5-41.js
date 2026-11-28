@@ -81,6 +81,7 @@ function render(data) {
     ['Ramassage — frais livraison', data?.pickup_shipping_charge_cents === 0 ? '0 $' : 'ERREUR'],
     ['Taxes calculées par SINJIRA', data?.taxes_calculated_by_sinjira === false ? 'non' : 'ERREUR']
   ].map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
+  return locksOk;
 }
 async function load() {
   const button = document.querySelector('[data-readiness-refresh]');
@@ -96,8 +97,8 @@ async function load() {
     const { data, error } = await s.rpc('admin_preorder_sale_readiness', { p_product_slug: PRODUCT_SLUG });
     if (error) throw error;
     if (!validChecklist(data)) throw Error('INVALID_CHECKLIST');
-    render(data);
-    setStatus('Checklist actualisée. Aucune vente, aucun paiement et aucun fournisseur externe n’ont été activés.', 'success');
+    const locksOk=render(data);
+    setStatus(locksOk?'Checklist actualisée. Verrous commerciaux vérifiés; aucune activation autorisée.':'Attention : un ou plusieurs verrous ne correspondent pas à l’état obligatoire. Vérification administrative requise.',locksOk?'success':'error');
   } catch (error) {
     clearChecklist('Impossible de confirmer les prérequis. Actualisez pour réessayer.');
     if(['AUTH_REQUIRED','ADMIN_REQUIRED','MFA_REQUIRED'].includes(error?.message)) authorized=false;
