@@ -205,20 +205,83 @@ def read_tree_text(path: Path) -> str:
     return "\n".join(read_security_text(file) for file in text_files(path) or [])
 
 
-def find_edge_calls(paths: list[Path], slug: str) -> list[str]:
+# Keep this denylist separate from RETIRED: an unexpected remote stub must
+# remain unexpected in the production inventory, not become authorized here.
+FORBIDDEN_EDGE_CALLS = RETIRED | {"sinjira-maintenance-upload-20261007"}
+EDGE_REFERENCE_SUFFIXES = {".html", ".htm", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".json", ".toml", ".md", ".liquid"}
+
+
+def edge_call_patterns(slug):
     escaped = re.escape(slug)
-    patterns = (
-        re.compile(rf"functions\s*\.\s*invoke\s*\(\s*['\"]{escaped}['\"]"),
-        re.compile(rf"/functions/v1/{escaped}(?:['\"/?#]|$)"),
-        re.compile(rf"functions/{escaped}/index\.(?:ts|js)"),
+    return (
+        re.compile(rf"""(?:\bfunctions\s*|\[\s*['"]functions['"]\s*\]\s*)(?:\.\s*invoke|\[\s*['"]invoke['"]\s*\])\s*\(\s*(['"\x60]){escaped}\1"""),
+        re.compile(rf"""/functions/v1/{escaped}(?=['"\x60/?#\s]|$)"""),
+        re.compile(rf"""functions/{escaped}/index\.(?:ts|js)(?=['"\x60?#\s]|$)"""),
     )
-    hits: list[str] = []
+
+
+def reference_sources(paths):
     for root in paths:
-        for file in text_files(root) or []:
-            text = read_security_text(file)
-            if any(pattern.search(text) for pattern in patterns):
-                hits.append(str(file.relative_to(ROOT)))
+        if root.is_symlink():
+            raise UnsafeSource(f"{root}: lien symbolique interdit")
+        if not root.exists():
+            continue
+        candidates = (root,) if root.is_file() else root.rglob("*")
+        for file in candidates:
+            if file.is_symlink():
+                raise UnsafeSource(f"{file}: lien symbolique interdit")
+            if file.is_file() and file.suffix.lower() in EDGE_REFERENCE_SUFFIXES:
+                yield file
+
+
+def find_edge_calls(paths: list[Path], slug: str) -> list[str]:
+    patterns = edge_call_patterns(slug)
+    hits = []
+    for file in reference_sources(paths):
+        text = read_security_text(file)
+        if any(pattern.search(text) for pattern in patterns):
+            hits.append(str(file.relative_to(ROOT)))
     return sorted(set(hits))
+
+
+def test_retired_reference_contract():
+    slug = "retired-test"
+    patterns = edge_call_patterns(slug)
+    positives = (
+        "client.functions.invoke('retired-test')",
+        'client.functions . invoke ( "retired-test" )',
+        "client.functions\n.invoke(" + chr(96) + "retired-test" + chr(96) + ")",
+        "client['functions']['invoke']('retired-test')",
+        'client.functions["invoke"]("retired-test")',
+        'client["functions"].invoke("retired-test")',
+        "fetch('/functions/v1/retired-test?x=1')",
+        "fetch(" + chr(96) + "/functions/v1/retired-test" + chr(96) + ")",
+        "functions/retired-test/index.ts",
+        "functions/retired-test/index.js",
+    )
+    negatives = (
+        "client.functions.invoke('retired-test-extra')",
+        "fetch('/functions/v1/retired-test-extra')",
+        "functions/retired-test/index.tsx",
+        "functions/retired-test-extra/index.ts",
+    )
+    for value in positives:
+        if not any(pattern.search(value) for pattern in patterns):
+            raise AssertionError("Appel historique synthétique non détecté.")
+    for value in negatives:
+        if any(pattern.search(value) for pattern in patterns):
+            raise AssertionError("Correspondance partielle historique incorrecte.")
+    # Exercise actual traversal in a temporary directory, no remote operations.
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        for suffix in (".mjs", ".cjs", ".tsx", ".jsx", ".html", ".liquid", ".vue", ".svelte"):
+            (root / ("probe" + suffix)).write_text(positives[0], encoding="utf-8")
+        (root / "ignored.png").write_text(positives[0], encoding="utf-8")
+        found = {p.suffix for p in reference_sources([root])}
+        if found != {".mjs", ".cjs", ".tsx", ".jsx", ".html", ".liquid", ".vue", ".svelte"}:
+            raise AssertionError("Couverture des fichiers exécutables historiques incomplète.")
+    print("OK contrat références Edge retirées: 10 appels, 4 non-correspondances, 8 formats.")
 
 
 def main() -> int:
@@ -400,11 +463,25 @@ def main() -> int:
     if "reader_characters" in export_source or "registry_account_links" in export_source or "characters')." in export_source:
         errors.append("life-story-export ne doit pas interroger le Registre ou les personnages.")
 
-    searchable_roots = [ROOT / "assets", ROOT / "compte", ROOT / "projets", ROOT / "admin", ROOT / "supabase" / "functions"]
-    for slug in sorted(RETIRED):
-        hits = find_edge_calls(searchable_roots, slug)
-        if hits:
-            errors.append(f"Appel à une Edge Function retirée: {slug} — " + ", ".join(hits))
+    test_retired_reference_contract()
+    searchable_roots = [ROOT / part for part in (
+        "assets", "compte", "projets", "admin", "Admin", "app",
+        "histoire-de-vie", "_includes", "_layouts", "mobile-native",
+    )]
+    searchable_roots.append(FUNCTIONS)
+    searchable_roots.extend(p for p in ROOT.iterdir()
+                            if p.suffix.lower() in EDGE_REFERENCE_SUFFIXES and p.suffix.lower() not in {".md", ".toml"})
+    # Read each source only once and keep all matching slugs separate.
+    patterns = {slug: edge_call_patterns(slug) for slug in sorted(FORBIDDEN_EDGE_CALLS)}
+    hits = {slug: set() for slug in patterns}
+    for file in reference_sources(searchable_roots):
+        source = read_security_text(file)
+        for slug, checks in patterns.items():
+            if any(check.search(source) for check in checks):
+                hits[slug].add(str(file.relative_to(ROOT)))
+    for slug, files in hits.items():
+        if files:
+            errors.append(f"Appel à une Edge Function retirée: {slug} — " + ", ".join(sorted(files)))
 
     if errors:
         print(f"ECHEC inventaire Edge Functions: {len(errors)} problème(s).")
