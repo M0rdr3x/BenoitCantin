@@ -36,6 +36,19 @@ with sync_playwright() as p:
             assert min(result["heights"])>=44,(width,"cibles tactiles")
             assert not result["overflow"] and result["mainRight"]<=width+2,(width,"débordement")
             assert all(c["left"]>=-2 and c["right"]<=width+2 for c in result["controls"]),(width,"champs hors écran")
-        print(f"OK {ENGINE}: console administrative 240–1440px, HTML/CSS local sans session.")
+        for width in (240,320,390,768,1024,1440):
+            page.set_viewport_size({"width":width,"height":844})
+            response=page.goto(urljoin(BASE,"admin/sinjira/licences.html"),wait_until="load",timeout=30000)
+            assert response and response.ok
+            assert page.locator('[data-admin-license-form] [type="submit"]').is_disabled()
+            assert page.locator('[data-admin-license-download]').is_disabled()
+            state=page.evaluate("""() => ({
+              overflow:document.documentElement.scrollWidth>innerWidth+2,
+              labels:[...document.querySelectorAll('main label[for]')].every(el=>el.control),
+              controls:[...document.querySelectorAll('main input,main textarea,main button,.universe-subnav a')].map(e=>({h:e.getBoundingClientRect().height,w:e.getBoundingClientRect().width}))
+            })""")
+            assert not state["overflow"] and state["labels"],(width,state)
+            assert all(c["h"]>=47.5 and c["w"]>=44 for c in state["controls"]),(width,state)
+        print(f"OK {ENGINE}: console et licences administratives 240–1440px, sans session.")
     finally:
         browser.close()

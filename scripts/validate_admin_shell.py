@@ -61,6 +61,12 @@ PAGE_CONTRACTS = {
     ),
     "admin/sinjira/licences.html": (
         "v24-admin-licenses.js",
+        'data-admin-license-form method="post"',
+        'data-admin-license-check role="status"',
+        'id="license-product_slug" disabled',
+        'id="license-batch_code" disabled',
+        'id="license-quantity" disabled',
+        'data-admin-license-status role="status"',
     ),
     "admin/sinjira/precommandes.html": (
         "sinjira-admin-preorders-v24-5-4.js",
