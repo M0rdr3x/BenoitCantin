@@ -30,6 +30,7 @@ READER_CONTROLS_TEST_COMMAND = 'python tests/e2e/test_reader_controls_responsive
 MOBILE_DOCK_TEST_COMMAND = 'python tests/e2e/test_mobile_bottom_navigation.py'
 NOTIFICATIONS_TEST_COMMAND = 'python tests/e2e/test_notifications_responsive.py'
 LIBRARY_TEST_COMMAND = 'python tests/e2e/test_library_access_responsive.py'
+PURCHASES_TEST_COMMAND = 'python tests/e2e/test_purchases_responsive.py'
 
 
 def require(errors: list[str], condition: bool, message: str) -> None:
@@ -103,6 +104,8 @@ def validate_text(text: str) -> list[str]:
 
     require(errors, text.count(LIBRARY_TEST_COMMAND) == 1, 'la bibliothèque doit rester testée sur les trois navigateurs locaux')
 
+    require(errors, text.count(PURCHASES_TEST_COMMAND) == 1, 'les achats doivent rester testés sur les trois navigateurs locaux')
+
     for marker in ('browser-smoke:', 'lighthouse-mobile:'):
         require(errors, marker in text, f'job E2E attendu absent: {marker}')
     return errors
@@ -140,6 +143,7 @@ def run_self_tests(text: str) -> None:
         'test dock mobile retiré': text.replace(f'            {MOBILE_DOCK_TEST_COMMAND} &&\n', '', 1),
         'test notifications retiré': text.replace(f'            {NOTIFICATIONS_TEST_COMMAND} &&\n', '', 1),
         'test bibliothèque retiré': text.replace(f'            {LIBRARY_TEST_COMMAND} &&\n', '', 1),
+        'test achats retiré': text.replace(f'            {PURCHASES_TEST_COMMAND} &&\n', '', 1),
         'validation contrat retirée': text.replace(f'run: {VALIDATE_COMMAND}\n', 'run: echo validation-retirée\n', 1),
         'continue-on-error ajouté': text.replace('timeout-minutes: 5', 'timeout-minutes: 5\n    continue-on-error: true', 1),
         'set -x ajouté': text.replace('          run_suite() {', '          set -x\n          run_suite() {', 1),
