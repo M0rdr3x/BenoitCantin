@@ -29,7 +29,7 @@ def run():
             }""")
             for width in (240,320,390,768,1024,1440):
                 page.set_viewport_size({"width":width,"height":800})
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"), (width, page.evaluate("""() => [...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+2).slice(0,12).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right,width:e.getBoundingClientRect().width}))"""))
                 for sel in (".purchases-jump-nav a","[data-preorder-submit]","[data-pf-estimate]","[data-pf-save-preference]","[data-preorder-format]","[data-pf-method]"):
                     for node in page.locator(sel).all():
                         r=node.bounding_box()
