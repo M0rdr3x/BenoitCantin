@@ -157,6 +157,27 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         self.assertIn(marker, self.valid)
         self.assertRejected(self.valid.replace(marker, ' > "$tmp/history.json"', 1), "Preuve finale de l'inventaire distant")
 
+    def test_live_sql_proof_cannot_be_skipped_or_masked(self):
+        line = '          python scripts/audit_remote_security_postconditions.py >> "$GITHUB_STEP_SUMMARY"'
+        self.assertEqual(self.valid.count(line), 1)
+        for mutation in ("          echo skipped", line + " || true", "          # " + line.strip()):
+            self.assertRejected(self.valid.replace(line, mutation, 1),
+                                "Preuve finale des postconditions SQL distantes obligatoire")
+        lines = self.valid.splitlines()
+        i = lines.index(line)
+        lines[i], lines[i+1] = lines[i+1], lines[i]
+        self.assertRejected("\n".join(lines) + "\n",
+                            "Preuve finale des postconditions SQL distantes obligatoire")
+
+    def test_live_sql_self_tests_required_in_both_jobs(self):
+        for script in ("audit_remote_security_postconditions", "validate_production_security_postconditions"):
+            marker = f"          python scripts/{script}.py --self-test"
+            parts = self.valid.split(marker)
+            self.assertEqual(len(parts), 3)
+            for i in range(2):
+                self.assertRejected(marker.join(parts[:i+1]) + "          echo skipped" + marker.join(parts[i+1:]),
+                                    "Auto-tests des postconditions SQL obligatoires")
+
     def test_final_summary_requires_history_proof(self):
         marker = '[ "$HISTORY_OUTCOME" = "success" ] && '
         self.assertIn(marker, self.valid)
