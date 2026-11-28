@@ -18,11 +18,11 @@ NAME = re.compile(r"[a-zA-Z0-9_]+")
 
 
 def validate(rows):
-    if not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list) or not rows or len(rows) > 10000:
         raise ValueError("inventaire vide ou invalide")
     result = {}
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or set(row) != {'version', 'name'}:
             raise ValueError("ligne invalide")
         version, name = row.get("version"), row.get("name")
         if not isinstance(version, str) or not VERSION.fullmatch(version):
@@ -33,6 +33,32 @@ def validate(rows):
             raise ValueError("version dupliquée")
         result[version] = name
     return result
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("clé JSON dupliquée")
+        result[key] = value
+    return result
+
+
+def reject_constant(value):
+    raise ValueError("constante JSON non standard")
+
+
+def parse_remote_json(raw):
+    return validate(json.loads(raw.decode("utf-8", errors="strict"),
+                               object_pairs_hook=unique_object,
+                               parse_constant=reject_constant))
+
+
+def public_summary(report):
+    # Public CI artifacts contain counts only, never migration names or versions.
+    return {key: len(value) if isinstance(value, list) else value
+            for key, value in report.items()
+            if isinstance(value, (list, int, bool))}
 
 
 def manifest(path, batch=False):
@@ -173,7 +199,37 @@ def self_test():
             pass
         else:
             raise AssertionError("lien distant accepté")
-    print("OK: réconciliation lecture seule, 24 scénarios existants et 6 scénarios post-application")
+    for raw in (
+        b'[{"version":"20260201000000","version":"20260201000000","name":"future"}]',
+        b'[{"version":"20260201000000","name":"wrong","name":"future"}]',
+        b'[{"version":"20260201000000","name":"future","sql":"secret"}]',
+        b'[{"version":"20260201000000","name":NaN}]',
+        b'[{"version":"20260201000000","name":"future","nested":{"x":1,"x":2}}]',
+        b'\xff',
+    ):
+        try:
+            parse_remote_json(raw)
+        except (ValueError, UnicodeError):
+            pass
+        else:
+            raise AssertionError("JSON distant ambigu accepté")
+    assert parse_remote_json(b'[{"version":"20260201000000","name":"future"}]') == future
+    assert len(validate([{"version":f"{i:014d}","name":"test"} for i in range(10000)])) == 10000
+    try:
+        validate([{"version":f"{i:014d}","name":"test"} for i in range(10001)])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("limite de lignes dépassée")
+    report = reconcile(base, future, {**base, v:name, "20260301000000":name})
+    summary = public_summary(report)
+    assert summary["duplicate_remote_names"] == 1
+    assert summary["future_ambiguous"] == 1
+    assert summary["history_aligned"] is False
+    assert summary["deployment_authorized"] is False
+    assert all(type(value) in (int, bool) for value in summary.values())
+    assert "future" not in json.dumps(list(summary.values()))
+    print("OK: réconciliation lecture seule, JSON strict, rapports publics sans identifiants")
 
 
 def main():
@@ -183,6 +239,7 @@ def main():
     inputs.add_argument("--remote-dir", type=Path)
     p.add_argument("--self-test", action="store_true")
     p.add_argument("--after-apply", action="store_true")
+    p.add_argument("--summary-only", action="store_true")
     args = p.parse_args()
     if args.self_test:
         self_test()
@@ -197,14 +254,14 @@ def main():
                 raw = stream.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise ValueError("inventaire trop volumineux")
-            remote = validate(json.loads(raw))
+            remote = parse_remote_json(raw)
         base = manifest(ROOT / "supabase/production-migration-ledger.txt")
         future = manifest(ROOT / "supabase/production-reviewed-migration-batch.txt", True)
         report = (verify_applied if args.after_apply else reconcile)(base, future, remote)
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError, UnicodeError, RecursionError):
         print("REFUS: inventaire ou manifestes invalides", file=sys.stderr)
         return 2
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(public_summary(report) if args.summary_only else report, indent=2, ensure_ascii=False))
     return 0 if report["history_aligned"] else 1
 
 
