@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,9 +96,78 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         self.assertRejected(self.valid.replace(marker, ' > "$tmp/history.json"', 1), "Preuve finale de l'inventaire distant")
 
     def test_final_summary_requires_history_proof(self):
-        marker = '[ "${{ steps.final_history.outcome }}" = "success" ] && '
+        marker = '[ "$HISTORY_OUTCOME" = "success" ] && '
         self.assertIn(marker, self.valid)
         self.assertRejected(self.valid.replace(marker, "", 1), "Résumé final sans preuve complète")
+
+    def test_incomplete_summaries_must_exit_nonzero(self):
+        for marker, fragment in (
+            ("            exit 67", "Résumé distant sans refus bloquant"),
+            ("            exit 68", "Résumé final sans preuve complète"),
+            ('[ "$AUTH_READY" = "true" ] && ', "Résumé final sans preuve complète"),
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.valid)
+                self.assertRejected(self.valid.replace(marker, "", 1), fragment)
+
+    def run_summary_shell(self, name, values):
+        # Execute only the actual summary step in a synthetic, secret-free environment.
+        step = self.valid.split("      - name: " + name + "\n", 1)[1]
+        step = step.split("\n      - name: ", 1)[0]
+        step = step.split("\n  apply-production:", 1)[0]
+        shell = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        self.assertNotIn("${{", shell)
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "summary.txt"
+            result = subprocess.run(
+                ["bash", "-e", "-c", shell],
+                cwd=directory,
+                env={"PATH": "/usr/bin:/bin", "GITHUB_STEP_SUMMARY": str(report), **values},
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "")
+            return result.returncode, report.read_text(encoding="utf-8")
+
+    def test_remote_summary_actual_shell_fails_closed(self):
+        good = dict(PREFLIGHT_STATUS="success", AUTH_READY="true",
+                    DRY_RUN_OUTCOME="success", REQUESTED_APPLY="false")
+        cases = [
+            ({}, 0, "PRÉVOL MANUEL SEULEMENT"),
+            ({"REQUESTED_APPLY": "true"}, 0, "PRÉVOL MANUEL VALIDÉ"),
+            ({"AUTH_READY": ""}, 67, "NON SYNCHRONISÉ"),
+            ({"AUTH_READY": "false"}, 67, "NON SYNCHRONISÉ"),
+            ({"DRY_RUN_OUTCOME": "skipped"}, 67, "NON SYNCHRONISÉ"),
+            ({"DRY_RUN_OUTCOME": "failure"}, 67, "NON SYNCHRONISÉ"),
+            ({"PREFLIGHT_STATUS": "cancelled"}, 67, "NON SYNCHRONISÉ"),
+            ({"REQUESTED_APPLY": "invalid"}, 66, "NON SYNCHRONISÉ"),
+        ]
+        for changes, code, expected in cases:
+            with self.subTest(changes=changes):
+                status, report = self.run_summary_shell("ÉTAT PRÉVOL DISTANT", {**good, **changes})
+                self.assertEqual(status, code)
+                self.assertIn(expected, report)
+
+    def test_production_summary_actual_shell_fails_closed(self):
+        good = dict(APPLY_STATUS="success", AUTH_READY="true",
+                    HISTORY_OUTCOME="success", VERIFY_OUTCOME="success")
+        cases = [
+            ({}, 0),
+            ({"AUTH_READY": ""}, 68),
+            ({"AUTH_READY": "false"}, 68),
+            ({"HISTORY_OUTCOME": "skipped"}, 68),
+            ({"HISTORY_OUTCOME": "failure"}, 68),
+            ({"VERIFY_OUTCOME": "skipped"}, 68),
+            ({"VERIFY_OUTCOME": "failure"}, 68),
+            ({"APPLY_STATUS": "cancelled"}, 68),
+        ]
+        for changes, code in cases:
+            with self.subTest(changes=changes):
+                status, report = self.run_summary_shell("ÉTAT PRODUCTION", {**good, **changes})
+                self.assertEqual(status, code)
+                self.assertIn("APPLIQUÉ ET VÉRIFIÉ" if code == 0 else "ÉCHEC OU SYNCHRONISATION PARTIELLE", report)
+                if code:
+                    self.assertNotIn("APPLIQUÉ ET VÉRIFIÉ", report)
 
     def test_runner_latest_is_rejected(self):
         bad = self.valid.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-latest", 1)
