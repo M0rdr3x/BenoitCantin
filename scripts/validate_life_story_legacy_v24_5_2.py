@@ -196,6 +196,9 @@ def main() -> int:
         'admin_life_story_complete_case', 'admin_life_story_cleanup_due',
         'admin_life_story_complete_cleanup_task',
     ], 'Console héritage')
+    require(errors, admin_ui, ['data-legacy-refresh disabled','data-legacy-delivery-panel hidden','data-legacy-delivery-dismiss','data-legacy-admin-status role="status"','data-heritage-ux="v1"'], 'Ergonomie héritage')
+    require(errors, admin_js, ['async function runAction','linksPending','markConfirmed()','function invalidate()','function dismissLinks()','if(note===null)return','if(!button.matches(actionSelector)||button.disabled)return'], 'Protection UX héritage')
+    forbid(errors, admin_js, ['localStorage','sessionStorage','indexedDB'], 'Liens confidentiels')
     direct_table_patterns = [
         ".from('life_story_posthumous_cases')", ".from('life_story_exports')",
         ".from('life_story_delivery_links')", ".from('life_story_cleanup_tasks')",

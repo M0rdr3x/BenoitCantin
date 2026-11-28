@@ -1,0 +1,11 @@
+/* Administration héritage : présentation locale et aucune nouvelle autorisation. */
+body[data-heritage-ux] .universe-subnav .container{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;min-width:0}
+body[data-heritage-ux] .universe-subnav a{display:flex;align-items:center;justify-content:center;min-height:48px;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-heritage-ux] :is(.account-shell,.account-card,.life-story-item,.life-story-version,.life-story-form-row,.life-story-item-head>div,.field){min-width:0;overflow-wrap:anywhere}
+body[data-heritage-ux] main :is(input,select){box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:48px;font-size:max(16px,1rem)}
+body[data-heritage-ux] main .btn{min-height:48px!important;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+body[data-heritage-ux] main :is(button,a,input,select):focus-visible{outline:3px solid #a1f4ec;outline-offset:2px}
+body[data-heritage-ux] [hidden]{display:none!important}
+body[data-heritage-ux] [data-legacy-case-section],body[data-heritage-ux] [data-legacy-delivery-heading]{scroll-margin-top:100px}
+@media(max-width:820px){body[data-heritage-ux] :is(.life-story-grid,.life-story-form-row){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){body[data-heritage-ux] :is(.account-card,.life-story-item,.life-story-version){padding:clamp(12px,4vw,20px)}body[data-heritage-ux] main .btn{width:100%}}
