@@ -549,6 +549,64 @@ def test_home_session_intent(browser):
         context.close()
 
 
+def test_home_session_visibility(browser):
+    """Minuterie instrumentée : aucun accès à une vraie session."""
+    context=browser.new_context(locale="fr-CA",viewport={"width":390,"height":760},
+                                service_workers="block",reduced_motion="reduce")
+    try:
+        requests=[]
+        def mock_session(route):
+            requests.append(route.request.url)
+            route.fulfill(status=200,content_type="application/javascript",
+                          body="window.__testHomeSessionImports=(window.__testHomeSessionImports||0)+1; export {};")
+        context.route("**/assets/js/v19-session.js?*",mock_session)
+        context.add_init_script("""() => {
+          const nativeSet=window.setTimeout.bind(window),nativeClear=window.clearTimeout.bind(window);
+          let visibility='hidden',pending=null,serial=1000000000;
+          Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
+          window.__sessionVisibility={
+            set(value){visibility=value;document.dispatchEvent(new Event('visibilitychange'));},
+            pending(){return pending!==null;},
+            fire(){const job=pending;pending=null;if(job)job.callback();}
+          };
+          window.setTimeout=(callback,delay,...args)=>{
+            if(delay===60000&&typeof callback==='function'&&callback.name==='loadSession'){
+              pending={id:++serial,callback:()=>callback(...args)};return pending.id;
+            }
+            return nativeSet(callback,delay,...args);
+          };
+          window.clearTimeout=id=>{
+            if(pending&&pending.id===id){pending=null;return;}
+            if(id>=1000000000)return;
+            nativeClear(id);
+          };
+        }""")
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30_000)
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie active dans un onglet masqué")
+        page.evaluate("() => window.__sessionVisibility.set('visible')")
+        verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie absente au retour")
+        page.evaluate("() => window.__sessionVisibility.set('hidden')")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non annulée")
+        page.evaluate("() => window.__sessionVisibility.set('visible')")
+        context.set_offline(True)
+        page.wait_for_function("() => document.documentElement.classList.contains('offline') && !window.__sessionVisibility.pending()")
+        verify(not requests,"import hors ligne")
+        context.set_offline(False)
+        page.wait_for_function("() => !document.documentElement.classList.contains('offline') && window.__sessionVisibility.pending()")
+        page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non suspendue au départ")
+        page.evaluate("() => window.dispatchEvent(new Event('pageshow'))")
+        verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non réarmée au retour")
+        page.evaluate("() => window.__sessionVisibility.fire()")
+        page.wait_for_function("() => window.__testHomeSessionImports===1",timeout=10000)
+        page.evaluate("() => {window.__sessionVisibility.set('hidden');window.__sessionVisibility.set('visible');window.dispatchEvent(new Event('pageshow'));}")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie recréée après import")
+        verify(len(requests)==1,"import dupliqué")
+    finally:
+        context.close()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
@@ -573,6 +631,7 @@ def run():
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
             test_home_session_intent(browser)
+            test_home_session_visibility(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")
