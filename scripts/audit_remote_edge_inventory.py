@@ -17,6 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "gpvivleexywljowcqkru"
 MAX_BYTES = 2 * 1024 * 1024
 SLUG = re.compile(r"[a-z][a-z0-9-]{0,127}")
+# Provider bundle fingerprints observed during read-only review on 2026-11-28.
+# A change requires renewed source review; this is not independent bundle hashing.
+RETIRED_PINS = {
+    "admin-reader": (4, "7f74fc0121c9a8dea793dcd2ac27fefcff5061bce031bc4130bfc7a4274c5471"),
+    "generate-sinjira-character": (3, "9f2acd69e6fbe7d63437803942367be7252007b2e21e7fa9fce6a38de49ee014"),
+    "admin-literary": (4, "fdd79959be50a3fea2af86550d7f9424a1e02c15ddc5043b2583aeac38527505"),
+    "validate-phone-v22": (3, "7a471a39e84468ea8ea8ddce66995e3b2d4c15759ec7fc034431103220a626b5"),
+    "guardian-create-youth-v22": (3, "ea17bae658380c7361fb7957719cad23da1a29c14b9c3692cd2366ca0793e155"),
+    "create-youth-account": (3, "f3e829ad502478eaeec629d88f2135258b9a03ed9c7eeb87e319552cd11a2b70"),
+}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -59,12 +69,19 @@ def parse_inventory(raw):
                 or type(version) is not int or not 1 <= version <= 9007199254740991
                 or type(jwt) is not bool):
             raise ValueError("invalid or ambiguous row")
+        digest = row.get("ezbr_sha256")
+        if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+            raise ValueError("invalid bundle fingerprint")
         ids.add(ident)
-        result[slug] = (status, jwt)
+        result[slug] = (status, jwt, version, digest)
     return result
 
 
-def compare(expected, retired, remote):
+def compare(expected, retired, remote, retired_pins=RETIRED_PINS):
+    if set(retired_pins) != retired:
+        raise ValueError("retired review inventory mismatch")
+    retired_drift = sum(remote[s] != ("ACTIVE", True, *retired_pins[s])
+                        for s in retired & remote.keys())
     missing = set(expected) - set(remote)
     unexpected = set(remote) - set(expected) - retired
     inactive = sum(remote[s][0] != "ACTIVE" for s in expected.keys() & remote.keys())
@@ -72,7 +89,8 @@ def compare(expected, retired, remote):
     return dict(expected=len(expected), remote=len(remote),
                 missing=len(missing), unexpected=len(unexpected), inactive=inactive,
                 jwt_mismatch=jwt_mismatch, retired_present=len(retired & remote.keys()),
-                inventory_verified=not (missing or unexpected or inactive or jwt_mismatch),
+                retired_drift=retired_drift,
+                inventory_verified=not (missing or unexpected or inactive or jwt_mismatch or retired_drift),
                 deployed_code_verified=False)
 
 
@@ -100,10 +118,16 @@ def self_test():
     a, b, old = row("alpha"), row("beta"), row("retired")
     expected = {"alpha": True, "beta": False}
     b["verify_jwt"] = False
-    check = lambda rows: compare(expected, {"retired"}, parse_inventory(json.dumps(rows).encode()))
+    old["ezbr_sha256"] = "a" * 64
+    check = lambda rows: compare(expected, {"retired"}, parse_inventory(json.dumps(rows).encode()),
+                                 {"retired": (1, "a" * 64)})
     assert check([a,b])["inventory_verified"]
     assert check([a,b,old])["retired_present"] == 1 and check([a,b,old])["inventory_verified"]
     assert not check([a,b])["deployed_code_verified"]
+    for change in ({"verify_jwt": False}, {"status": "THROTTLED"}, {"version": 2},
+                   {"ezbr_sha256": "b" * 64}, {"ezbr_sha256": None}):
+        report = check([a,b,{**old, **change}])
+        assert report["retired_drift"] == 1 and not report["inventory_verified"]
     for rows, key in (
         ([row("alpha-extra"),b], "missing"),
         ([a,b,row("extra")], "unexpected"),
@@ -117,7 +141,7 @@ def self_test():
         [], {}, [a,a], [a,{**b,"id":a["id"]}], [{**a,"name":"alpha-extra"}],
         [{**a,"verify_jwt":"true"}], [{**a,"verify_jwt":None}],
         [{k:v for k,v in a.items() if k!="verify_jwt"}],
-        [{**a,"version":True}], [{**a,"version":0}], [{**a,"status":"unknown"}],
+        [{**a,"ezbr_sha256":"bad"}], [{**a,"version":True}], [{**a,"version":0}], [{**a,"status":"unknown"}],
         [{**a,"slug":"alpha\n"}], [None], [a]*1001,
     ]
     for raw in [json.dumps(x).encode() for x in invalid] + [
