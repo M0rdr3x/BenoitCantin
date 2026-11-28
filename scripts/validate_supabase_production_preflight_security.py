@@ -180,7 +180,11 @@ def validate_text(text: str) -> list[str]:
             errors.append(f"Inventaire Edge exact obligatoire: {job_name}")
     if text.splitlines().count(audit_line) != 2:
         errors.append("Inventaire Edge exact obligatoire aux deux frontières.")
-    if text.splitlines().count("          python scripts/audit_remote_edge_inventory.py --self-test") != 2:
+    self_test_line = "          python scripts/audit_remote_edge_inventory.py --self-test"
+    if (text.splitlines().count(self_test_line) != 2
+            or not has_exact_line(jobs["local-preflight"], self_test_line)
+            or not has_exact_line(jobs["apply-production"], self_test_line)
+            or jobs["apply-production"].find(self_test_line) > jobs["apply-production"].find("- name: Détecter les secrets de connexion Supabase pour l'application")):
         errors.append("Auto-test local de l'inventaire Edge obligatoire.")
     if text.count("      - 'scripts/audit_remote_edge_inventory.py'") != 2:
         errors.append("Déclencheurs de l'inventaire Edge obligatoires.")
