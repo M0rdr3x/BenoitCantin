@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(10);
+select plan(13);
 select ok(current_setting('server_version_num')::int >= 170000,
           'remediation actually tested on PG17+');
 select is(
@@ -61,6 +61,15 @@ and d.defaclobjtype='r' and a.privilege_type='MAINTAIN'
 and (a.grantee=0 or a.grantee in (select oid from pg_roles where rolname in ('anon','authenticated'))));
 create temp table maintain_preserved_default_before on commit drop as select * from maintain_preserved_default_acl;
 
+-- Column grants are independent of table ACLs; compare them separately.
+create temp view maintain_preserved_column_acl as
+select c.oid,att.attnum,a.grantor,a.grantee,a.privilege_type,a.is_grantable
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+join pg_attribute att on att.attrelid=c.oid and att.attnum>0 and not att.attisdropped
+cross join lateral aclexplode(att.attacl) a
+where n.nspname in ('public','private') and c.relkind in ('r','p');
+create temp table maintain_preserved_column_before on commit drop as select * from maintain_preserved_column_acl;
+
 \ir ../migrations/20261127230813_sinjira_pg17_maintain_least_privilege.sql
 
 select is(
@@ -91,6 +100,28 @@ select ok(not has_table_privilege('anon','private.security_maintain_after_replay
   and not has_table_privilege('authenticated','private.security_maintain_after_replay_probe','MAINTAIN')
   and has_table_privilege('service_role','private.security_maintain_after_replay_probe','MAINTAIN'),
   'new private table retains intended service default but no browser MAINTAIN');
+
+with differences as (
+  (select * from maintain_preserved_column_before except select * from maintain_preserved_column_acl)
+  union all
+  (select * from maintain_preserved_column_acl except select * from maintain_preserved_column_before)
+)
+select is((select count(*)::int from differences),0,'canonical migration preserves every column ACL and delegation on pre-existing tables');
+select is(
+  (select count(*)::int from pg_default_acl d
+   left join pg_namespace n on n.oid=d.defaclnamespace
+   cross join lateral aclexplode(d.defaclacl) a
+   where d.defaclrole='postgres'::regrole and (d.defaclnamespace=0 or n.nspname in ('public','private'))
+     and d.defaclobjtype='r' and a.privilege_type='MAINTAIN'
+     and a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid)),
+  0, 'canonical replay removes targeted global and schema default MAINTAIN'
+);
+create table public.security_maintain_after_replay_probe (id integer);
+alter table public.security_maintain_after_replay_probe enable row level security;
+select ok(not has_table_privilege('anon','public.security_maintain_after_replay_probe','MAINTAIN')
+  and not has_table_privilege('authenticated','public.security_maintain_after_replay_probe','MAINTAIN')
+  and has_table_privilege('service_role','public.security_maintain_after_replay_probe','MAINTAIN'),
+  'new public table retains intended service default but no browser MAINTAIN');
 
 select * from finish();
 rollback;
