@@ -1,0 +1,16 @@
+/* Relations privées : portée explicite, sans changer les droits de supervision. */
+body[data-relations-ux] .relations-jump{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin-block:16px}
+body[data-relations-ux] .relations-jump a{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px;min-width:0;padding:10px;border:1px solid rgba(145,248,238,.4);border-radius:12px;text-align:center;color:#f7fbff;background:#15223a;text-decoration:none;overflow-wrap:anywhere}
+body[data-relations-ux] :is(.account-card,.account-form,.field,.field-row,.v24-panel,.v24-list){min-width:0;overflow-wrap:anywhere}
+body[data-relations-ux] .account-form{grid-template-columns:minmax(0,1fr)}
+body[data-relations-ux] .field{grid-template-columns:minmax(0,1fr)}
+body[data-relations-ux] :is(input,select,textarea){box-sizing:border-box;min-width:0;width:100%;max-width:100%;font-size:max(16px,1rem);min-height:48px}
+body[data-relations-ux] select{contain:inline-size}
+body[data-relations-ux] textarea{min-height:112px;resize:vertical}
+body[data-relations-ux] .account-card .btn{min-height:48px!important;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+body[data-relations-ux] [hidden]{display:none!important}
+@media(max-width:600px){
+ body[data-relations-ux] .field-row{grid-template-columns:minmax(0,1fr)}
+ body[data-relations-ux] .account-card{padding:clamp(12px,4vw,22px)}
+ body[data-relations-ux] .account-card .btn{width:100%}
+}
