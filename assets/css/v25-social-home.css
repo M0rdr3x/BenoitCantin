@@ -47,3 +47,30 @@
 @media(max-width:920px){.v25-social-layout{grid-template-columns:minmax(0,1fr) 270px}.v25-social-rail{display:none}.v25-community-hero .account-shell{align-items:flex-start;flex-direction:column}.v25-community-identity{width:100%}}
 @media(max-width:720px){.v25-social-home{padding-top:12px}.v25-social-layout{grid-template-columns:1fr}.v25-social-discovery{position:static;grid-template-columns:1fr}.v25-social-main .v20-social-card,.v25-social-main .v20-composer{border-radius:18px}.v25-feed-heading{padding-inline:2px}.v25-feed-mode{display:none}.v25-composer-actions{align-items:stretch;flex-direction:column}.v25-composer-actions .btn{width:100%}.v25-community-hero{padding-top:18px}}
 @media(prefers-reduced-motion:no-preference){.v25-social-main .v20-social-card{transition:border-color .18s ease,transform .18s ease}.v25-social-main .v20-social-card:hover{transform:translateY(-1px)}}
+
+/* Accès aux rubriques également sur téléphone : ne plus masquer Relations,
+ * Rencontres et Réseau personnage lorsque la colonne latérale se replie. */
+body[data-v20-page="community"] .v25-community-jump{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:12px}
+body[data-v20-page="community"] .v25-community-jump a{display:flex;align-items:center;justify-content:center;min-height:48px;min-width:0;padding:8px 12px;border:1px solid rgba(145,248,238,.38);border-radius:12px;background:#15223a;color:#f7fbff;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+body[data-v20-page="community"] :is(.v25-social-rail,.v25-social-panel,.v25-social-main,.v25-social-discovery,.v25-community-hero-copy,.v20-social-card,.v20-social-identity,.v25-composer-head,.v25-composer-actions,.v20-comment-form){min-width:0;overflow-wrap:anywhere}
+body[data-v20-page="community"] .v25-social-nav a{min-height:48px;min-width:0;overflow-wrap:anywhere}
+body[data-v20-page="community"] .v25-social-nav-symbol{flex:0 0 28px}
+body[data-v20-page="community"] .v25-social-main .v20-composer textarea{box-sizing:border-box;min-width:0;max-width:100%;font-size:max(16px,1rem)}
+body[data-v20-page="community"] .v25-social-main .v20-composer label:focus-within{outline:3px solid #a1f4ec;outline-offset:-4px}
+body[data-v20-page="community"] :is(.v25-social-main,.v25-social-discovery) :is(.btn,.link-button){min-height:48px!important;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+body[data-v20-page="community"] .v20-comment-form input{min-width:0;max-width:100%;min-height:48px;font-size:max(16px,1rem)}
+@media(max-width:920px){
+ body[data-v20-page="community"] .v25-social-layout{grid-template-columns:minmax(0,1fr)}
+ body[data-v20-page="community"] .v25-social-rail{display:grid;position:static;grid-template-columns:minmax(0,1fr)}
+ body[data-v20-page="community"] .v25-social-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ body[data-v20-page="community"] .v25-social-discovery{position:static;grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:520px){
+ body[data-v20-page="community"] :is(.v25-composer-head,.v20-social-meta,.v20-comment-form){flex-wrap:wrap}
+ body[data-v20-page="community"] .v20-comment-form input{flex:1 1 100%}
+ body[data-v20-page="community"] .v20-comment-form .btn{width:100%}
+}
+@media(max-width:360px){
+ body[data-v20-page="community"] :is(.v25-social-nav,.v25-community-jump){grid-template-columns:minmax(0,1fr)}
+ body[data-v20-page="community"] .v25-social-main .v20-social-card{padding:12px}
+}
