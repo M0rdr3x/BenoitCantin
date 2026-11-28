@@ -1,0 +1,10 @@
+/* Checklist administrative : lecture seule, aucune activation commerciale. */
+body[data-readiness-ux] .universe-subnav .container{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;min-width:0}
+body[data-readiness-ux] .universe-subnav a{display:flex;align-items:center;justify-content:center;min-height:48px;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-readiness-ux] :is(.preorder-admin-card,.preorder-admin-card-head,.readiness-item,.readiness-locks>div,.readiness-main){min-width:0;overflow-wrap:anywhere}
+body[data-readiness-ux] .readiness-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+body[data-readiness-ux] .readiness-locks{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+body[data-readiness-ux] .readiness-main .btn{min-height:48px!important;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+body[data-readiness-ux] .preorder-status-pill{white-space:normal}
+body[data-readiness-ux] [hidden]{display:none!important}
+@media(max-width:640px){body[data-readiness-ux] .preorder-admin-layout{grid-template-columns:minmax(0,1fr)}body[data-readiness-ux] .preorder-admin-card{padding:clamp(12px,4vw,22px)}body[data-readiness-ux] .readiness-main .btn{width:100%}body[data-readiness-ux] .readiness-actions{display:grid;grid-template-columns:minmax(0,1fr)}}

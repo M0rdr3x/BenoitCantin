@@ -411,6 +411,29 @@ def check_relations_layout(playwright):
         browser.close()
 
 
+def check_readiness_layout(playwright):
+    browser=getattr(playwright, ENGINE).launch()
+    try:
+        ctx=browser.new_context(java_script_enabled=False,locale="fr-CA",viewport={"width":240,"height":780})
+        try:
+            ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE) else r.abort())
+            page=ctx.new_page()
+            page.goto(urljoin(BASE,"admin/sinjira/precommandes-readiness.html"),wait_until="load")
+            verify(page.locator('[data-readiness-refresh]').is_disabled(),"actualisation avant vérification")
+            for width in (240,320,390,768,1024,1440):
+                page.set_viewport_size({"width":width,"height":780})
+                state=page.evaluate("""() => ({
+                    overflow:document.documentElement.scrollWidth>innerWidth+2,
+                    targets:[...document.querySelectorAll('.readiness-main .btn,.universe-subnav a')].map(e=>({h:e.getBoundingClientRect().height,w:e.getBoundingClientRect().width}))
+                })""")
+                verify(not state["overflow"],f"checklist déborde à {width}px : {state}")
+                verify(all(t["h"]>=47.5 and t["w"]>=44 for t in state["targets"]),f"commande trop petite à {width}px : {state}")
+        finally:
+            ctx.close()
+    finally:
+        browser.close()
+
+
 def run():
     verify(ENGINE in {"chromium","firefox","webkit"}, "navigateur non autorisé")
     with sync_playwright() as playwright:
@@ -438,6 +461,7 @@ def run():
         check_app(playwright)
         check_community_layout(playwright)
         check_relations_layout(playwright)
+        check_readiness_layout(playwright)
     print(f"OK {ENGINE}: dock et PWA mobiles, zoom, ARIA, site social, sans authentification")
 
 
