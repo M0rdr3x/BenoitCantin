@@ -384,6 +384,33 @@ def check_community_layout(playwright):
         browser.close()
 
 
+def check_relations_layout(playwright):
+    browser=getattr(playwright, ENGINE).launch()
+    try:
+        ctx=browser.new_context(java_script_enabled=False,locale="fr-CA",viewport={"width":240,"height":780})
+        try:
+            ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE) else r.abort())
+            page=ctx.new_page()
+            page.goto(urljoin(BASE,"compte/relations.html"),wait_until="load")
+            verify(page.locator('[data-relation-form] [type="submit"]').is_disabled(),"formulaire privé actif sans vérification")
+            verify(page.locator('[data-relation-form] [name="relative_name"]').is_disabled(),"saisie privée active sans session")
+            verify(page.locator('[data-guardian-adult-tools]').is_hidden(),"outils de supervision visibles sans session")
+            verify(page.locator('[data-guardian-youth-tools]').is_hidden(),"outils jeunesse visibles sans session")
+            for width in (240,320,390,768,1024,1440):
+                page.set_viewport_size({"width":width,"height":780})
+                state=page.evaluate("""() => ({
+                    overflow:document.documentElement.scrollWidth>innerWidth+2,
+                    targets:[...document.querySelectorAll('.relations-jump a,[data-relation-form] input,[data-relation-form] select,[data-relation-form] button')]
+                        .map(e=>({h:e.getBoundingClientRect().height,w:e.getBoundingClientRect().width}))
+                })""")
+                verify(not state["overflow"], f"relations débordent à {width}px : {state}")
+                verify(all(t["h"]>=47.5 and t["w"]>=44 for t in state["targets"]),f"contrôle trop petit à {width}px : {state}")
+        finally:
+            ctx.close()
+    finally:
+        browser.close()
+
+
 def run():
     verify(ENGINE in {"chromium","firefox","webkit"}, "navigateur non autorisé")
     with sync_playwright() as playwright:
@@ -410,6 +437,7 @@ def run():
             browser.close()
         check_app(playwright)
         check_community_layout(playwright)
+        check_relations_layout(playwright)
     print(f"OK {ENGINE}: dock et PWA mobiles, zoom, ARIA, site social, sans authentification")
 
 
