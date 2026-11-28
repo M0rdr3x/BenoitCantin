@@ -37,3 +37,16 @@
 @media(prefers-reduced-motion:reduce){
   .sinjira-registry-wizard *{scroll-behavior:auto!important}
 }
+
+/* Éviter les débordements intrinsèques et les emplacements vides aux extrémités. */
+.sinjira-registry-wizard :is(.field,.field-row,.v24-scale,.v24-scale-grid,.v24-choice-grid){min-width:0;overflow-wrap:anywhere}
+.sinjira-registry-wizard .field :is(input,select,textarea),.sinjira-registry-wizard .v24-scale select{box-sizing:border-box;min-width:0;width:100%;max-width:100%;font-size:max(16px,1rem)}
+.sinjira-registry-wizard .v24-scale select{min-height:48px}
+.sinjira-registry-wizard .field input[type=file]{overflow:hidden}
+.registry-wizard-controls .btn{white-space:normal;overflow-wrap:anywhere}
+.sinjira-registry-wizard :is(.field,.v24-scale){scroll-margin-block:100px 24px}
+@media(max-width:580px){
+ .registry-wizard-controls:has(>button[hidden])>button:not([hidden]){grid-column:1/-1}
+ .sinjira-registry-wizard :is(.field-row,.v24-scale-grid,.v24-choice-grid){grid-template-columns:minmax(0,1fr)}
+ .sinjira-registry-wizard .v24-scale{padding:12px}
+}

@@ -58,6 +58,7 @@
   var message = document.createElement('p');
   message.className = 'registry-wizard-error';
   message.dataset.registryWizardError = '';
+  message.id = 'registry-wizard-error';
   message.setAttribute('role', 'alert');
   message.hidden = true;
 
@@ -68,6 +69,7 @@
 
   var current = 0;
   var invalidQueued = false;
+  var errorField = null;
   var reduceMotion = window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -91,8 +93,7 @@
     title.textContent = 'Étape ' + (current + 1) + ' sur ' + steps.length +
       ' — ' + ((steps[current].querySelector('legend') || {}).textContent || '').trim();
     progress.value = current + 1;
-    message.hidden = true;
-    message.textContent = '';
+    clearError();
 
     if (moveFocus) {
       var legend = steps[current].querySelector(':scope > legend');
@@ -104,40 +105,74 @@
     }
   }
 
-  function refuse(text, field) {
-    message.textContent = text;
-    message.hidden = false;
-    if (field) {
-      field.focus();
-      if (typeof field.reportValidity === 'function') field.reportValidity();
+  function clearError() {
+    message.hidden = true;
+    message.textContent = '';
+    if(errorField){
+      var ids=(errorField.getAttribute('aria-describedby')||'').split(/\s+/).filter(function(id){return id&&id!==message.id;});
+      if(ids.length)errorField.setAttribute('aria-describedby',ids.join(' '));
+      else errorField.removeAttribute('aria-describedby');
+      errorField=null;
     }
   }
 
-  function validateCurrent() {
-    var invalid = Array.from(steps[current].querySelectorAll('input,select,textarea'))
+  function refuse(text, field) {
+    clearError();
+    message.textContent = text;
+    message.hidden = false;
+    if (field) {
+      errorField=field;
+      var ids=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean);
+      if(ids.indexOf(message.id)<0)ids.push(message.id);
+      field.setAttribute('aria-describedby',ids.join(' '));
+      field.focus();
+      if (!field.validity.valid && typeof field.reportValidity === 'function') field.reportValidity();
+    }
+  }
+
+  function validateStep(index) {
+    var step=steps[index];
+    function reject(text,field){
+      if(index!==current)show(index,false);
+      refuse(text,field);
+      return false;
+    }
+    var invalid = Array.from(step.querySelectorAll('input,select,textarea'))
       .find(function (field) { return !field.disabled && !field.checkValidity(); });
     if (invalid) {
-      refuse('Veuillez remplir les champs obligatoires de cette étape.', invalid);
-      return false;
+      return reject('Vérifiez ce champ : ' + (invalid.validationMessage || 'une réponse est nécessaire.'), invalid);
     }
-    var file = steps[current].querySelector('input[name="photo"][type="file"]');
-    if (file && file.files && file.files[0] && file.files[0].size > 10 * 1024 * 1024) {
-      refuse('La photo ne doit pas dépasser 10 Mo.', file);
-      return false;
+    var file = step.querySelector('input[name="photo"][type="file"]');
+    if (file && file.files && file.files[0]) {
+      var photo=file.files[0];
+      if(photo.size > 10 * 1024 * 1024)return reject('La photo ne doit pas dépasser 10 Mo.',file);
+      if(['image/jpeg','image/png','image/webp','image/avif','image/gif'].indexOf(photo.type.toLowerCase())<0)
+        return reject('Choisissez une photo JPG, PNG, WebP, AVIF ou GIF.',file);
     }
-    var groups = steps[current].querySelectorAll('[data-max-select]');
+    var groups = step.querySelectorAll('[data-max-select]');
     for (var i = 0; i < groups.length; i += 1) {
       var limit = Number(groups[i].getAttribute('data-max-select'));
       var selected = groups[i].querySelectorAll('input[type="checkbox"]:checked').length;
       if (Number.isInteger(limit) && limit > 0 && selected > limit) {
-        refuse('Choisissez au maximum ' + limit + ' réponses dans ce groupe.',
+        return reject('Choisissez au maximum ' + limit + ' réponses dans ce groupe.',
           groups[i].querySelector('input[type="checkbox"]:checked'));
-        return false;
       }
     }
     return true;
   }
 
+  function validateCurrent(){return validateStep(current);}
+  function validateAll(){
+    for(var i=0;i<steps.length;i+=1)if(!validateStep(i))return false;
+    var requiredConsent=form.querySelector('input[name="confirm_original"]');
+    if(requiredConsent&&!requiredConsent.checked){
+      show(steps.length-1,false);
+      refuse('Confirmez avoir compris les conditions du questionnaire.',requiredConsent);
+      return false;
+    }
+    return true;
+  }
+  form.addEventListener('input',function(event){if(event.target===errorField)clearError();});
   back.addEventListener('click', function () { show(current - 1, true); });
   next.addEventListener('click', function () {
     if (validateCurrent()) show(current + 1, true);
@@ -153,7 +188,10 @@
     var index = steps.indexOf(fieldset);
     window.queueMicrotask(function () {
       invalidQueued = false;
-      if (index >= 0) show(index, true);
+      if (index >= 0 && fieldset.hidden) {
+        show(index, false);
+        refuse('Vérifiez ce champ : ' + (event.target.validationMessage || 'une réponse est nécessaire.'),event.target);
+      }
     });
   }, true);
 
@@ -168,7 +206,7 @@
       if (validateCurrent()) show(current + 1, true);
       return;
     }
-    if (!validateCurrent()) {
+    if (!validateAll()) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }

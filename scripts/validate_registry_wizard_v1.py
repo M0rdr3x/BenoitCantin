@@ -65,8 +65,8 @@ def main():
         if parser.ids.count(label_id) != 1:
             errors.append("Libellé sans identifiant de champ unique : " + label_id)
     for asset in (
-        "sinjira-registry-wizard-v1.css?v=1.0.0",
-        "sinjira-registry-wizard-v1.js?v=1.0.0",
+        "sinjira-registry-wizard-v1.css?v=1.0.1",
+        "sinjira-registry-wizard-v1.js?v=1.0.1",
         "sinjira-character-registry.js?v=24.5.10",
     ):
         if not any(asset in reference for reference in parser.assets):
@@ -87,6 +87,8 @@ def main():
         'form.addEventListener(\'invalid\'', 'form.addEventListener(\'submit\'',
         "event.preventDefault()", "event.stopImmediatePropagation()", 'checkValidity()', 'reportValidity()',
         "10 * 1024 * 1024", "data-max-select", "prefers-reduced-motion",
+        "function validateAll()", "if (!validateAll())", "function validateStep(index)",
+        "aria-describedby", "event.target===errorField", "image/avif",
     ):
         if marker not in js:
             errors.append("Contrôle de navigation manquant : " + marker)
