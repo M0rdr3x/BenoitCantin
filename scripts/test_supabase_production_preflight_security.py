@@ -105,6 +105,21 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         bad = self.valid.replace("          python-version: '3.12.14'", "          python-version: '3.12'", 1)
         self.assertRejected(bad, "3.12.14")
 
+    def test_history_reports_must_be_aggregate_and_fail_closed(self):
+        prefix = '          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only'
+        self.assertEqual(self.valid.count(prefix), 3)
+        expected = (
+            "Réconciliation distante obligatoire",
+            "Réconciliation après approbation obligatoire",
+            "Preuve finale de l'inventaire distant",
+        )
+        lines = [line for line in self.valid.splitlines() if line.startswith(prefix)]
+        self.assertEqual(len(lines), 3)
+        for line, message in zip(lines, expected):
+            with self.subTest(boundary=message):
+                for changed in (line.replace(" --summary-only", ""), line + " || true", "          # " + line.strip()):
+                    self.assertRejected(self.valid.replace(line, changed, 1), message)
+
     def test_remote_history_gate_cannot_be_removed(self):
         marker = 'python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations"'
         self.assertEqual(self.valid.count(marker), 3)

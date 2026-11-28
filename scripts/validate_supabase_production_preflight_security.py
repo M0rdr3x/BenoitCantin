@@ -269,7 +269,7 @@ def validate_text(text: str) -> list[str]:
         export = step_block(remote, "Exporter l'historique exact des migrations de production")
         upload = step_block(remote, "Publier l'historique distant comme artefact de prévol")
         audit_command = 'python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations"'
-        if audit_command not in export or '(cd "$tmp" && supabase migration fetch --linked)' not in export:
+        if not has_exact_line(export, '          ' + audit_command + ' --summary-only > "$RUNNER_TEMP/sinjira-migration-history.json"') or not has_exact_line(export, fetch_line):
             errors.append("Réconciliation distante obligatoire avant déploiement.")
         elif export.index(audit_command) < export.index('supabase migration fetch --linked'):
             errors.append("Réconciliation distante doit suivre la lecture des migrations.")
@@ -331,7 +331,7 @@ def validate_text(text: str) -> list[str]:
                 errors.append(f"Revalidation post-environment incomplète: {marker}")
 
         audit_command = 'python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations"'
-        if audit_command not in approval or '(cd "$tmp" && supabase migration fetch --linked)' not in approval:
+        if not has_exact_line(approval, '          ' + audit_command + ' --summary-only > "$RUNNER_TEMP/sinjira-migration-history-approval.json"') or not has_exact_line(approval, fetch_line):
             errors.append("Réconciliation après approbation obligatoire.")
         elif 'supabase db push --linked --dry-run' in approval and not approval.index('supabase migration fetch --linked') < approval.index(audit_command) < approval.index('supabase db push --linked --dry-run'):
             errors.append("Réconciliation après approbation doit précéder le dry-run.")
@@ -356,7 +356,7 @@ def validate_text(text: str) -> list[str]:
             '          set -euo pipefail',
             """          trap 'rm -rf -- "$tmp"' EXIT""",
             '          (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1',
-            '          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --after-apply > "$tmp/history.json"',
+            '          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only --after-apply > "$tmp/history.json"',
         ):
             if not has_exact_line(proof, marker):
                 errors.append("Preuve finale de l'inventaire distant absente ou incomplète.")

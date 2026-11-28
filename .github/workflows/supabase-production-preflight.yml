@@ -268,7 +268,7 @@ jobs:
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
           (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" > "$RUNNER_TEMP/sinjira-migration-history.json"
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only > "$RUNNER_TEMP/sinjira-migration-history.json"
           echo "Historique distant aligné sur le ledger (métadonnées uniquement)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publier l'historique distant comme artefact de prévol
@@ -423,7 +423,7 @@ jobs:
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
           (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" > "$RUNNER_TEMP/sinjira-migration-history-approval.json"
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only > "$RUNNER_TEMP/sinjira-migration-history-approval.json"
           (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > "$RUNNER_TEMP/sinjira-db-lint-approval.txt" 2>&1
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-approval.txt" 2>&1
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-approval.txt" 2>&1
@@ -524,7 +524,7 @@ jobs:
           rm -rf "$tmp/supabase/migrations"
           mkdir -p "$tmp/supabase/migrations"
           (cd "$tmp" && supabase migration fetch --linked) > "$tmp/fetch.log" 2>&1
-          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --after-apply > "$tmp/history.json"
+          python scripts/audit_production_migration_history.py --remote-dir "$tmp/supabase/migrations" --summary-only --after-apply > "$tmp/history.json"
           echo "Inventaire distant conforme au ledger et au lot attendu (métadonnées)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Vérifier l'historique et le dry-run après déploiement
