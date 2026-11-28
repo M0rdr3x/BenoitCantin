@@ -7,7 +7,7 @@ const source=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-private-p
 async function fixture({loadFail=false,saveFail=false,refreshFail=false,networkFail=false}={}){
  const names=['birth_date','gender','languages','residence_city','residence_region','residence_country','origin_city','origin_region','origin_country','relationship_status','relationship_since','relationship_partner_label'];
  const fields=names.map(name=>({name,value:'',disabled:true}));
- const save={disabled:true},reset={disabled:true},status={focus(){}},handlers={};
+ const save={disabled:true},reset={disabled:true,addEventListener(n,fn){handlers['reset:'+n]=fn}},status={focus(){}},handlers={};
  const elements=[...fields,save,reset];elements.namedItem=n=>fields.find(f=>f.name===n);
  const form={elements,setAttribute(){},addEventListener(n,fn){handlers[n]=fn}};
  const saved=[];let reads=0,release;
