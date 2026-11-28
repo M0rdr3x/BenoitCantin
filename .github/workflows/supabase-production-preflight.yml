@@ -423,6 +423,7 @@ jobs:
           (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > "$RUNNER_TEMP/sinjira-db-lint-approval.txt" 2>&1
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-approval.txt" 2>&1
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-approval.txt" 2>&1
+          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: Appliquer les migrations de production depuis le workspace protégé
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.auth.outputs.ready == 'true' }}
