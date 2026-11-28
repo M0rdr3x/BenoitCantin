@@ -1,0 +1,18 @@
+/* Compte : réservations, estimation et réception; aucune activation commerciale. */
+body[data-v20-page="purchases"] .purchases-jump-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:20px}
+body[data-v20-page="purchases"] .purchases-jump-nav a{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 14px;border:1px solid rgba(145,248,238,.4);border-radius:12px;color:#f7fbff;background:#15223a;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] .purchases-jump-nav a:hover{text-decoration:underline}
+body[data-v20-page="purchases"] :where(.v20-purchase-card,.sinjira-preorder-panel,.sinjira-preorder-field,.sinjira-fulfillment-panel,.sinjira-estimator-controls,.sinjira-fulfillment-choice,.sinjira-preorder-state,.sinjira-commercial-card){min-width:0;max-width:100%;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) [hidden]{display:none!important}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) .btn{box-sizing:border-box;min-height:48px!important;max-width:100%;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) select{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:48px;font-size:max(16px,1rem)}
+body[data-v20-page="purchases"] .sinjira-preorder-check{min-height:48px;box-sizing:border-box;cursor:pointer}
+body[data-v20-page="purchases"] .sinjira-preorder-check input{flex:none;width:22px;height:22px;accent-color:#91f8ee}
+body[data-v20-page="purchases"] .sinjira-preorder-check span{min-width:0;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] .sinjira-estimator-controls{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){
+ body[data-v20-page="purchases"] .v20-purchase-card{padding:clamp(12px,4vw,22px)}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment-panel,.sinjira-commercial-card,.sinjira-preorder-check){padding:clamp(10px,4vw,16px)}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-actions,.sinjira-preorder-state,.sinjira-fulfillment-choice,.sinjira-estimator-controls) .btn{width:100%}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-grid,.sinjira-fulfillment-grid,.sinjira-fulfillment-choice){grid-template-columns:minmax(0,1fr)}
+}
