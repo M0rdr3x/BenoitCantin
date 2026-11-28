@@ -10,6 +10,50 @@ const pickupForm = document.querySelector('[data-pf-admin-pickup-form]');
 const zoneList = document.querySelector('[data-pf-admin-zones]');
 const pickupList = document.querySelector('[data-pf-admin-pickups]');
 let state = { settings: {}, zones: [], pickup_points: [], summary: {} };
+let authorized=false, ready=false, busy=false, settingsDirty=false;
+const refreshButton=document.querySelector('[data-pf-admin-refresh]');
+function canMutate(){return authorized&&ready&&!busy;}
+function syncControls(){
+  const locked=!canMutate();
+  for(const form of [settingsForm,zoneForm,pickupForm]){
+    if(!form)continue;
+    for(const el of form.elements)el.disabled=locked;
+    form.setAttribute('aria-busy',String(busy));
+  }
+  for(const list of [zoneList,pickupList]){
+    if(!list)continue;
+    list.setAttribute('aria-busy',String(busy));
+    for(const button of list.querySelectorAll('button')){
+      const zone=button.dataset.pfPublishZone;
+      const pickup=button.dataset.pfPublishPickup;
+      const published=(zone&&state.zones.find(x=>x.zone_code===zone)?.published_at)||(pickup&&state.pickup_points.find(x=>x.pickup_code===pickup)?.published_at);
+      button.disabled=locked||Boolean(published);
+    }
+  }
+  if(refreshButton)refreshButton.disabled=!authorized||busy;
+}
+function markUnverified(){
+  ready=false;
+  for(const selector of ['[data-pf-admin-shipping-count]','[data-pf-admin-pickup-count]','[data-pf-admin-undecided-count]'])setText(selector,'—');
+}
+async function mutate(name,args,success,onSaved=()=>{}){
+  if(!canMutate())return;
+  busy=true;syncControls();showStatus('Enregistrement en cours…','info');
+  let confirmed=false;
+  try{
+    const result=await rpc(name,args);
+    if(result!==true){
+      if(result===false){showStatus('Action refusée. Vérifiez les champs requis avant de réessayer.','error');return;}
+      throw Error('UNCONFIRMED_MUTATION');
+    }
+    confirmed=true;onSaved();
+    await load();
+    showStatus(success,'success');
+  }catch(error){
+    markUnverified();
+    showStatus(confirmed?'Modification enregistrée, mais actualisation impossible. Actualisez avant toute autre action.':'Résultat non confirmé. Actualisez et vérifiez les données avant de réessayer. Les champs saisis restent disponibles.','error');
+  }finally{busy=false;syncControls();statusNode?.focus();}
+}
 
 function ensureReadinessLink() {
   const hero = document.querySelector('.preorder-admin-hero .container');
@@ -75,7 +119,7 @@ function setText(selector, value) {
 
 function renderSettings() {
   const x = state.settings || {};
-  if (settingsForm) {
+  if (settingsForm && !settingsDirty) {
     settingsForm.elements.currency.value = x.currency || 'CAD';
     settingsForm.elements.shipping_estimates_enabled.checked = x.shipping_estimates_enabled === true;
     settingsForm.elements.pickup_points_enabled.checked = x.pickup_points_enabled === true;
@@ -122,67 +166,38 @@ function render() {
 }
 
 async function load() {
-  state = await rpc('admin_preorder_fulfillment_get', { p_product_slug: PRODUCT_SLUG }) || state;
-  render();
+  const data=await rpc('admin_preorder_fulfillment_get', { p_product_slug: PRODUCT_SLUG });
+  if(!data||!data.settings||!Array.isArray(data.zones)||!Array.isArray(data.pickup_points)||!data.summary)throw Error('INVALID_FULFILLMENT_STATE');
+  state=data;render();ready=true;syncControls();
 }
 
 async function saveSettings(event) {
   event.preventDefault();
-  const button = settingsForm?.querySelector('button[type="submit"]');
-  if (button) button.disabled = true;
-  try {
-    await rpc('admin_preorder_fulfillment_settings_save', {
-      p_product_slug: PRODUCT_SLUG,
-      p_currency: String(settingsForm.elements.currency.value || 'CAD').toUpperCase(),
-      p_shipping_estimates_enabled: settingsForm.elements.shipping_estimates_enabled.checked,
-      p_pickup_points_enabled: settingsForm.elements.pickup_points_enabled.checked
-    });
-    await load();
-    showStatus('Paramètres enregistrés. Livraison à la charge du client, API transporteur et achat d’étiquette restent verrouillés.', 'success');
-  } catch (error) {
-    showStatus(friendlyBackendMessage(error?.message, 'Impossible d’enregistrer les paramètres.'), 'error');
-  } finally { if (button) button.disabled = false; }
+  if(!canMutate())return;
+  const args={p_product_slug:PRODUCT_SLUG,p_currency:String(settingsForm.elements.currency.value||'CAD').toUpperCase(),p_shipping_estimates_enabled:settingsForm.elements.shipping_estimates_enabled.checked,p_pickup_points_enabled:settingsForm.elements.pickup_points_enabled.checked};
+  await mutate('admin_preorder_fulfillment_settings_save',args,'Paramètres enregistrés. Livraison à la charge du client et services externes verrouillés.',()=>{settingsDirty=false;});
 }
 
 async function saveZone(event) {
   event.preventDefault();
-  const fd = new FormData(zoneForm);
-  try {
-    await rpc('admin_preorder_shipping_zone_save', {
-      p_product_slug: PRODUCT_SLUG,
-      p_zone_code: String(fd.get('zone_code') || '').trim().toLowerCase(),
-      p_label: String(fd.get('label') || '').trim(),
-      p_country_code: String(fd.get('country_code') || '').trim().toUpperCase() || null,
-      p_subdivision_code: String(fd.get('subdivision_code') || '').trim().toUpperCase() || null,
-      p_currency: String(fd.get('currency') || 'CAD').trim().toUpperCase(),
-      p_base_min_cents: centsFromInput(fd.get('base_min')),
-      p_base_max_cents: centsFromInput(fd.get('base_max')),
-      p_additional_copy_min_cents: centsFromInput(fd.get('additional_min')) ?? 0,
-      p_additional_copy_max_cents: centsFromInput(fd.get('additional_max')) ?? 0,
-      p_estimate_note: String(fd.get('estimate_note') || '').trim() || null,
-      p_active: fd.get('active') === 'on'
-    });
-    zoneForm.reset();
-    zoneForm.elements.currency.value = state.settings?.currency || 'CAD';
-    zoneForm.elements.active.checked = true;
-    await load();
-    showStatus('Zone enregistrée comme brouillon. Elle n’est pas visible tant que vous ne la publiez pas.', 'success');
-  } catch (error) {
-    showStatus(friendlyBackendMessage(error?.message, 'Impossible d’enregistrer la zone.'), 'error');
-  }
+  if(!canMutate())return;
+  const fd=new FormData(zoneForm);
+  let args;
+  try{
+    args={p_product_slug:PRODUCT_SLUG,p_zone_code:String(fd.get('zone_code')||'').trim().toLowerCase(),p_label:String(fd.get('label')||'').trim(),p_country_code:String(fd.get('country_code')||'').trim().toUpperCase()||null,p_subdivision_code:String(fd.get('subdivision_code')||'').trim().toUpperCase()||null,p_currency:String(fd.get('currency')||'CAD').trim().toUpperCase(),p_base_min_cents:centsFromInput(fd.get('base_min')),p_base_max_cents:centsFromInput(fd.get('base_max')),p_additional_copy_min_cents:centsFromInput(fd.get('additional_min'))??0,p_additional_copy_max_cents:centsFromInput(fd.get('additional_max'))??0,p_estimate_note:String(fd.get('estimate_note')||'').trim()||null,p_active:fd.get('active')==='on'};
+    if((args.p_base_min_cents!==null&&args.p_base_max_cents!==null&&args.p_base_min_cents>args.p_base_max_cents)||args.p_additional_copy_min_cents>args.p_additional_copy_max_cents)throw Error('Le minimum doit être inférieur ou égal au maximum.');
+  }catch(error){showStatus(error.message,'error');return;}
+  await mutate('admin_preorder_shipping_zone_save',args,'Zone enregistrée comme brouillon. Elle n’est pas visible tant que vous ne la publiez pas.',()=>{zoneForm.reset();zoneForm.elements.currency.value=state.settings?.currency||'CAD';zoneForm.elements.active.checked=true;});
 }
 
 async function publishZone(code) {
+  if(!canMutate())return;
   if (!confirm('Publier cette estimation de livraison ? Elle sera visible comme fourchette indicative seulement; aucun transporteur ni paiement ne sera activé.')) return;
-  try {
-    const ok = await rpc('admin_preorder_shipping_zone_publish', { p_product_slug: PRODUCT_SLUG, p_zone_code: code });
-    if (!ok) throw new Error('La fourchette minimale et maximale doivent être définies avant publication.');
-    await load();
-    showStatus('Fourchette de livraison publiée comme estimation indicative.', 'success');
-  } catch (error) { showStatus(friendlyBackendMessage(error?.message, 'Publication refusée.'), 'error'); }
+  await mutate('admin_preorder_shipping_zone_publish',{p_product_slug:PRODUCT_SLUG,p_zone_code:code},'Fourchette de livraison publiée comme estimation indicative.');
 }
 
 function editZone(code) {
+  if(!canMutate())return;
   const z = (state.zones || []).find(x => x.zone_code === code);
   if (!z || !zoneForm) return;
   zoneForm.elements.zone_code.value = z.zone_code || '';
@@ -201,39 +216,20 @@ function editZone(code) {
 
 async function savePickup(event) {
   event.preventDefault();
-  const fd = new FormData(pickupForm);
-  try {
-    await rpc('admin_preorder_pickup_point_save', {
-      p_product_slug: PRODUCT_SLUG,
-      p_pickup_code: String(fd.get('pickup_code') || '').trim().toLowerCase(),
-      p_label: String(fd.get('label') || '').trim(),
-      p_public_address: String(fd.get('public_address') || '').trim() || null,
-      p_city: String(fd.get('city') || '').trim() || null,
-      p_region: String(fd.get('region') || '').trim() || null,
-      p_country_code: String(fd.get('country_code') || 'CA').trim().toUpperCase(),
-      p_pickup_window_text: String(fd.get('pickup_window_text') || '').trim() || null,
-      p_instructions: String(fd.get('instructions') || '').trim() || null,
-      p_active: fd.get('active') === 'on'
-    });
-    pickupForm.reset();
-    pickupForm.elements.country_code.value = 'CA';
-    pickupForm.elements.active.checked = true;
-    await load();
-    showStatus('Point de ramassage enregistré comme brouillon privé. Son adresse n’est pas encore publique.', 'success');
-  } catch (error) { showStatus(friendlyBackendMessage(error?.message, 'Impossible d’enregistrer le point de ramassage.'), 'error'); }
+  if(!canMutate())return;
+  const fd=new FormData(pickupForm);
+  const args={p_product_slug:PRODUCT_SLUG,p_pickup_code:String(fd.get('pickup_code')||'').trim().toLowerCase(),p_label:String(fd.get('label')||'').trim(),p_public_address:String(fd.get('public_address')||'').trim()||null,p_city:String(fd.get('city')||'').trim()||null,p_region:String(fd.get('region')||'').trim()||null,p_country_code:String(fd.get('country_code')||'CA').trim().toUpperCase(),p_pickup_window_text:String(fd.get('pickup_window_text')||'').trim()||null,p_instructions:String(fd.get('instructions')||'').trim()||null,p_active:fd.get('active')==='on'};
+  await mutate('admin_preorder_pickup_point_save',args,'Point de ramassage enregistré comme brouillon privé. Son adresse n’est pas encore publique.',()=>{pickupForm.reset();pickupForm.elements.country_code.value='CA';pickupForm.elements.active.checked=true;});
 }
 
 async function publishPickup(code) {
+  if(!canMutate())return;
   if (!confirm('Publier ce point de ramassage ? Son adresse, sa ville et ses instructions deviendront visibles au public. N’utilisez pas une adresse privée si vous ne souhaitez pas la rendre publique.')) return;
-  try {
-    const ok = await rpc('admin_preorder_pickup_point_publish', { p_product_slug: PRODUCT_SLUG, p_pickup_code: code });
-    if (!ok) throw new Error('Une adresse publique et une ville sont obligatoires avant publication.');
-    await load();
-    showStatus('Point de ramassage publié. Aucun frais de livraison n’est associé au retrait.', 'success');
-  } catch (error) { showStatus(friendlyBackendMessage(error?.message, 'Publication refusée.'), 'error'); }
+  await mutate('admin_preorder_pickup_point_publish',{p_product_slug:PRODUCT_SLUG,p_pickup_code:code},'Point de ramassage publié. Aucun frais de livraison n’est associé au retrait.');
 }
 
 function editPickup(code) {
+  if(!canMutate())return;
   const p = (state.pickup_points || []).find(x => x.pickup_code === code);
   if (!p || !pickupForm) return;
   pickupForm.elements.pickup_code.value = p.pickup_code || '';
@@ -250,6 +246,7 @@ function editPickup(code) {
 
 function bind() {
   settingsForm?.addEventListener('submit', saveSettings);
+  settingsForm?.addEventListener('input',()=>{settingsDirty=true;});
   zoneForm?.addEventListener('submit', saveZone);
   pickupForm?.addEventListener('submit', savePickup);
   zoneList?.addEventListener('click', event => {
@@ -265,23 +262,28 @@ function bind() {
     if (edit) editPickup(edit.dataset.pfEditPickup);
   });
   document.querySelector('[data-pf-admin-refresh]')?.addEventListener('click', async () => {
-    await load();
-    showStatus('Données de livraison actualisées.', 'success');
+    if(!authorized||busy)return;
+    busy=true;syncControls();
+    try{await requireAdminAal2();await load();showStatus('Données de livraison actualisées.','success');}
+    catch(error){markUnverified();if(['AUTH_REQUIRED','ADMIN_REQUIRED','MFA_REQUIRED'].includes(error?.message))authorized=false;showStatus('Actualisation impossible. Les données affichées ne sont pas vérifiées.','error');}
+    finally{busy=false;syncControls();}
   });
 }
 
 async function init() {
   ensureReadinessLink();
-  bind();
+  syncControls();bind();
   try {
     await requireAdminAal2();
+    authorized=true;busy=true;syncControls();
     await load();
     showStatus('Livraison, ramassage et préparation fiscale chargés. Aucun tarif, point public, transporteur ou paiement n’est activé automatiquement.', 'success');
   } catch (error) {
     if (!['AUTH_REQUIRED','ADMIN_REQUIRED','MFA_REQUIRED'].includes(error?.message)) {
       showStatus(friendlyBackendMessage(error?.message, 'Impossible de charger la gestion de livraison.'), 'error');
     }
-  }
+    markUnverified();
+  }finally{busy=false;syncControls();}
 }
 
 init();
