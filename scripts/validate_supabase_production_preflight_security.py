@@ -294,6 +294,8 @@ def validate_text(text: str) -> list[str]:
         ):
             if marker not in summary:
                 errors.append("Résumé distant sans preuve de succès complet.")
+        if not has_exact_line(summary, "            exit 67") or not has_exact_line(summary, "        if: ${{ always() }}"):
+            errors.append("Résumé distant sans refus bloquant.")
         if not has_exact_line(dry, "        id: remote_dry_run"):
             errors.append("Identifiant dry-run distant absent.")
 
@@ -365,8 +367,21 @@ def validate_text(text: str) -> list[str]:
                 apply.find("- name: Vérifier l'historique et le dry-run après déploiement")):
             errors.append("Ordre de preuve finale invalide.")
         summary = step_block(apply, "ÉTAT PRODUCTION")
-        if not has_exact_line(summary, '          if [ "${{ job.status }}" = "success" ] && [ "${{ steps.final_history.outcome }}" = "success" ] && [ "${{ steps.final_verify.outcome }}" = "success" ]; then'):
-            errors.append("Résumé final sans preuve complète de réussite.")
+        for marker in (
+            '        if: ${{ always() }}',
+            '          APPLY_STATUS: ${{ job.status }}',
+            '          AUTH_READY: ${{ steps.auth.outputs.ready }}',
+            '          HISTORY_OUTCOME: ${{ steps.final_history.outcome }}',
+            '          VERIFY_OUTCOME: ${{ steps.final_verify.outcome }}',
+            '          if [ "$APPLY_STATUS" = "success" ] && [ "$AUTH_READY" = "true" ] && [ "$HISTORY_OUTCOME" = "success" ] && [ "$VERIFY_OUTCOME" = "success" ]; then',
+            '            exit 68',
+        ):
+            if not has_exact_line(summary, marker):
+                errors.append("Résumé final sans preuve complète de réussite ou refus bloquant.")
+        for block in (step_block(remote, "ÉTAT PRÉVOL DISTANT"), summary):
+            shell = block.partition("        run: |\n")[2]
+            if not shell or "${{" in shell:
+                errors.append("Interpolation directe interdite dans le shell de résumé.")
 
         secret_step = step_block(apply, "Garantir les secrets Edge Functions indispensables")
         if "SUPABASE_DB_PASSWORD:" in secret_step:
