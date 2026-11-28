@@ -169,6 +169,15 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         self.assertRejected("\n".join(lines) + "\n",
                             "Preuve finale des postconditions SQL distantes obligatoire")
 
+    def test_final_shell_rejects_inserted_bypass_commands(self):
+        marker = '          python scripts/audit_remote_security_postconditions.py >> "$GITHUB_STEP_SUMMARY"'
+        self.assertEqual(self.valid.count(marker), 1)
+        for command in ("exit 0", "set +e", "set +o pipefail", "return 0",
+                        "python() { return 0; }", "true"):
+            with self.subTest(command=command):
+                self.assertRejected(self.valid.replace(marker, "          " + command + "\n" + marker, 1),
+                                    "Bloc Bash final non conforme")
+
     def test_live_sql_self_tests_required_in_both_jobs(self):
         for script in ("audit_remote_security_postconditions", "validate_production_security_postconditions"):
             marker = f"          python scripts/{script}.py --self-test"
