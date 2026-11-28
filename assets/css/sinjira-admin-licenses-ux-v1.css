@@ -1,0 +1,11 @@
+/* Interface administrative licences : aucun changement aux autorisations. */
+body[data-admin-licenses-ux] .universe-subnav .container{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;min-width:0}
+body[data-admin-licenses-ux] .universe-subnav a{display:flex;align-items:center;justify-content:center;min-height:48px;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-admin-licenses-ux] :is(.admin-console-layout,.v24-two-col,.account-card,.account-form,.field){min-width:0;overflow-wrap:anywhere}
+body[data-admin-licenses-ux] .admin-console-layout{box-sizing:border-box;width:min(1120px,calc(100% - 28px));margin:24px auto;padding:0}
+body[data-admin-licenses-ux] .account-form,body[data-admin-licenses-ux] .field{grid-template-columns:minmax(0,1fr)}
+body[data-admin-licenses-ux] :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;max-width:100%;font-size:max(16px,1rem);min-height:48px}
+body[data-admin-licenses-ux] textarea{min-height:180px;resize:vertical;overflow-wrap:anywhere}
+body[data-admin-licenses-ux] .account-card .btn{min-height:48px!important;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+body[data-admin-licenses-ux] [hidden]{display:none!important}
+@media(max-width:600px){body[data-admin-licenses-ux] .v24-two-col{grid-template-columns:minmax(0,1fr)}body[data-admin-licenses-ux] .account-card{padding:clamp(12px,4vw,22px)}body[data-admin-licenses-ux] .account-card .btn{width:100%}}
