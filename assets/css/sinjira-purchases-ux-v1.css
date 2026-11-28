@@ -1,0 +1,58 @@
+/* Compte : réservations, estimation et réception; aucune activation commerciale. */
+body[data-v20-page="purchases"] .purchases-jump-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:20px}
+body[data-v20-page="purchases"] .purchases-jump-nav a{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 14px;border:1px solid rgba(145,248,238,.4);border-radius:12px;color:#f7fbff;background:#15223a;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] .purchases-jump-nav a:hover{text-decoration:underline}
+body[data-v20-page="purchases"] :where(.v20-purchase-card,.sinjira-preorder-panel,.sinjira-preorder-field,.sinjira-fulfillment-panel,.sinjira-estimator-controls,.sinjira-fulfillment-choice,.sinjira-preorder-state,.sinjira-commercial-card){min-width:0;max-width:100%;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) [hidden]{display:none!important}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) .btn{box-sizing:border-box;min-height:48px!important;max-width:100%;white-space:normal;text-align:center;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) select{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:48px;font-size:max(16px,1rem)}
+body[data-v20-page="purchases"] .sinjira-preorder-check{min-height:48px;box-sizing:border-box;cursor:pointer}
+body[data-v20-page="purchases"] .sinjira-preorder-check input{flex:none;width:22px;height:22px;accent-color:#91f8ee}
+body[data-v20-page="purchases"] .sinjira-preorder-check span{min-width:0;overflow-wrap:anywhere}
+body[data-v20-page="purchases"] .sinjira-estimator-controls{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){
+ body[data-v20-page="purchases"] .v20-purchase-card{padding:clamp(12px,4vw,22px)}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment-panel,.sinjira-commercial-card,.sinjira-preorder-check){padding:clamp(10px,4vw,16px)}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-actions,.sinjira-preorder-state,.sinjira-fulfillment-choice,.sinjira-estimator-controls) .btn{width:100%}
+ body[data-v20-page="purchases"] :is(.sinjira-preorder-grid,.sinjira-fulfillment-grid,.sinjira-fulfillment-choice){grid-template-columns:minmax(0,1fr)}
+}
+
+/* WebKit : ne pas laisser la largeur intrinsèque d'un select ou d'une
+ * piste grid à minimum automatique imposer la largeur du document. */
+body[data-v20-page="purchases"] :is(.sinjira-preorder-account-card,.sinjira-fulfillment-card,.sinjira-preorder-panel,.sinjira-preorder-field,.sinjira-fulfillment-panel,.sinjira-commercial-waiting,.sinjira-preorder-auth,.sinjira-preorder-state,.sinjira-fulfillment-auth,.sinjira-fulfillment-no-preorder){grid-template-columns:minmax(0,1fr)}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) *{min-width:0}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) select{display:block;width:100%;inline-size:100%;max-inline-size:100%;text-overflow:ellipsis}
+body[data-v20-page="purchases"] :is([data-preorder-root],[data-preorder-fulfillment]) :is(label,div,p,span,strong,small,dd,dt){overflow-wrap:anywhere}
+body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment-panel,.sinjira-commercial-card,.sinjira-shipping-warning,.sinjira-fulfillment-empty,.sinjira-commercial-waiting){box-sizing:border-box;max-width:100%}
+@media(max-width:380px){
+ body[data-v20-page="purchases"] .purchases-jump-nav{grid-template-columns:minmax(0,1fr)}
+ body[data-v20-page="purchases"] .sinjira-preorder-check{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px}
+ body[data-v20-page="purchases"] :is(.sinjira-fulfillment-empty,.sinjira-commercial-waiting,.sinjira-shipping-warning){padding:10px}
+}
+
+/* Les flèches de navigation et leur zone de défilement ne doivent pas
+ * propager la largeur intrinsèque du menu au viewport WebKit. */
+@media(max-width:600px){
+ body[data-v20-page="purchases"] .sinjira-account-nav-frame{box-sizing:border-box;max-width:calc(100% - 32px);min-width:0}
+ body[data-v20-page="purchases"] .account-nav-scroll{box-sizing:border-box;min-width:0;contain:inline-size;overflow-x:auto!important;overflow-y:hidden}
+ body[data-v20-page="purchases"] .sinjira-account-nav-frame .account-nav-scroll{width:100%;max-width:100%}
+ body[data-v20-page="purchases"] .nav-shell{min-width:0;gap:8px}
+ body[data-v20-page="purchases"] .brand{gap:8px;min-width:0}
+ body[data-v20-page="purchases"] .brand-text strong{overflow-wrap:anywhere}
+ body[data-v20-page="purchases"] .footer-bottom{min-width:0;overflow-wrap:anywhere}
+ body[data-v20-page="purchases"] .skip-link{box-sizing:border-box;max-width:calc(100% - 32px);overflow-wrap:anywhere}
+}
+
+/* Le label est lui-même une grille : sa piste auto prenait la largeur
+ * intrinsèque du texte de l'option sous WebKit, malgré la largeur du select. */
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{box-sizing:border-box;contain:inline-size;width:100%;min-width:0;max-width:100%;justify-self:stretch}
+
+/* WebKit peut propager le texte anonyme du select hors de sa boîte,
+ * même si le rectangle du contrôle est correct. Le label constitue la
+ * frontière locale de peinture; la liste native reste sélectionnable.
+ * Le focus est dessiné à l'intérieur, sans masquer la page ou ses liens. */
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label{display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{flex:0 0 auto;overflow:hidden;text-overflow:ellipsis}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label:focus-within{outline:3px solid #a1f4ec;outline-offset:-3px;border-radius:8px}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select:focus-visible{outline-offset:-3px}

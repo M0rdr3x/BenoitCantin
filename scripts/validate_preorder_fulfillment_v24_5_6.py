@@ -86,6 +86,8 @@ def main()->int:
         if not re.search(runtime_pattern,html):errors.append(f'{name}: runtime de livraison V24.5.6 non chargé.')
         if 'adresse de livraison' not in html:errors.append(f'{name}: minimisation de l’adresse non expliquée.')
 
+    for marker in ['sinjira-purchases-ux-v1.css?v=', 'id="contenu" tabindex="-1"', 'href="#precommandes"', 'href="#reception"', 'href="#achats-payants"', 'data-pf-estimate-result role="status"', 'data-pf-preference-status role="status"']:
+        if marker not in account:errors.append(f'Ergonomie compte achats: {marker}')
     for marker in ['data-pf-admin-settings','data-pf-admin-zone-form','data-pf-admin-pickup-form','api transporteur','frais de livraison','ramassage']:
         if marker not in admin:errors.append(f'Console admin: marqueur absent: {marker}')
     privacy_wording = 'adresse personnelle' in admin_js or 'adresse privée' in admin_js
