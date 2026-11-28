@@ -173,13 +173,14 @@ def validate_text(text: str) -> list[str]:
     audit_line = '          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"'
     for job_name, name in (
         ("remote-preflight", "Auditer l’inventaire Edge Functions de production"),
+        ("apply-production", "Revalider la cible production après approbation"),
         ("apply-production", "Vérifier les Edge Functions déployées"),
     ):
         block = step_block(jobs[job_name], name)
         if not has_exact_line(block, audit_line) or "grep " in block or "supabase functions list" in block:
             errors.append(f"Inventaire Edge exact obligatoire: {job_name}")
-    if text.splitlines().count(audit_line) != 2:
-        errors.append("Inventaire Edge exact obligatoire aux deux frontières.")
+    if text.splitlines().count(audit_line) != 3:
+        errors.append("Inventaire Edge exact obligatoire aux trois frontières.")
     self_test_line = "          python scripts/audit_remote_edge_inventory.py --self-test"
     if (text.splitlines().count(self_test_line) != 2
             or not has_exact_line(jobs["local-preflight"], self_test_line)
@@ -358,6 +359,18 @@ def validate_text(text: str) -> list[str]:
             errors.append("L'application doit reconstruire le workspace protégé après la frontière d'environment.")
 
         approval = step_block(apply, "Revalider la cible production après approbation")
+        if not approval.rstrip().endswith(audit_line.strip()):
+            errors.append("Inventaire Edge exact obligatoire en dernière commande de revalidation après approbation.")
+        if not has_exact_line(approval, "        if: ${{ steps.auth.outputs.ready == 'true' }}"):
+            errors.append("Garde Auth de revalidation après approbation obligatoire.")
+        approval_at = apply.find("- name: Revalider la cible production après approbation")
+        for write_step in (
+            "Appliquer les migrations de production depuis le workspace protégé",
+            "Garantir les secrets Edge Functions indispensables",
+            "Déployer toutes les Edge Functions du workspace protégé",
+        ):
+            if not 0 <= approval_at < apply.find("- name: " + write_step):
+                errors.append("Inventaire Edge après approbation doit précéder toute écriture.")
         for marker in (
             '(cd .prod-workspace && supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD")',
             '(cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error)',

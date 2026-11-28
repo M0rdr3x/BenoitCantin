@@ -82,11 +82,11 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
             changed[i] = changed[i].replace("        if: ${{ always() }}", "        if: ${{ success() }}", 1)
             self.assertRejected(step.join(changed), "Nettoyage privé obligatoire")
 
-    def test_exact_edge_inventory_required_at_both_boundaries(self):
+    def test_exact_edge_inventory_required_at_three_boundaries(self):
         marker = '          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"'
         parts = self.valid.split(marker)
-        self.assertEqual(len(parts), 3)
-        for i in range(2):
+        self.assertEqual(len(parts), 4)
+        for i in range(3):
             for bad in ("          echo skipped", marker + " || true",
                         '          grep -Fq "$name" "$RUNNER_TEMP/inventory.txt"'):
                 with self.subTest(boundary=i, mutation=bad):
@@ -101,6 +101,24 @@ class SupabaseProductionPreflightSecurityTests(unittest.TestCase):
         # Two checks in the same job cannot substitute for a fresh post-approval check.
         self.assertRejected(parts[0] + check + "\n" + check + parts[1] + parts[2],
                             "Auto-test local de l'inventaire Edge obligatoire.")
+
+    def test_post_approval_inventory_must_precede_writes(self):
+        name = "      - name: Revalider la cible production après approbation\n"
+        next_name = "      - name: Appliquer les migrations de production depuis le workspace protégé\n"
+        marker = '          python scripts/audit_remote_edge_inventory.py >> "$GITHUB_STEP_SUMMARY"'
+        start = self.valid.index(name)
+        end = self.valid.index(next_name, start)
+        approval = self.valid[start:end]
+        self.assertIn(marker, approval)
+        early = approval.replace(marker + "\n", "").replace("          umask 077\n", "          umask 077\n" + marker + "\n", 1)
+        self.assertRejected(self.valid[:start] + early + self.valid[end:],
+                            "Inventaire Edge exact obligatoire en dernière commande")
+        skipped = approval.replace("        if: ${{ steps.auth.outputs.ready == 'true' }}", "        if: ${{ false }}", 1)
+        self.assertRejected(self.valid[:start] + skipped + self.valid[end:],
+                            "Garde Auth de revalidation après approbation obligatoire")
+        after_write = self.valid.index("      - name: Auditer les fonctions SQL après migrations\n", end)
+        self.assertRejected(self.valid[:start] + self.valid[end:after_write] + approval + self.valid[after_write:],
+                            "Inventaire Edge après approbation doit précéder toute écriture")
 
     def test_diagnostics_must_remain_private(self):
         marker = '> "$RUNNER_TEMP/sinjira-db-lint-before.txt" 2>&1'
