@@ -46,4 +46,13 @@ body[data-v20-page="purchases"] :is(.sinjira-preorder-state,.sinjira-fulfillment
 /* Le label est lui-même une grille : sa piste auto prenait la largeur
  * intrinsèque du texte de l'option sous WebKit, malgré la largeur du select. */
 body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
-body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{contain:inline-size;width:0;min-width:100%;max-width:100%;justify-self:stretch}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{box-sizing:border-box;contain:inline-size;width:100%;min-width:0;max-width:100%;justify-self:stretch}
+
+/* WebKit peut propager le texte anonyme du select hors de sa boîte,
+ * même si le rectangle du contrôle est correct. Le label constitue la
+ * frontière locale de peinture; la liste native reste sélectionnable.
+ * Le focus est dessiné à l'intérieur, sans masquer la page ou ses liens. */
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label{display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select{flex:0 0 auto;overflow:hidden;text-overflow:ellipsis}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label:focus-within{outline:3px solid #a1f4ec;outline-offset:-3px;border-radius:8px}
+body[data-v20-page="purchases"] :is(.sinjira-estimator-controls,.sinjira-fulfillment-choice) label select:focus-visible{outline-offset:-3px}

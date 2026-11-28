@@ -70,6 +70,10 @@ def main() -> int:
         if not re.search(r'<main\b[^>]*\bid=["\']contenu["\']', html, re.I):
             errors.append(f"{rel}: repère main#contenu absent.")
 
+        if rel == "compte/relations.html":
+            for marker in ('data-relations-ux="v1"', 'data-relation-form id="family-form"', 'method="post" data-relation-form', 'id="contenu" tabindex="-1"', 'data-relation-status role="status"', 'for="relation-relative_name"', 'id="relation-relative_name" disabled'):
+                if marker not in html:
+                    errors.append(f"{rel}: contrat UX relations absent: {marker}")
         header_match = re.search(r"<header\b[\s\S]*?</header>", html, re.I)
         if not header_match:
             errors.append(f"{rel}: en-tête absent.")

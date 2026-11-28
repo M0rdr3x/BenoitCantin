@@ -48,6 +48,17 @@ def run():
                     for node in page.locator(sel).all():
                         r=node.bounding_box()
                         assert r and r["height"]>=47.5 and r["width"]>=44,(width,sel,r)
+            # La longue zone reste sélectionnable, et la boîte de contrôle
+            # reste contenue dans le label, même au minimum de largeur.
+            page.set_viewport_size({"width":240,"height":800})
+            zone=page.locator("[data-pf-zone]")
+            zone.select_option("fixture")
+            expect(zone).to_have_value("fixture")
+            assert zone.evaluate("""e => {
+                const r=e.getBoundingClientRect(), p=e.parentElement.getBoundingClientRect();
+                return r.width>=44 && r.height>=47.5 && r.left>=p.left-1 && r.right<=p.right+1;
+            }""")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
             for anchor in ("precommandes","reception","achats-payants"):
                 page.locator(f'.purchases-jump-nav a[href="#{anchor}"]').click()
                 assert page.evaluate("location.hash")=="#"+anchor
