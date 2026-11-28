@@ -418,6 +418,15 @@ def validate_text(text: str) -> list[str]:
         live_line = '          python scripts/audit_remote_security_postconditions.py >> "$GITHUB_STEP_SUMMARY"'
         final_success = '          echo \'### Vérification finale Supabase depuis le workspace protégé et postconditions SQL — réussi (détails non publiés)\' >> "$GITHUB_STEP_SUMMARY"'
         dry_line = '          (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-after.txt" 2>&1'
+        expected_final_shell = (
+            '          set -euo pipefail',
+            '          umask 077',
+            '          (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-after.txt" 2>&1',
+            dry_line, live_line, final_success,
+        )
+        final_shell = tuple(final.partition("        run: |\n")[2].rstrip().splitlines())
+        if final_shell != expected_final_shell:
+            errors.append("Bloc Bash final non conforme: preuve SQL obligatoire et non contournable.")
         if (text.splitlines().count(live_line) != 1
                 or not all(has_exact_line(final, line) for line in (
                     '        id: final_verify', '        ' + APPLY_STEP_GUARD, '          set -euo pipefail',
