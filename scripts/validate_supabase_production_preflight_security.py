@@ -105,6 +105,9 @@ def require_step_env(errors: list[str], job: str, name: str, required: tuple[str
     if "\n        env:\n" not in block:
         errors.append(f"L'étape distante n'a pas d'env local: {name}")
         return
+    shell = block.partition("        run: |\n")[2]
+    if not shell.startswith("          set -euo pipefail\n          umask 077\n"):
+        errors.append(f"Permissions temporaires privées obligatoires: {name}")
     for key in required:
         if f"          {key}:" not in block:
             errors.append(f"Secret/env {key} non borné à l'étape: {name}")
@@ -150,6 +153,22 @@ def validate_text(text: str) -> list[str]:
                 block.find("- name: Vérifier le commit exact du workflow") <
                 block.find("- name: Configurer Python")):
             errors.append(f"Ordre de vérification du commit exact invalide: {job_name}")
+
+    # Cleanup must remain unconditional and after every privileged operation.
+    for job_name in ("remote-preflight", "apply-production"):
+        job = jobs[job_name]
+        cleanup = step_block(job, "Nettoyer les diagnostics privilégiés temporaires")
+        summary_name = "ÉTAT PRÉVOL DISTANT" if job_name == "remote-preflight" else "ÉTAT PRODUCTION"
+        cleanup_line = '          rm -f -- "$RUNNER_TEMP"/sinjira-*.txt "$RUNNER_TEMP"/sinjira-migration-history*.json'
+        if not all(has_exact_line(cleanup, line) for line in (
+            "        if: ${{ always() }}", "          set -euo pipefail", cleanup_line,
+        )):
+            errors.append(f"Nettoyage privé obligatoire: {job_name}")
+        last = "Prévisualiser les migrations sans modifier la production" if job_name == "remote-preflight" else "Vérifier l'historique et le dry-run après déploiement"
+        if not (0 <= job.find("- name: " + last) <
+                job.find("- name: Nettoyer les diagnostics privilégiés temporaires") <
+                job.find("- name: " + summary_name)):
+            errors.append(f"Ordre du nettoyage privé invalide: {job_name}")
 
     # The public repository must never publish raw privileged CLI diagnostics.
     diagnostics = (
@@ -294,6 +313,8 @@ def validate_text(text: str) -> list[str]:
         ):
             if marker not in summary:
                 errors.append("Résumé distant sans preuve de succès complet.")
+        if not has_exact_line(summary, "            exit 67") or not has_exact_line(summary, "        if: ${{ always() }}"):
+            errors.append("Résumé distant sans refus bloquant.")
         if not has_exact_line(dry, "        id: remote_dry_run"):
             errors.append("Identifiant dry-run distant absent.")
 
@@ -365,8 +386,21 @@ def validate_text(text: str) -> list[str]:
                 apply.find("- name: Vérifier l'historique et le dry-run après déploiement")):
             errors.append("Ordre de preuve finale invalide.")
         summary = step_block(apply, "ÉTAT PRODUCTION")
-        if not has_exact_line(summary, '          if [ "${{ job.status }}" = "success" ] && [ "${{ steps.final_history.outcome }}" = "success" ] && [ "${{ steps.final_verify.outcome }}" = "success" ]; then'):
-            errors.append("Résumé final sans preuve complète de réussite.")
+        for marker in (
+            '        if: ${{ always() }}',
+            '          APPLY_STATUS: ${{ job.status }}',
+            '          AUTH_READY: ${{ steps.auth.outputs.ready }}',
+            '          HISTORY_OUTCOME: ${{ steps.final_history.outcome }}',
+            '          VERIFY_OUTCOME: ${{ steps.final_verify.outcome }}',
+            '          if [ "$APPLY_STATUS" = "success" ] && [ "$AUTH_READY" = "true" ] && [ "$HISTORY_OUTCOME" = "success" ] && [ "$VERIFY_OUTCOME" = "success" ]; then',
+            '            exit 68',
+        ):
+            if not has_exact_line(summary, marker):
+                errors.append("Résumé final sans preuve complète de réussite ou refus bloquant.")
+        for block in (step_block(remote, "ÉTAT PRÉVOL DISTANT"), summary):
+            shell = block.partition("        run: |\n")[2]
+            if not shell or "${{" in shell:
+                errors.append("Interpolation directe interdite dans le shell de résumé.")
 
         secret_step = step_block(apply, "Garantir les secrets Edge Functions indispensables")
         if "SUPABASE_DB_PASSWORD:" in secret_step:

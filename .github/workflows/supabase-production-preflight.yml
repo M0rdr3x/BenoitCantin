@@ -203,6 +203,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           if [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] && [ -n "${SUPABASE_DB_PASSWORD:-}" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "Secrets de connexion Supabase présents." >> "$GITHUB_STEP_SUMMARY"
@@ -224,6 +225,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           supabase functions list --project-ref "$PROJECT_ID" > "$RUNNER_TEMP/sinjira-functions-before.txt" 2>&1
           missing=0
           while IFS= read -r name; do
@@ -252,6 +254,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD")
 
       - name: Exporter l'historique exact des migrations de production
@@ -262,6 +265,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
           cp -a .prod-workspace/supabase "$tmp/supabase"
@@ -288,6 +292,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > "$RUNNER_TEMP/sinjira-db-lint-before.txt" 2>&1
           echo '### Lint SQL production avant synchronisation — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
 
@@ -299,6 +304,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-before.txt" 2>&1
           echo '### Historique Supabase avant synchronisation — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
 
@@ -311,6 +317,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run.txt" 2>&1
           echo '### Dry-run base de données depuis le workspace protégé — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
 
@@ -333,6 +340,7 @@ jobs:
           set -euo pipefail
           if [ "$PREFLIGHT_STATUS" != "success" ] || [ "$AUTH_READY" != "true" ] || [ "$DRY_RUN_OUTCOME" != "success" ]; then
             echo '⛔ NON SYNCHRONISÉ : prévol distant échoué, annulé ou incomplet. Aucune écriture de production n’a eu lieu dans ce job.' >> "$GITHUB_STEP_SUMMARY"
+            exit 67
           elif [ "$REQUESTED_APPLY" = "false" ]; then
             echo '🟡 PRÉVOL MANUEL SEULEMENT : aucune modification de production, car apply=false.' >> "$GITHUB_STEP_SUMMARY"
           elif [ "$REQUESTED_APPLY" = "true" ]; then
@@ -400,6 +408,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           if [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] && [ -n "${SUPABASE_DB_PASSWORD:-}" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -416,6 +425,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase link --project-ref "$PROJECT_ID" --password "$SUPABASE_DB_PASSWORD")
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
@@ -436,6 +446,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase db push --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-db-apply.txt" 2>&1
 
       - name: Auditer les fonctions SQL après migrations
@@ -446,6 +457,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase db lint --linked --schema public --level error --fail-on error) > "$RUNNER_TEMP/sinjira-db-lint-after.txt" 2>&1
           echo '### Lint SQL production après migrations — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
 
@@ -457,6 +469,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           secrets="$(supabase secrets list --project-ref "$PROJECT_ID")"
           if ! grep -Eq '(^|[[:space:]])SINJIRA_LICENSE_PEPPER([[:space:]]|$)' <<< "$secrets"; then
             pepper="$(openssl rand -hex 32)"
@@ -483,6 +496,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase functions deploy --project-ref "$PROJECT_ID" --use-api) > "$RUNNER_TEMP/sinjira-edge-deploy.txt" 2>&1
 
       - name: Vérifier les Edge Functions déployées
@@ -492,6 +506,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           supabase functions list --project-ref "$PROJECT_ID" > "$RUNNER_TEMP/sinjira-functions.txt" 2>&1
           missing=0
           while IFS= read -r name; do
@@ -518,6 +533,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
           cp -a .prod-workspace/supabase "$tmp/supabase"
@@ -536,6 +552,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-after.txt" 2>&1
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-after.txt" 2>&1
           echo '### Vérification finale Supabase depuis le workspace protégé — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
@@ -549,12 +566,18 @@ jobs:
 
       - name: ÉTAT PRODUCTION
         if: ${{ always() }}
+        env:
+          APPLY_STATUS: ${{ job.status }}
+          AUTH_READY: ${{ steps.auth.outputs.ready }}
+          HISTORY_OUTCOME: ${{ steps.final_history.outcome }}
+          VERIFY_OUTCOME: ${{ steps.final_verify.outcome }}
         shell: bash
         run: |
           set -euo pipefail
           echo '## ÉTAT PRODUCTION' >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ job.status }}" = "success" ] && [ "${{ steps.final_history.outcome }}" = "success" ] && [ "${{ steps.final_verify.outcome }}" = "success" ]; then
+          if [ "$APPLY_STATUS" = "success" ] && [ "$AUTH_READY" = "true" ] && [ "$HISTORY_OUTCOME" = "success" ] && [ "$VERIFY_OUTCOME" = "success" ]; then
             echo '✅ APPLIQUÉ ET VÉRIFIÉ : migrations appliquées depuis le workspace protégé, Edge Functions contrôlées, historique relu et dry-run final réussi sans étape restante.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo '❌ ÉCHEC OU SYNCHRONISATION PARTIELLE : apply=true a été demandé mais la vérification finale n’est pas verte. Ne pas considérer la production synchronisée; consulter la première étape en échec.' >> "$GITHUB_STEP_SUMMARY"
+            exit 68
           fi
