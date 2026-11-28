@@ -12,13 +12,21 @@ function harness() {
   const writes = [];
   const requests = [];
   let online = true;
+  let beforePut = async () => {};
+  let activeWrites=0, peakWrites=0;
   let reply = req => new Response(req.credentials === 'omit' ? 'precache:' + new URL(req.url).pathname : 'public', { status: 200 });
   const key = request => new URL(typeof request === 'string' ? request : request.url, ORIGIN).href;
   const open = async name => {
     if (!stores.has(name)) stores.set(name, new Map());
     const store = stores.get(name);
     return {
-      async put(req, response) { writes.push({ cache: name, url: key(req) }); store.set(key(req), response); },
+      async put(req, response) {
+        activeWrites++; peakWrites=Math.max(peakWrites,activeWrites);
+        try{
+          await beforePut(req);
+          writes.push({ cache: name, url: key(req) }); store.set(key(req), response);
+        }finally{activeWrites--;}
+      },
       async match(req) { return store.get(key(req))?.clone(); },
     };
   };
@@ -56,7 +64,7 @@ function harness() {
     await new Promise(resolve => setImmediate(resolve));
     return response;
   }
-  return { caches, writes, requests, stores, request, lifecycle, setReply: fn => reply = fn, setOnline: value => online = value };
+  return { caches, writes, requests, stores, request, lifecycle, setReply: fn => reply = fn, setOnline: value => online = value, setBeforePut: fn => beforePut=fn, writeStats:()=>({active:activeWrites,peak:peakWrites}) };
 }
 
 test('installation publique et nettoyage limité aux caches de ce site', async () => {
@@ -369,4 +377,30 @@ test('enregistrement PWA : accueil après chargement, délai borné et routes pr
   assert.equal(fallback.registrations.length,0);fallback.pending[0]();assert.equal(fallback.registrations.length,1);
   assert.equal(fixture('/compte/','loading').registrations.length,1);
   assert.equal(fixture('/','complete',true,false).pending.length,0);
+});
+
+test('précache : quatre écritures simultanées au maximum, sans perdre de ressource', async () => {
+  const h=harness();
+  h.setBeforePut(async()=>{await new Promise(resolve=>setImmediate(resolve));});
+  await h.lifecycle('install');
+  assert.equal(h.writeStats().peak,4);
+  assert.equal(h.writeStats().active,0);
+  assert.equal(h.writes.length,h.requests.length);
+  assert.equal(await (await h.caches.match('/offline.html')).text(),'precache:/offline.html');
+});
+
+test('précache : échec de stockage attend les écritures voisines avant nettoyage', async () => {
+  const h=harness();
+  const previous='benoitcantin-v24-4-95-public-21';
+  h.stores.set(previous,new Map());
+  let finished=0;
+  h.setBeforePut(async req=>{
+    if(new URL(req.url).pathname==='/offline.html')throw Error('quota');
+    await new Promise(resolve=>setImmediate(resolve));
+    finished++;
+  });
+  await assert.rejects(h.lifecycle('install'),/quota/);
+  assert.equal(h.writeStats().active,0);
+  assert.equal(finished,3);
+  assert.deepEqual([...h.stores.keys()],['another-app-cache',previous]);
 });
