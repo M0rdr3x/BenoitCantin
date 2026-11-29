@@ -76,3 +76,13 @@
 .admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline:3px solid #a1f4ec;outline-offset:2px}
 @media(max-width:560px){.admin-sinjira-page .admin-confirmation-actions{grid-template-columns:minmax(0,1fr)}}
 @media(forced-colors:active){.admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline-color:Highlight}}
+
+/* Recherche locale : préserver l'état des lignes et des commandes. */
+.admin-sinjira-page .admin-list-filter[hidden],.admin-sinjira-page .admin-management-list>article[hidden]{display:none!important}
+.admin-sinjira-page .admin-list-filter{display:grid;gap:8px;margin-block:12px;min-width:0}
+.admin-sinjira-page .admin-list-filter-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.admin-sinjira-page .admin-list-filter-controls :is(input,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:48px}
+.admin-sinjira-page .admin-list-filter-controls input{width:100%;padding:10px;border:1px solid #52647d;border-radius:10px;background:#101d2c;color:#f2f8ff}
+.admin-sinjira-page .admin-list-filter-controls button{white-space:normal;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-list-filter p{margin:0;overflow-wrap:anywhere}
+@media(max-width:480px){.admin-sinjira-page .admin-list-filter-controls{grid-template-columns:minmax(0,1fr)}}

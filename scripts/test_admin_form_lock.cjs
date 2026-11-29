@@ -46,13 +46,15 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  // Aucun accès réel : annulation, concurrence, échec et actualisation.
  const list=()=>{const controls=[{disabled:false},{disabled:true}];return {controls,querySelectorAll(){return controls;},setAttribute(k,v){this[k]=v;}};};
  const box=list();let mutations=0,refreshes=0,resolveAction;
- const write=()=>{mutations++;return new Promise(r=>resolveAction=r);};
+ let signalStarted;
+ const started=new Promise(r=>signalStarted=r);
+ const write=()=>{mutations++;signalStarted();return new Promise(r=>resolveAction=r);};
  const refresh=async()=>{refreshes++;};
  await api.confirmListAction(box,'fixture',write,refresh,()=>false);assert.equal(mutations,0);
  let answer;
  const action=api.confirmListAction(box,'fixture',write,refresh,()=>new Promise(r=>answer=r));
  await api.confirmListAction(box,'fixture',write,refresh,()=>{throw Error('double dialogue');});
- assert.equal(mutations,0);answer(true);await Promise.resolve();
+ assert.equal(mutations,0);answer(true);await Promise.race([started,action.then(()=>{throw Error('écriture jamais démarrée');})]);
  assert.equal(box['aria-busy'],'true');assert.equal(box.controls[0].disabled,true);
  await api.confirmListAction(box,'fixture',write,refresh,()=>{throw Error('double confirmation');});
  assert.equal(mutations,1);resolveAction();await action;assert.equal(refreshes,1);

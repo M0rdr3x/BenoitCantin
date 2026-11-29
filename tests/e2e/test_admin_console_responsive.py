@@ -120,6 +120,27 @@ with sync_playwright() as p:
                 modal_page.wait_for_function("window.fixtureAnswer===true")
                 assert trigger.evaluate("el=>document.activeElement===el")
                 assert dialog.locator("[data-admin-confirmation-question]").inner_text()==""
+                # Filtre réel avec deux projets fictifs, aucune donnée privée.
+                filter_helper=source[source.index("const boundAdminFilters=new WeakSet();"):source.index("async function requireSinjiraAdmin()")]
+                toolbar=modal_page.locator('[data-admin-filter-for="admin-project-results"]')
+                assert toolbar.is_hidden()
+                modal_page.evaluate("()=>{"+filter_helper+";const box=document.getElementById('admin-project-results');box.innerHTML='<article><strong>Épreuve du réseau</strong><span>Actif</span><button disabled>Modifier</button></article><article><strong>Autre projet</strong><span>Brouillon</span></article>';window.fixtureFilter=()=>applyAdminListFilter(box);fixtureFilter();}")
+                field=toolbar.locator('input')
+                assert field.is_visible()
+                field.fill("epreuve reseau")
+                assert modal_page.locator("#admin-project-results article").nth(0).is_visible()
+                assert modal_page.locator("#admin-project-results article").nth(1).is_hidden()
+                assert "1 résultat" in toolbar.locator("[data-filter-count]").inner_text()
+                assert modal_page.locator("#admin-project-results button").is_disabled()
+                field.fill("introuvable")
+                assert "Aucun résultat" in toolbar.locator("[data-filter-count]").inner_text()
+                modal_page.evaluate("()=>fixtureFilter()")
+                assert field.input_value()=="introuvable"
+                toolbar.locator("[data-filter-clear]").click()
+                assert modal_page.locator("#admin-project-results article").nth(1).is_visible()
+                assert field.evaluate("el=>document.activeElement===el")
+                assert modal_page.locator("#admin-project-results button").is_disabled()
+                assert toolbar.evaluate("el=>el.scrollWidth<=el.clientWidth+2")
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")
