@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { readLimitedUtf8Body } from '../supabase/functions/_shared/limited-body.mjs';
+import { readLimitedUtf8BodyWithDeadline } from '../supabase/functions/_shared/read-chunk-deadline.mjs';
 
 const source = readFileSync(new URL('../supabase/functions/life-story-delivery/index.ts', import.meta.url), 'utf8');
 const imports = source.match(/^import .*;$/gm);
@@ -18,7 +18,8 @@ const good = { export_id: exportId, all_recipients_downloaded: false };
 const fixtureOrigin = 'https://www.benoitcantin.com';
 
 async function invoke({ rpc = { data: good, error: null }, file = pdf, origin = fixtureOrigin,
-  linkOverrides = {}, recordOverrides = {}, body = { token: 'a'.repeat(64) } } = {}) {
+  linkOverrides = {}, recordOverrides = {}, body = { token: 'a'.repeat(64) },
+  contentType = 'application/json', rawBody, signal } = {}) {
   const calls = [];
   const link = { id: linkId, export_id: exportId, expires_at: '2099-01-01T00:00:00Z',
     max_downloads: 3, download_count: 0, revoked_at: null, ...linkOverrides };
@@ -52,13 +53,19 @@ async function invoke({ rpc = { data: good, error: null }, file = pdf, origin = 
   const env = { SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture-only' };
   vm.runInNewContext(code, {
     Deno: { env: { get: key => env[key] }, serve(fn) { handler = fn; } },
-    createClient: () => client, readLimitedUtf8Body,
+    createClient: () => client, readLimitedUtf8BodyWithDeadline: (req, max, timeout) => {
+      assert.equal(max, 256);
+      assert.equal(timeout, 8000);
+      return readLimitedUtf8BodyWithDeadline(req, max, 50);
+    },
     crypto: webcrypto, TextEncoder, Uint8Array, URL, Response,
     console: { error(...args) { logs.push(args); } },
   }, { timeout: 1000 });
   assert.equal(typeof handler, 'function');
   const res = await handler(new Request('https://example.invalid/delivery', {
-    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { origin, 'content-type': contentType },
+    body: rawBody ?? JSON.stringify(body), signal,
+    ...(rawBody instanceof ReadableStream ? { duplex: 'half' } : {}),
   }));
   assert.equal(res.headers.get('cache-control'), 'private, no-store, max-age=0');
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
@@ -135,4 +142,30 @@ test('un PDF modifié ou une empreinte non conforme bloque la remise sans compta
     denied(result, 410);
     assert.ok(!result.calls.includes('register'));
   }
+});
+
+test('type JSON exact et délai absolu avant accès aux données', async () => {
+  assert.equal((await invoke({ contentType: 'application/json; charset=utf-8' })).status, 200);
+  for (const contentType of ['application/jsonp', 'application/json-sequence', 'text/plain']) {
+    const result = await invoke({ contentType });
+    denied(result, 415);
+    assert.equal(result.calls.length, 0);
+  }
+  const large = await invoke({ rawBody: 'x'.repeat(257) });
+  denied(large, 413);
+  assert.equal(large.calls.length, 0);
+  const stalled = () => new ReadableStream({
+    pull() { return new Promise(() => {}); },
+    cancel() { return new Promise(() => {}); },
+  });
+  const start = performance.now();
+  const slow = await invoke({ rawBody: stalled() });
+  denied(slow, 408);
+  assert.equal(slow.calls.length, 0);
+  assert.ok(performance.now() - start < 2000);
+  const abort = new AbortController();
+  abort.abort();
+  const disconnected = await invoke({ rawBody: stalled(), signal: abort.signal });
+  denied(disconnected, 408);
+  assert.equal(disconnected.calls.length, 0);
 });
