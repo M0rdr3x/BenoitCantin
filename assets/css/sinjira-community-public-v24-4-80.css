@@ -29,3 +29,22 @@
 @media(prefers-reduced-motion:reduce){
   .community-public a.community-live-card:hover{transform:none}
 }
+
+/* Community UX: keep section headings and nested grids reflowable at text zoom.
+   A focus outline inside the clipped hero must remain entirely visible. */
+.community-public :is(.community-section-head,.community-safety-item,.community-final-box)>*{min-width:0}
+.community-public :is(.community-section-head h2,.community-final-box h2,.community-safety-copy h2){overflow-wrap:anywhere;line-height:1.12}
+.community-public .community-hero-copy .hero-actions .btn:focus-visible{outline-offset:-4px}
+.community-public .community-safety-item{grid-template-columns:auto minmax(0,1fr)}
+.community-public .community-kicker{max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal}
+.community-public .community-kicker:before{flex:0 0 7px}
+@media(max-width:920px){
+  .community-public :is(.community-section-head,.community-safety,.community-final-box,.community-roadmap){grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .community-public .community-hero-copy .hero-actions{margin-top:12px}
+  .community-public :is(.community-section-head h2,.community-final-box h2,.community-safety-copy h2){font-size:clamp(1.5rem,6vw,2.5rem)}
+}
+@media(prefers-reduced-motion:reduce){
+  .community-public main .btn:hover{transform:none}
+}
