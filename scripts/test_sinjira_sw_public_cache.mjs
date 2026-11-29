@@ -253,6 +253,41 @@ test('hors ligne, une entrée étrangère ne peut pas remplacer le cache public 
   assert.equal(await (await h.request('/not-in-cache.html')).text(), 'precache:/offline.html');
 });
 
+test('lecture du cache : les réponses inadmissibles ne sont jamais servies hors ligne', async () => {
+  const h=harness(); await h.lifecycle('install'); h.setOnline(false);
+  const current=[...h.stores.entries()].find(([name])=>name.startsWith('benoitcantin-'))[1];
+  const cases=[
+    {headers:{'Cache-Control':'private'}},
+    {headers:{'Cache-Control':'no-store'}},
+    {headers:{'Vary':'Cookie'}},
+    {headers:{'Vary':'Authorization'}},
+    {headers:{'Set-Cookie':'session=fictive'}},
+    {status:206},
+  ];
+  for(const init of cases){
+    for(const path of ['/','/assets/js/site.js','/assets/media/sinjira-registre.webp']){
+      current.set(ORIGIN+path,new Response('inadmissible',init));
+    }
+    assert.equal(await (await h.request('/')).text(),'precache:/offline.html');
+    assert.equal((await h.request('/assets/js/site.js',{destination:'script'})).type,'error');
+    assert.equal((await h.request('/assets/js/site.js?v=fixture',{destination:'script'})).type,'error');
+    assert.equal((await h.request('/assets/media/sinjira-registre.webp',{destination:'image'})).type,'error');
+  }
+  current.set(ORIGIN+'/offline.html',new Response('inadmissible',{headers:{'Cache-Control':'private'}}));
+  assert.equal((await h.request('/compte/')).type,'error');
+  assert.equal((await h.request('/')).type,'error');
+});
+
+test('lecture du cache : une entrée inadmissible ne masque pas une réponse réseau publique',async()=>{
+  const h=harness(); await h.lifecycle('install');
+  const current=[...h.stores.entries()].find(([name])=>name.startsWith('benoitcantin-'))[1];
+  const path='/assets/media/sinjira-registre.webp';
+  current.set(ORIGIN+path,new Response('inadmissible',{headers:{'Cache-Control':'no-store'}}));
+  h.setReply(()=>new Response('public actualisé'));
+  assert.equal(await (await h.request(path,{destination:'image'})).text(),'public actualisé');
+  assert.equal(await (await h.request(path,{destination:'image'})).text(),'public actualisé');
+});
+
 test('cache runtime : seules des requêtes anonymes alimentent les ressources publiques', async () => {
   const h = harness(); await h.lifecycle('install'); h.writes.length = 0;
   for (const [path, destination] of [
