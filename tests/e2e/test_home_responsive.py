@@ -373,6 +373,17 @@ def test_responsive_images(browser):
         try:
             page = context.new_page()
             page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
+            logo=page.locator(".sinjira-orbit img")
+            page.wait_for_function("""() => {
+                const img=document.querySelector('.sinjira-orbit img');
+                return img?.complete && img.naturalWidth>0;
+            }""",timeout=12000)
+            expected_logo="/assets/media/sinjira-brand-192.webp" if density==1 else LOGO
+            selected_logo=logo.evaluate("(e)=>new URL(e.currentSrc).pathname")
+            verify(selected_logo==expected_logo,
+                   f"logo adaptatif incorrect à {width}px DPR {density}: {selected_logo}")
+            verify(logo.get_attribute("src")==LOGO and logo.get_attribute("fetchpriority")=="high",
+                   "repli PNG ou priorité du logo perdu")
             for name in ("registre", "jeux", "communaute"):
                 image = page.locator(f'.home-project[href="/projets/sinjira/{name}/"] img')
                 image.scroll_into_view_if_needed()
