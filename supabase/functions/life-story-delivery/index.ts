@@ -115,8 +115,11 @@ Deno.serve(async (req) => {
     const bytes = await file.arrayBuffer();
     if (bytes.byteLength <= 0 || bytes.byteLength > MAX_PDF_BYTES || !hasPdfSignature(bytes)) return errorResponse(req, 410);
 
-    const { error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
-    if (countError) return errorResponse(req, 410);
+    const { data: receipt, error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
+    if (countError !== null || !receipt || typeof receipt !== 'object' || Array.isArray(receipt)
+        || receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean') {
+      return errorResponse(req, 410);
+    }
 
     const filename = `histoire-de-vie-${String(record.audience || 'sinjira').replace(/[^a-z0-9-]/gi, '-')}.pdf`;
     return new Response(bytes, {
