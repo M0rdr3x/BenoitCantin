@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { readLimitedUtf8Body } from '../supabase/functions/_shared/limited-body.mjs';
+
+const source = readFileSync(new URL('../supabase/functions/life-story-delivery/index.ts', import.meta.url), 'utf8');
+const imports = source.match(/^import .*;$/gm);
+assert.equal(imports?.length, 2, 'Revoir explicitement les dépendances du test si les imports changent');
+const code = stripTypeScriptTypes(source.replace(/^import .*;\r?\n/gm, ''), { mode: 'strip' });
+const exportId = 'export-synthetic';
+const linkId = 'link-synthetic';
+const pdf = '%PDF-1.4\nsynthetic fixture';
+const good = { export_id: exportId, all_recipients_downloaded: false };
+const fixtureOrigin = 'https://www.benoitcantin.com';
+
+async function invoke({ rpc = { data: good, error: null }, file = pdf, origin = fixtureOrigin,
+  linkOverrides = {}, body = { token: 'a'.repeat(64) } } = {}) {
+  const calls = [];
+  const link = { id: linkId, export_id: exportId, expires_at: '2099-01-01T00:00:00Z',
+    max_downloads: 3, download_count: 0, revoked_at: null, ...linkOverrides };
+  const record = { status: 'generated', storage_bucket: 'sinjira-life-story-exports',
+    storage_path: 'synthetic.pdf', audience: 'fixture' };
+  const client = {
+    from(table) {
+      assert.ok(['life_story_delivery_links', 'life_story_exports'].includes(table));
+      calls.push(table);
+      return { select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: table === 'life_story_delivery_links' ? link : record, error: null }; } };
+    },
+    storage: { from(bucket) {
+      assert.equal(bucket, record.storage_bucket);
+      return { async download(path) {
+        assert.equal(path, record.storage_path);
+        calls.push('download');
+        return { data: new Blob([file]), error: null };
+      } };
+    } },
+    async rpc(name, args) {
+      assert.equal(name, 'service_life_story_register_download');
+      assert.equal(args.p_link_id, linkId);
+      calls.push('register');
+      if (rpc instanceof Error) throw rpc;
+      return rpc;
+    },
+  };
+  let handler;
+  const logs = [];
+  const env = { SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture-only' };
+  vm.runInNewContext(code, {
+    Deno: { env: { get: key => env[key] }, serve(fn) { handler = fn; } },
+    createClient: () => client, readLimitedUtf8Body,
+    crypto: webcrypto, TextEncoder, Uint8Array, URL, Response,
+    console: { error(...args) { logs.push(args); } },
+  }, { timeout: 1000 });
+  assert.equal(typeof handler, 'function');
+  const res = await handler(new Request('https://example.invalid/delivery', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }));
+  assert.equal(res.headers.get('cache-control'), 'private, no-store, max-age=0');
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  return { status: res.status, type: res.headers.get('content-type'),
+    disposition: res.headers.get('content-disposition'), body: await res.text(), calls, logs };
+}
+
+function denied(result, status) {
+  assert.equal(result.status, status);
+  assert.equal(result.type, 'text/plain; charset=utf-8');
+  assert.equal(result.disposition, null);
+  assert.equal(result.body, 'Ce lien de remise n est pas disponible.');
+}
+
+test('les deux valeurs booléennes légitimes autorisent la remise après comptage', async () => {
+  for (const completed of [false, true]) {
+    const result = await invoke({ rpc: { data: { ...good, all_recipients_downloaded: completed }, error: null } });
+    assert.equal(result.status, 200);
+    assert.equal(result.type, 'application/pdf');
+    assert.equal(result.body, pdf);
+    assert.match(result.disposition, /^attachment;/);
+    assert.deepEqual(result.calls, ['life_story_delivery_links', 'life_story_exports', 'download', 'register']);
+  }
+});
+
+test('les confirmations RPC invalides ne transmettent jamais le PDF', async () => {
+  for (const rpc of [
+    { data: null, error: null }, { data: false, error: null }, { data: [], error: null },
+    { data: [good], error: null }, { data: {}, error: null },
+    { data: { ...good, export_id: 'other' }, error: null },
+    { data: { ...good, all_recipients_downloaded: 'false' }, error: null },
+    { data: { export_id: exportId }, error: null }, { data: good },
+    { data: good, error: false }, { data: good, error: { code: 'synthetic-error' } },
+  ]) {
+    const result = await invoke({ rpc });
+    denied(result, 410);
+    assert.equal(result.calls.at(-1), 'register');
+  }
+});
+
+test('une exception RPC reste générique et ne transmet aucun fichier', async () => {
+  const result = await invoke({ rpc: new Error('synthetic confidential detail') });
+  denied(result, 500);
+  assert.equal(result.logs.length, 1);
+  assert.equal(result.logs[0][1].code, 'LIFE_STORY_DELIVERY_FAILED');
+  assert.ok(!JSON.stringify(result.logs).includes('synthetic confidential detail'));
+});
+
+test('les contrôles précédents restent bloquants et ne consomment aucun téléchargement', async () => {
+  for (const [options, status] of [
+    [{ origin: 'https://example.invalid' }, 403],
+    [{ body: { token: 'invalid' } }, 404],
+    [{ linkOverrides: { revoked_at: '2020-01-01T00:00:00Z' } }, 404],
+    [{ linkOverrides: { expires_at: '2020-01-01T00:00:00Z' } }, 404],
+    [{ linkOverrides: { download_count: 3 } }, 404],
+    [{ file: 'not a PDF' }, 410],
+  ]) {
+    const result = await invoke(options);
+    denied(result, status);
+    assert.ok(!result.calls.includes('register'));
+  }
+});
