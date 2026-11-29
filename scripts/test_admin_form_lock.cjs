@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-admin-con
 const start=source.indexOf('const busyForms='),end=source.indexOf('async function requireSinjiraAdmin()',start);
 assert.ok(start>=0&&end>start);
 const messages=[];
-const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft})',{status:{},setStatus:(n,m,k)=>messages.push({m,k})});
+const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft,confirmListAction})',{status:{},setStatus:(n,m,k)=>messages.push({m,k})});
 // Le wrapper doit générer le slug avant le gestionnaire de sauvegarde,
 // sans empêcher la validation du formulaire ni modifier un slug existant.
 const wrapper=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-admin-console.js'),'utf8');
@@ -43,5 +43,22 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  await api.saveForm(f,async()=>{throw Error('fixture');},async()=>{},'OK');assert.equal(resets,1);
  await api.saveForm(f,async()=>{},async()=>{throw Error('fixture');},'OK');assert.equal(resets,2);assert.match(messages.at(-1).m,/Enregistrement confirmé/);
  assert.equal(f['aria-busy'],'false');
+ // Aucun accès réel : annulation, concurrence, échec et actualisation.
+ const list=()=>{const controls=[{disabled:false},{disabled:true}];return {controls,querySelectorAll(){return controls;},setAttribute(k,v){this[k]=v;}};};
+ const box=list();let mutations=0,refreshes=0,resolveAction;
+ const write=()=>{mutations++;return new Promise(r=>resolveAction=r);};
+ const refresh=async()=>{refreshes++;};
+ await api.confirmListAction(box,'fixture',write,refresh,()=>false);assert.equal(mutations,0);
+ const action=api.confirmListAction(box,'fixture',write,refresh,()=>true);
+ assert.equal(box['aria-busy'],'true');assert.equal(box.controls[0].disabled,true);
+ await api.confirmListAction(box,'fixture',write,refresh,()=>{throw Error('double confirmation');});
+ assert.equal(mutations,1);resolveAction();await action;assert.equal(refreshes,1);
+ assert.equal(box['aria-busy'],'false');assert.equal(box.controls[0].disabled,false);assert.equal(box.controls[1].disabled,true);
+ const uncertain=list();await api.confirmListAction(uncertain,'fixture',async()=>{throw Error('fixture');},refresh,()=>true);
+ assert.match(messages.at(-1).m,/Opération non confirmée/);assert.equal(uncertain.controls[0].disabled,true);
+ await api.confirmListAction(uncertain,'fixture',write,refresh,()=>{throw Error('relance incertaine');});assert.equal(mutations,1);
+ const stale=list();await api.confirmListAction(stale,'fixture',async()=>{mutations++;},async()=>{throw Error('fixture');},()=>true);
+ assert.match(messages.at(-1).m,/Opération confirmée, mais actualisation impossible/);assert.equal(stale.controls[0].disabled,true);
+ assert.equal(stale['aria-busy'],'false');
  console.log('OK formulaires admin : verrou, restauration, double soumission et distinction écriture/actualisation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

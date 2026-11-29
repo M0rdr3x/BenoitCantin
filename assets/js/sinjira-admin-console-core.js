@@ -41,6 +41,34 @@ async function saveForm(form,write,refresh,message){
   finally{release();}
 }
 
+// Une opération à la fois par liste : le rafraîchissement remplace les lignes.
+const busyActionLists=new WeakSet();
+async function confirmListAction(box,question,write,refresh,confirmAction=()=>window.confirm(question)){
+  if(busyActionLists.has(box)||!confirmAction())return;
+  busyActionLists.add(box);
+  const controls=Array.from(box.querySelectorAll('button,select'));
+  const previous=controls.map(el=>el.disabled);
+  controls.forEach(el=>{el.disabled=true;});
+  box.setAttribute('aria-busy','true');
+  let saved=false,refreshed=false;
+  try{
+    setStatus(status,'Opération en cours…','info');
+    await write();saved=true;
+    await refresh();refreshed=true;
+    setStatus(status,'Opération confirmée.','success');
+  }catch{
+    // Ne pas autoriser une deuxième décision sur une liste potentiellement périmée.
+    setStatus(status,saved?'Opération confirmée, mais actualisation impossible. Rechargez la page avant toute nouvelle décision.':'Opération non confirmée. Rechargez la page et vérifiez son état avant de réessayer.','error');
+    box.querySelectorAll('button,select').forEach(el=>{el.disabled=true;});
+  }finally{
+    box.setAttribute('aria-busy','false');
+    if(refreshed){
+      controls.forEach((el,i)=>{el.disabled=previous[i];});
+      busyActionLists.delete(box);
+    }
+  }
+}
+
 async function requireSinjiraAdmin(){
   const s=getSupabase();
   const {data:{user},error:userError}=await s.auth.getUser();
@@ -124,7 +152,13 @@ function bindProject(){
 async function loadDocs(){
   const rows=(await call('list_documents')).documents||[],box=document.querySelector('[data-admin-document-list]');
   box.innerHTML=rows.map(d=>`<article class="admin-management-row"><div><strong>${escapeHtml(d.title)}</strong><span>${escapeHtml(d.projects?.name||'')} · v${escapeHtml(d.version)} · ${escapeHtml(d.access_level)} · ${escapeHtml(d.status)}</span></div><div class="admin-row-actions">${d.status!=='approved'?`<button class="btn btn-secondary btn-small" data-doc="${d.id}" data-state="approved">Approuver</button>`:''}${d.status!=='archived'?`<button class="btn btn-secondary btn-small" data-doc="${d.id}" data-state="archived">Archiver</button>`:''}</div></article>`).join('')||'<p>Aucun document.</p>';
-  box.querySelectorAll('[data-doc]').forEach(b=>b.addEventListener('click',async()=>{try{await call('set_document_status',{document_id:b.dataset.doc,status:b.dataset.state});await loadDocs();await dashboard()}catch(x){setStatus(status,x.message,'error')}}));
+  box.querySelectorAll('[data-doc]').forEach(b=>b.addEventListener('click',async()=>{
+    const document_id=b.dataset.doc, nextStatus=b.dataset.state;
+    const target=rows.find(d=>String(d.id)===document_id);
+    if(!target||!['approved','archived'].includes(nextStatus))return;
+    await confirmListAction(box,(nextStatus==='approved'?'Approuver':'Archiver')+' le document « '+target.title+' » ?',
+      ()=>call('set_document_status',{document_id,status:nextStatus}),async()=>{await loadDocs();await dashboard();});
+  }));
 }
 function bindUpload(){
   const f=document.querySelector('[data-document-upload-form]');
@@ -143,17 +177,37 @@ function bindUpload(){
 async function loadRequests(){
   const d=await call('list_access_requests'),emails=new Map((d.users||[]).map(u=>[u.id,u.email])),box=document.querySelector('[data-admin-request-list]');
   box.innerHTML=(d.requests||[]).map(r=>`<article class="admin-management-row"><div><strong>${escapeHtml(emails.get(r.user_id)||r.user_id)}</strong><span>${escapeHtml(r.projects?.name||'')} · ${escapeHtml(r.requested_level)} · ${escapeHtml(r.status)}</span><p>${escapeHtml(r.message||'')}</p></div>${r.status==='pending'?`<div class="admin-row-actions"><button class="btn btn-primary btn-small" data-request="${r.id}" data-decision="approved">Approuver</button><button class="btn btn-secondary btn-small" data-request="${r.id}" data-decision="refused">Refuser</button></div>`:''}</article>`).join('')||'<p>Aucune demande.</p>';
-  box.querySelectorAll('[data-request]').forEach(b=>b.addEventListener('click',async()=>{try{await call('review_access_request',{request_id:b.dataset.request,decision:b.dataset.decision});await loadRequests();await dashboard()}catch(x){setStatus(status,x.message,'error')}}));
+  box.querySelectorAll('[data-request]').forEach(b=>b.addEventListener('click',async()=>{
+    const request_id=b.dataset.request,decision=b.dataset.decision;
+    const target=(d.requests||[]).find(r=>String(r.id)===request_id&&r.status==='pending');
+    if(!target||!['approved','refused'].includes(decision))return;
+    await confirmListAction(box,(decision==='approved'?'Approuver':'Refuser')+' la demande de '+(emails.get(target.user_id)||target.user_id)+' pour « '+(target.projects?.name||'Projet')+' » ? Niveau demandé : '+target.requested_level+'.',
+      ()=>call('review_access_request',{request_id,decision}),async()=>{await loadRequests();await dashboard();});
+  }));
 }
 async function loadUsers(){
   const {data,error}=await getSupabase().functions.invoke('admin-users',{body:{action:'list_users'}});if(error||!data?.ok)throw new Error(data?.error||error?.message||'Impossible de charger les joueurs');const users=data.users||[],box=document.querySelector('[data-admin-user-list]');
   box.innerHTML=users.map(u=>`<article class="admin-user-card"><div class="admin-user-identity"><img class="admin-user-avatar" src="${escapeHtml(adminAvatarUrl(u.avatar_path))}" alt=""><div><strong>${escapeHtml(u.pseudo||u.display_name||u.email||'Joueur')}</strong><span>${escapeHtml(u.email||'')}</span>${u.is_admin?'<span class="role-chip role-chip--admin">Administrateur propriétaire</span>':''}</div></div><div class="role-stack">${(u.access||[]).map(a=>`<span class="role-chip">${escapeHtml(a.projects?.name||'Projet')}: ${escapeHtml(a.access_level)}</span>`).join('')}</div><div class="admin-access-form"><select data-user-project="${u.id}">${projects.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}</select><select data-user-level="${u.id}"><option value="player">Joueur approuvé</option><option value="tester">Testeur</option></select><button class="btn btn-secondary btn-small" data-grant="${u.id}">Accorder</button></div></article>`).join('');
-  box.querySelectorAll('[data-grant]').forEach(b=>b.addEventListener('click',async()=>{const id=b.dataset.grant;try{await call('grant_access',{user_id:id,project_id:box.querySelector(`[data-user-project="${id}"]`).value,access_level:box.querySelector(`[data-user-level="${id}"]`).value});setStatus(status,'Accès accordé.','success');await loadUsers()}catch(x){setStatus(status,x.message,'error')}}));
+  box.querySelectorAll('[data-grant]').forEach(b=>b.addEventListener('click',async()=>{
+    const id=b.dataset.grant,target=users.find(u=>String(u.id)===id);
+    const selection=b.closest('.admin-access-form');
+    const project_id=selection?.querySelector('[data-user-project]')?.value,access_level=selection?.querySelector('[data-user-level]')?.value;
+    const project=projects.find(p=>String(p.id)===project_id);
+    if(!target||!project||!['player','tester'].includes(access_level))return;
+    await confirmListAction(box,'Accorder l’accès '+(access_level==='tester'?'Testeur':'Joueur approuvé')+' à '+(target.pseudo||target.display_name||target.email||id)+' pour « '+project.name+' » ?',
+      ()=>call('grant_access',{user_id:id,project_id,access_level}),loadUsers);
+  }));
 }
 async function loadPlaytests(){
   const rows=(await call('list_playtests')).playtests||[],box=document.querySelector('[data-admin-playtest-list]');
   box.innerHTML=rows.map(p=>`<article class="admin-user-card"><div><strong>${escapeHtml(p.title)}</strong><span>${escapeHtml(p.projects?.name||'')} · ${escapeHtml(p.status)}</span></div><div>${(p.playtest_participants||[]).map(x=>`<div class="admin-participant-row"><span>${escapeHtml(x.user_id)} · ${escapeHtml(x.status)}</span>${x.status==='applied'?`<button class="btn btn-secondary btn-small" data-pt="${p.id}" data-user="${x.user_id}" data-state="approved">Approuver</button><button class="btn btn-secondary btn-small" data-pt="${p.id}" data-user="${x.user_id}" data-state="refused">Refuser</button>`:''}</div>`).join('')||'<small>Aucune candidature.</small>'}</div></article>`).join('')||'<p>Aucun playtest.</p>';
-  box.querySelectorAll('[data-pt]').forEach(b=>b.addEventListener('click',async()=>{try{await call('review_playtest_participant',{playtest_id:b.dataset.pt,user_id:b.dataset.user,status:b.dataset.state});await loadPlaytests()}catch(x){setStatus(status,x.message,'error')}}));
+  box.querySelectorAll('[data-pt]').forEach(b=>b.addEventListener('click',async()=>{
+    const playtest_id=b.dataset.pt,user_id=b.dataset.user,nextStatus=b.dataset.state;
+    const target=rows.find(p=>String(p.id)===playtest_id);
+    if(!target||!target.playtest_participants?.some(p=>String(p.user_id)===user_id&&p.status==='applied')||!['approved','refused'].includes(nextStatus))return;
+    await confirmListAction(box,(nextStatus==='approved'?'Approuver':'Refuser')+' la candidature '+user_id+' au playtest « '+target.title+' » ?',
+      ()=>call('review_playtest_participant',{playtest_id,user_id,status:nextStatus}),loadPlaytests);
+  }));
 }
 function bindPlaytest(){
   const f=document.querySelector('[data-playtest-form]');f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const playtest=Object.fromEntries(new FormData(f).entries());await saveForm(f,()=>call('save_playtest',{playtest}),async()=>{await loadPlaytests();await dashboard();},'Playtest enregistré.');})
