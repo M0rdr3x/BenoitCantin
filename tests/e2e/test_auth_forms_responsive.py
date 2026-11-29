@@ -121,13 +121,15 @@ def assert_inline_feedback(context):
     # Validation native uniquement, sans accès aux services Auth.
     page = context.new_page()
     try:
-        page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
-        page.set_content("""<!doctype html><html lang="fr-CA"><body>
+        # Un document local neuf évite les timers et événements de l’accueil.
+        fixture = urljoin(BASE, "__auth-feedback-fixture.html")
+        page.route(fixture, lambda route: route.fulfill(status=200, content_type="text/html", body="""<!doctype html><html lang="fr-CA"><body>
           <form data-login-form>
             <label for="email">Courriel</label><input id="email" type="email" required aria-describedby="help">
             <small id="help">Votre courriel.</small>
             <button type="submit">Continuer</button>
-          </form></body></html>""")
+          </form></body></html>"""))
+        page.goto(fixture, wait_until="load", timeout=30_000)
         page.add_script_tag(url=urljoin(BASE, "assets/js/sinjira-form-feedback-v1.js"))
         field = page.locator("#email")
         page.locator('button[type=submit]').click()
@@ -135,6 +137,7 @@ def assert_inline_feedback(context):
         assert_ok(error.count() == 1 and error.is_visible(), "erreur native non persistante")
         assert_ok(field.get_attribute("aria-invalid") == "true", "champ invalide non annoncé")
         assert_ok("help" in field.get_attribute("aria-describedby").split(), "aide d'origine perdue")
+        page.keyboard.press("Escape")  # Fermer la bulle native, pas le message persistant.
         field.fill("invalide")
         assert_ok(error.is_visible(), "erreur effacée avant correction")
         field.fill("exemple@example.invalid")
@@ -143,28 +146,71 @@ def assert_inline_feedback(context):
         assert_ok(field.get_attribute("aria-describedby") == "help", "aide d'origine non restaurée")
         field.fill("")
         page.locator('button[type=submit]').click()
+        page.keyboard.press("Escape")
         page.locator("form").evaluate("(el) => el.reset()")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(field.get_attribute("aria-describedby") == "help", "aide non restaurée après reset")
-        field.evaluate("(el) => { el.required = true; el.reportValidity(); el.required = false; }")
+        field.evaluate("(el) => { el.required = true; el.checkValidity(); el.required = false; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(field.get_attribute("aria-invalid") is None, "erreur résiduelle après retrait de required")
+        # Nouveau document avant le scénario de consentement : aucune bulle
+        # native ni aucun état de focus du scénario de courriel ne subsiste.
+        page.reload(wait_until="load", timeout=30_000)
+        page.add_script_tag(url=urljoin(BASE, "assets/js/sinjira-form-feedback-v1.js"))
         page.locator("form").evaluate("""(form) => {
           const label = document.createElement('label');
           label.innerHTML = '<input id="consent" type="checkbox" required> Consentement fictif';
           form.appendChild(label);
         }""")
         checkbox = page.locator("#consent")
-        checkbox.evaluate("(el) => el.reportValidity()")
+        # checkValidity déclenche la même validation sans ouvrir une bulle
+        # native susceptible de recouvrir la case dans Firefox.
+        before=checkbox.bounding_box()
+        checkbox.evaluate("(el) => el.checkValidity()")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('Un champ')")
+        after=checkbox.bounding_box()
+        assert_ok(before and after and abs(before["y"]-after["y"])<1,
+                  "le résumé déplace la case avant le clic")
         assert_ok(error.count() == 1, "erreur de consentement absente")
         assert_ok(checkbox.evaluate("(el) => el.closest('label').nextElementSibling.classList.contains('sinjira-field-error')"),
                   "erreur intégrée au nom accessible du consentement")
         checkbox.check()
-        assert_ok(error.count() == 0, "erreur de consentement non retirée")
+        assert_ok(checkbox.is_checked() and error.count() == 0, "consentement non coché ou erreur non retirée")
         checkbox.uncheck()
-        checkbox.evaluate("(el) => { el.reportValidity(); el.disabled = true; }")
+        page.locator("label").filter(has=checkbox).click()
+        assert_ok(checkbox.is_checked(), "libellé de consentement non cliquable")
+        checkbox.uncheck()
+        checkbox.focus()
+        checkbox.press("Space")
+        assert_ok(checkbox.is_checked(), "consentement inaccessible au clavier")
+        checkbox.uncheck()
+        checkbox.evaluate("(el) => { el.checkValidity(); el.disabled = true; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(checkbox.get_attribute("aria-invalid") is None, "erreur sur un champ désactivé")
+        summary=page.locator(".sinjira-validation-summary")
+        assert_ok(summary.get_attribute("role")=="status" and summary.get_attribute("aria-atomic")=="true",
+                  "résumé des erreurs non annoncé")
+        page.locator("form").evaluate("""form=>{
+            const field=form.querySelector('#email');
+            field.required=true;
+            const input=document.createElement('input');
+            input.id='second';input.required=true;
+            const label=document.createElement('label');
+            label.htmlFor='second';label.textContent='Second champ fictif';
+            form.append(label,input);
+            form.checkValidity();
+        }""")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('2 champs')")
+        assert_ok(error.count()==2,"messages individuels perdus")
+        field.fill("exemple@example.invalid")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('Un champ')")
+        second=page.locator("#second")
+        second.fill("exemple")
+        page.wait_for_function("() => !document.querySelector('.sinjira-validation-summary').textContent")
+        second.fill("")
+        second.evaluate("(e)=>{e.checkValidity();e.readOnly=true;}")
+        page.wait_for_function("() => !document.querySelector('.sinjira-field-error') && !document.querySelector('.sinjira-validation-summary').textContent")
+        assert_ok(summary.inner_text()=="","résumé obsolète après passage en lecture seule")
     finally:
         page.close()
 
@@ -205,7 +251,7 @@ def assert_processing_feedback(context):
           });
         }""")
         form=page.locator("form")
-        feedback=page.locator(".sinjira-form-processing")
+        feedback=page.locator("form + .sinjira-form-processing")
         assert_ok(feedback.get_attribute("role") == "status", "attente non accessible")
         assert_ok(feedback.inner_text() == "", "verrou initial présenté comme une requête")
         submit="el => el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))"
@@ -213,7 +259,7 @@ def assert_processing_feedback(context):
         assert_ok(page.evaluate("window.attempts") == 0, "envoi accepté pendant le verrou")
         form.evaluate("el => el.setAttribute('aria-busy','false')")
         form.evaluate(submit)
-        page.wait_for_function("() => document.querySelector('.sinjira-form-processing').textContent.includes('Traitement')")
+        page.wait_for_function("() => document.querySelector('form + .sinjira-form-processing').textContent.includes('Traitement')")
         form.evaluate(submit)
         assert_ok(page.evaluate("window.attempts") == 1, "soumission répétée non bloquée")
         page.evaluate("() => {window.fakeOnline=false;window.dispatchEvent(new Event('offline'));}")
@@ -224,12 +270,12 @@ def assert_processing_feedback(context):
         assert_ok(page.evaluate("window.attempts") == 1, "relance automatique interdite")
         assert_ok(form.get_attribute("aria-busy") == "true", "verrou levé par le réseau")
         form.evaluate("el => el.setAttribute('aria-busy','false')")
-        page.wait_for_function("() => !document.querySelector('.sinjira-form-processing').textContent")
+        page.wait_for_function("() => !document.querySelector('form + .sinjira-form-processing').textContent")
         form.evaluate(submit)
-        page.wait_for_function("() => document.querySelector('.sinjira-form-processing').textContent.includes('Traitement')")
+        page.wait_for_function("() => document.querySelector('form + .sinjira-form-processing').textContent.includes('Traitement')")
         assert_ok(page.evaluate("window.attempts") == 2, "nouvelle tentative légitime bloquée")
         page.locator("[data-account-status]").evaluate("el => {el.textContent='Terminé';el.hidden=false;}")
-        page.wait_for_function("() => !document.querySelector('.sinjira-form-processing').textContent")
+        page.wait_for_function("() => !document.querySelector('form + .sinjira-form-processing').textContent")
         assert_ok(form.get_attribute("aria-busy") == "true", "verrou Auth modifié par l'UX")
         assert_ok(page.evaluate("window.slowCallbacks.size") == 0, "temporisation résiduelle après résultat")
         page.evaluate("() => {window.fakeOnline=false;window.dispatchEvent(new Event('offline'));}")
