@@ -463,6 +463,27 @@ def strict_public_json(source: str) -> object:
             raise ValueError("Nombre JSON non fini")
         return parsed
 
+    # Bound structural nesting before parsing. Brackets inside strings do
+    # not affect depth; escaped quotes must not terminate the string.
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in source:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > NOVA_PUBLIC_JSON_MAX_DEPTH + 1:
+                raise ValueError("Profondeur JSON excessive")
+        elif char in "]}":
+            depth -= 1
     return json.loads(
         source, object_pairs_hook=unique_object,
         parse_constant=reject_constant, parse_float=finite_float,
@@ -1107,6 +1128,20 @@ def self_test_public_filesystem_boundary() -> list[str]:
         "items": [{"x": 1}, {"x": 2}], "score": 1.5,
     }:
         errors.append("Auto-test JSON: structure légitime altérée")
+
+    # La limite doit être indépendante du moteur Python et ignorer les
+    # caractères de structure présents dans une chaîne JSON.
+    valid_string = {"label": '[{' * 100 + '"\\' + ']}' * 100}
+    if strict_public_json(json.dumps(valid_string)) != valid_string:
+        errors.append("Auto-test JSON: caractères de chaîne mal interprétés")
+    allowed_depth = "[" * (NOVA_PUBLIC_JSON_MAX_DEPTH + 1) + "]" * (NOVA_PUBLIC_JSON_MAX_DEPTH + 1)
+    strict_public_json(allowed_depth)
+    try:
+        strict_public_json("[" * (NOVA_PUBLIC_JSON_MAX_DEPTH + 2) + "]" * (NOVA_PUBLIC_JSON_MAX_DEPTH + 2))
+    except ValueError:
+        pass
+    else:
+        errors.append("Auto-test JSON: profondeur excessive acceptée")
 
     with tempfile.TemporaryDirectory(prefix="nova-public-json-") as tmp:
         fixture_root = Path(tmp)
