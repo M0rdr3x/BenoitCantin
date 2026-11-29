@@ -155,12 +155,23 @@ def assert_inline_feedback(context):
           form.appendChild(label);
         }""")
         checkbox = page.locator("#consent")
-        checkbox.evaluate("(el) => el.reportValidity()")
+        # checkValidity déclenche la même validation sans ouvrir une bulle
+        # native susceptible de recouvrir la case dans Firefox.
+        before=checkbox.bounding_box()
+        checkbox.evaluate("(el) => el.checkValidity()")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('Un champ')")
+        after=checkbox.bounding_box()
+        assert_ok(before and after and abs(before["y"]-after["y"])<1,
+                  "le résumé déplace la case avant le clic")
         assert_ok(error.count() == 1, "erreur de consentement absente")
         assert_ok(checkbox.evaluate("(el) => el.closest('label').nextElementSibling.classList.contains('sinjira-field-error')"),
                   "erreur intégrée au nom accessible du consentement")
         checkbox.check()
-        assert_ok(error.count() == 0, "erreur de consentement non retirée")
+        assert_ok(checkbox.is_checked() and error.count() == 0, "consentement non coché ou erreur non retirée")
+        checkbox.uncheck()
+        checkbox.focus()
+        checkbox.press("Space")
+        assert_ok(checkbox.is_checked(), "consentement inaccessible au clavier")
         checkbox.uncheck()
         checkbox.evaluate("(el) => { el.reportValidity(); el.disabled = true; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")

@@ -11,7 +11,7 @@
     summary.className='sinjira-form-processing sinjira-validation-summary';
     summary.setAttribute('role','status');
     summary.setAttribute('aria-atomic','true');
-    form.insertAdjacentElement('beforebegin',summary);
+    // Le résumé ne doit pas déplacer les champs au-dessus d’un clic en cours.
     var summaryQueued=false;
     function queueSummary(){
       if(summaryQueued)return;
@@ -32,6 +32,7 @@
     processing.setAttribute('role','status');
     processing.setAttribute('aria-atomic','true');
     form.insertAdjacentElement('afterend',processing);
+    processing.insertAdjacentElement('afterend',summary);
     var result=document.querySelector('[data-account-status]');
     var pending=false,slow=false,slowTimer=null;
     function busy(){return form.getAttribute('aria-busy')==='true';}

@@ -40,7 +40,7 @@ def check_page(path, expected):
     if auth_nav and 'data-backend-state role="status" aria-atomic="true"' not in text:
         errors.append(f"{path}: état du service non annoncé")
     css_version = "1.0.3" if auth_nav else "1.0.5"
-    if auth_nav and "/assets/js/sinjira-form-feedback-v1.js?v=1.0.4" not in text:
+    if auth_nav and "/assets/js/sinjira-form-feedback-v1.js?v=1.0.5" not in text:
         errors.append(f"{path}: aide de validation absente")
     if f"/assets/css/sinjira-forms-ux-v1.css?v={css_version}" not in text:
         errors.append(f"{path}: style responsive manquant")
@@ -130,6 +130,7 @@ def main():
                    "window.addEventListener('offline',syncProcessing)",
                    "window.addEventListener('online',syncProcessing)",
                    "sinjira-validation-summary", "summary.setAttribute('role','status')",
+                   "processing.insertAdjacentElement('afterend',summary)",
                    "function queueSummary()", "var count=active.size",
                    "if(summary.textContent!==text)summary.textContent=text",
                    "'pattern','min','max','step','minlength','maxlength','readonly','multiple'"):
