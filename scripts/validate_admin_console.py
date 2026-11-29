@@ -47,12 +47,12 @@ def main()->int:
    errors.append(f'Commande non reliée à son panneau: {tab}')
   if f'id="admin-panel-{tab}" aria-labelledby="admin-tab-{tab}"' not in html:
    errors.append(f'Panneau non nommé: {tab}')
- for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.5', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.9'):
+ for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.6', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.10'):
   if marker not in html: errors.append(f'Accessibilité admin: {marker}')
  css=(ROOT/'assets/css/sinjira-admin-console-ux-v1.css').read_text('utf-8')
  if html.count('class="skip-link" href="#contenu"') != 1: errors.append('Lien d’évitement administratif absent ou dupliqué.')
  wrapper=(ROOT/'assets/js/sinjira-admin-console.js').read_text('utf-8')
- for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.8'"):
+ for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.9'"):
   if marker not in wrapper: errors.append(f'Identifiant technique du projet: {marker}')
  core=(ROOT/'assets/js/sinjira-admin-console-core.js').read_text('utf-8')
  for marker in ('canReplaceProjectDraft(f)', 'resetProjectDraft(f,false)', "form.elements.id.value=''", "form.elements.slug.value=''", 'rememberProjectDraft(f)'):
@@ -70,6 +70,8 @@ def main()->int:
  if core.count('  applyAdminListFilter(')!=5: errors.append('Cinq listes doivent réappliquer le filtre après chargement.')
  for marker in ('boundAdminFilters=new WeakSet()', 'if(row.hidden!==hidden)row.hidden=hidden', 'terms.every(term=>text.includes(term))', 'clear.disabled=!input.value', 'matches.slice(first,first+perPage)', 'box.append(row)', 'state.index=new Map(', 'state.sortKey!==sort.value', 'state.matchKey!==matchKey', 'new Intl.Collator(', 'loading="lazy" decoding="async"'):
   if marker not in core: errors.append(f'Recherche locale: {marker}')
+ for marker in ('captureAccessSelections(box)', 'configureAccessSelections(box,choices,completedUser)', '()=>loadUsers(id)', 'Choisir un projet', 'Choisir un niveau', 'restoreAdminListFocus(box,trigger)', 'doc.activeElement!==doc.body'):
+  if marker not in core: errors.append(f'Attribution explicite et focus admin: {marker}')
  for marker in ('data-project-mode role="status"', 'data-new-project disabled'):
   if marker not in html: errors.append(f'Commandes du projet: {marker}')
  for marker in ('min-height:44px','overflow-wrap:anywhere','@media(max-width:480px)', 'font-size:max(1rem,16px)', 'min-height:48px', 'grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))'):

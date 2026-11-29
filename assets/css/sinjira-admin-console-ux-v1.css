@@ -95,3 +95,9 @@
 .admin-sinjira-page .admin-list-pages .btn{min-height:48px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
 .admin-sinjira-page .admin-list-pages span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:480px){.admin-sinjira-page .admin-list-pages{display:grid;grid-template-columns:minmax(0,1fr);text-align:center}}
+
+/* Attribution d'accès : choix explicites et libellés toujours visibles. */
+.admin-sinjira-page .admin-access-form{align-items:end;min-width:0}
+.admin-sinjira-page .admin-access-form label{display:grid;gap:5px;min-width:0;max-width:100%;flex:1 1 10rem;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-access-form select{width:100%}
+@media(max-width:560px){.admin-sinjira-page .admin-access-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}.admin-sinjira-page .admin-access-form .btn{width:100%}}

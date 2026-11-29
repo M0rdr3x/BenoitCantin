@@ -177,6 +177,37 @@ with sync_playwright() as p:
                 field.fill("actualise")
                 assert modal_page.locator("#admin-project-results article:visible").count()==1
                 assert toolbar.locator("[data-filter-next]").is_disabled()
+                # Choix d'accès synthétiques : aucune requête ni session.
+                selection_helper=source[source.index("function captureAccessSelections("):source.index("async function loadUsers(")]
+                focus_helper=source[source.index("function restoreAdminListFocus("):source.index("async function confirmListAction(")]
+                modal_page.evaluate("""()=>{"""+selection_helper+focus_helper+""";const box=document.getElementById('admin-user-results');document.querySelector('[data-admin-panel="projects"]').hidden=true;document.querySelector('[data-admin-panel="players"]').hidden=false;document.querySelector('[data-admin-filter-for="admin-user-results"]').hidden=false;
+                  const markup=(id,option='p1')=>'<article><div class="admin-access-form"><label>Projet<select data-user-project="'+id+'"><option value="">Choisir</option><option value="'+option+'">Projet</option></select></label><label>Niveau<select data-user-level="'+id+'"><option value="">Choisir</option><option value="tester">Testeur</option><option value="player">Joueur</option></select></label><button data-grant="'+id+'" disabled>Accorder</button></div></article>';
+                  window.fixtureAccessRender=(completed=null,second='p1')=>{const choices=captureAccessSelections(box);box.innerHTML=markup('a')+markup('b',second);configureAccessSelections(box,choices,completed);};
+                  window.fixtureRestore=trigger=>restoreAdminListFocus(box,trigger);
+                  fixtureAccessRender();}""")
+                project_a=modal_page.locator('[data-user-project="a"]')
+                level_a=modal_page.locator('[data-user-level="a"]')
+                project_b=modal_page.locator('[data-user-project="b"]')
+                level_b=modal_page.locator('[data-user-level="b"]')
+                grant_a=modal_page.locator('[data-grant="a"]')
+                grant_b=modal_page.locator('[data-grant="b"]')
+                assert project_a.input_value()=="" and level_a.input_value()==""
+                assert grant_a.is_disabled()
+                project_a.select_option("p1")
+                assert grant_a.is_disabled()
+                level_a.select_option("tester")
+                assert grant_a.is_enabled()
+                project_b.select_option("p1")
+                level_b.select_option("player")
+                modal_page.evaluate("()=>{const old=document.querySelector('[data-grant=a]');old.focus();fixtureAccessRender('a');fixtureRestore(old);}")
+                assert project_a.input_value()=="" and level_a.input_value()=="" and grant_a.is_disabled()
+                assert project_b.input_value()=="p1" and level_b.input_value()=="player" and grant_b.is_enabled()
+                assert modal_page.locator("#admin-user-results-search").evaluate("el=>document.activeElement===el")
+                modal_page.evaluate("()=>fixtureAccessRender(null,'p2')")
+                assert project_b.input_value()=="" and level_b.input_value()=="" and grant_b.is_disabled()
+                modal_page.evaluate("()=>{const old=document.querySelector('[data-grant=a]');document.querySelector('#admin-user-results-sort').focus();fixtureRestore(old);}")
+                assert modal_page.locator("#admin-user-results-sort").evaluate("el=>document.activeElement===el")
+                assert modal_page.locator("#admin-user-results").evaluate("el=>el.scrollWidth<=el.clientWidth+2")
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")

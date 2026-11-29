@@ -70,6 +70,16 @@ function requestAdminConfirmation(question){
   });
 }
 
+// Ne déplacer le focus que si l'action l'a fait disparaître, jamais si
+// l'administrateur a déjà navigué vers un autre contrôle.
+function restoreAdminListFocus(box,trigger){
+  const doc=box.ownerDocument;
+  if(!doc||!trigger)return;
+  if(doc.activeElement!==doc.body&&doc.activeElement!==trigger)return;
+  if(trigger.isConnected&&!trigger.disabled&&trigger.getClientRects().length){trigger.focus({preventScroll:true});return;}
+  const search=doc.querySelector('[data-admin-filter-for="'+box.id+'"] input[type="search"]');
+  if(search&&!search.disabled&&search.getClientRects().length)search.focus({preventScroll:true});
+}
 async function confirmListAction(box,question,write,refresh,confirmAction=()=>requestAdminConfirmation(question)){
   if(busyActionLists.has(box))return;
   // Réserver la liste avant l'attente de la confirmation asynchrone.
@@ -77,6 +87,8 @@ async function confirmListAction(box,question,write,refresh,confirmAction=()=>re
   let accepted=false;
   try{accepted=await confirmAction();}catch{}
   if(accepted!==true){busyActionLists.delete(box);return;}
+  const active=box.ownerDocument?.activeElement;
+  const trigger=active&&box.contains(active)?active:null;
   const controls=Array.from(box.querySelectorAll('button,select'));
   const previous=controls.map(el=>el.disabled);
   controls.forEach(el=>{el.disabled=true;});
@@ -97,6 +109,7 @@ async function confirmListAction(box,question,write,refresh,confirmAction=()=>re
       controls.forEach((el,i)=>{el.disabled=previous[i];});
       busyActionLists.delete(box);
     }
+    restoreAdminListFocus(box,trigger);
   }
 }
 
@@ -302,9 +315,32 @@ async function loadRequests(){
       ()=>call('review_access_request',{request_id,decision}),async()=>{await loadRequests();await dashboard();});
   }));
 }
-async function loadUsers(){
+// Conserver uniquement des choix explicites, valides et liés au même compte.
+function captureAccessSelections(box){
+  const choices=new Map();
+  for(const row of box.querySelectorAll('.admin-access-form')){
+    const project=row.querySelector('[data-user-project]'),level=row.querySelector('[data-user-level]');
+    if(project&&level)choices.set(project.dataset.userProject,{project:project.value,level:level.value});
+  }
+  return choices;
+}
+function configureAccessSelections(box,choices,completedUser=null){
+  for(const row of box.querySelectorAll('.admin-access-form')){
+    const project=row.querySelector('[data-user-project]'),level=row.querySelector('[data-user-level]'),button=row.querySelector('[data-grant]');
+    if(!project||!level||!button)continue;
+    const previous=project.dataset.userProject===completedUser?null:choices.get(project.dataset.userProject);
+    const validProject=value=>!!value&&Array.from(project.options).some(option=>option.value===value&&!option.disabled);
+    project.value=previous&&validProject(previous.project)?previous.project:'';
+    level.value=previous&&(!previous.project||validProject(previous.project))&&['player','tester'].includes(previous.level)?previous.level:'';
+    const update=()=>{button.disabled=!validProject(project.value)||!['player','tester'].includes(level.value);};
+    project.addEventListener('change',update);level.addEventListener('change',update);update();
+  }
+}
+async function loadUsers(completedUser=null){
   const {data,error}=await getSupabase().functions.invoke('admin-users',{body:{action:'list_users'}});if(error||!data?.ok)throw new Error(data?.error||error?.message||'Impossible de charger les joueurs');const users=data.users||[],box=document.querySelector('[data-admin-user-list]');
-  box.innerHTML=users.map(u=>`<article class="admin-user-card" data-list-status="${u.is_admin?'owner':'account'}"><div class="admin-user-identity"><img class="admin-user-avatar" src="${escapeHtml(adminAvatarUrl(u.avatar_path))}" alt="" loading="lazy" decoding="async"><div><strong>${escapeHtml(u.pseudo||u.display_name||u.email||'Joueur')}</strong><span>${escapeHtml(u.email||'')}</span>${u.is_admin?'<span class="role-chip role-chip--admin">Administrateur propriétaire</span>':''}</div></div><div class="role-stack">${(u.access||[]).map(a=>`<span class="role-chip">${escapeHtml(a.projects?.name||'Projet')}: ${escapeHtml(a.access_level)}</span>`).join('')}</div><div class="admin-access-form"><select data-user-project="${u.id}">${projects.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}</select><select data-user-level="${u.id}"><option value="player">Joueur approuvé</option><option value="tester">Testeur</option></select><button class="btn btn-secondary btn-small" data-grant="${u.id}">Accorder</button></div></article>`).join('');
+  const choices=captureAccessSelections(box);
+  box.innerHTML=users.map(u=>`<article class="admin-user-card" data-list-status="${u.is_admin?'owner':'account'}"><div class="admin-user-identity"><img class="admin-user-avatar" src="${escapeHtml(adminAvatarUrl(u.avatar_path))}" alt="" loading="lazy" decoding="async"><div><strong>${escapeHtml(u.pseudo||u.display_name||u.email||'Joueur')}</strong><span>${escapeHtml(u.email||'')}</span>${u.is_admin?'<span class="role-chip role-chip--admin">Administrateur propriétaire</span>':''}</div></div><div class="role-stack">${(u.access||[]).map(a=>`<span class="role-chip">${escapeHtml(a.projects?.name||'Projet')}: ${escapeHtml(a.access_level)}</span>`).join('')}</div><div class="admin-access-form"><label>Projet<select data-user-project="${escapeHtml(u.id)}" aria-label="Projet pour ${escapeHtml(u.pseudo||u.display_name||u.email||'ce compte')}"><option value="">Choisir un projet</option>${projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('')}</select></label><label>Niveau d’accès<select data-user-level="${escapeHtml(u.id)}" aria-label="Niveau d’accès pour ${escapeHtml(u.pseudo||u.display_name||u.email||'ce compte')}"><option value="">Choisir un niveau</option><option value="player">Joueur approuvé</option><option value="tester">Testeur</option></select></label><button class="btn btn-secondary btn-small" type="button" data-grant="${escapeHtml(u.id)}" disabled>Accorder</button></div></article>`).join('');
+  configureAccessSelections(box,choices,completedUser);
   applyAdminListFilter(box);
   box.querySelectorAll('[data-grant]').forEach(b=>b.addEventListener('click',async()=>{
     const id=b.dataset.grant,target=users.find(u=>String(u.id)===id);
@@ -313,7 +349,7 @@ async function loadUsers(){
     const project=projects.find(p=>String(p.id)===project_id);
     if(!target||!project||!['player','tester'].includes(access_level))return;
     await confirmListAction(box,'Accorder l’accès '+(access_level==='tester'?'Testeur':'Joueur approuvé')+' à '+(target.pseudo||target.display_name||target.email||id)+' pour « '+project.name+' » ?',
-      ()=>call('grant_access',{user_id:id,project_id,access_level}),loadUsers);
+      ()=>call('grant_access',{user_id:id,project_id,access_level}),()=>loadUsers(id));
   }));
 }
 async function loadPlaytests(){
