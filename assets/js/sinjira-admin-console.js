@@ -1,4 +1,4 @@
-import './sinjira-admin-console-core.js?v=4.0.7';
+import './sinjira-admin-console-core.js?v=4.0.8';
 
 function projectSlug(value){
   return String(value||'projet')

@@ -153,14 +153,30 @@ with sync_playwright() as p:
                 modal_page.evaluate("""()=>{const box=document.getElementById('admin-project-results');for(let i=0;i<21;i++){const row=document.createElement('article');row.dataset.listStatus='draft';const title=document.createElement('strong');title.textContent='Projet fictif '+i;row.append(title);box.append(row);}fixtureFilter();}""")
                 assert modal_page.locator("#admin-project-results article:visible").count()==20
                 assert toolbar.locator("[data-filter-page]").inner_text()=="Page 1 sur 2"
+                # Une pagination ou une nouvelle recherche ne relit pas les
+                # textes des lignes déjà indexées. Le tri ne recrée aucun nœud.
+                modal_page.evaluate("""()=>{window.fixtureReads=0;window.fixtureRows=[...document.querySelectorAll('#admin-project-results article')];for(const row of fixtureRows){const read=row.querySelectorAll.bind(row);row.querySelectorAll=(...args)=>{window.fixtureReads++;return read(...args);};}}""")
                 toolbar.locator("[data-filter-next]").click()
                 assert modal_page.locator("#admin-project-results article:visible").count()==3
+                assert modal_page.evaluate("window.fixtureReads")==0
                 assert toolbar.locator("[data-filter-next]").is_disabled()
                 toolbar.locator("[data-filter-size]").select_option("50")
                 assert modal_page.locator("#admin-project-results article:visible").count()==23
                 toolbar.locator("[data-filter-clear]").click()
                 assert modal_page.locator("#admin-project-results article:visible").count()==20
                 assert modal_page.locator("#admin-project-results button").is_disabled()
+                field.fill("fictif")
+                assert "21 résultats" in toolbar.locator("[data-filter-count]").inner_text()
+                toolbar.locator("[data-filter-sort]").select_option("desc")
+                assert modal_page.evaluate("window.fixtureReads")==0
+                assert modal_page.evaluate("()=>fixtureRows.every(row=>row.isConnected)")
+                # Le nouvel index remplace les anciens résultats au rechargement.
+                modal_page.evaluate("""()=>{const box=document.getElementById('admin-project-results');box.innerHTML='<article data-list-status=active><strong>Projet actualisé</strong></article>';fixtureFilter();}""")
+                assert "Aucun résultat" in toolbar.locator("[data-filter-count]").inner_text()
+                assert toolbar.locator("[data-filter-page]").inner_text()=="Page 1 sur 1"
+                field.fill("actualise")
+                assert modal_page.locator("#admin-project-results article:visible").count()==1
+                assert toolbar.locator("[data-filter-next]").is_disabled()
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")
