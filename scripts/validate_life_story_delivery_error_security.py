@@ -16,8 +16,8 @@ REQUIRED = {
     'réponse non cachable': "'Cache-Control': 'private, no-store, max-age=0'",
     'référent masqué': "'Referrer-Policy': 'no-referrer'",
     'requête bornée': 'const MAX_REQUEST_BYTES = 256;',
-    'lecture bornée par flux': 'const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);',
-    'refus dépassement en flux': 'if (!limited.ok) return errorResponse(req, 413);',
+    'lecture bornée par flux': 'const limited = await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000);',
+    'refus dépassement en flux': 'if (!limited.ok) return errorResponse(req, limited.reason === \'REQUEST_TIMEOUT\' ? 408 : 413);',
     'jeton strict 256 bits hex': '/^[a-f0-9]{64}$/',
     'empreinte enregistrée conforme': "typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)",
     'calcul SHA-256 du PDF': "const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));",
@@ -86,8 +86,8 @@ function errorResponse(req, status = 404) {
 Deno.serve(async (req) => {
   if (!/^[a-f0-9]{64}$/.test(token)) return errorResponse(req);
   try {
-    const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);
-    if (!limited.ok) return errorResponse(req, 413);
+    const limited = await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000);
+    if (!limited.ok) return errorResponse(req, limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413);
     if (typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)) return errorResponse(req, 410);
     const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
     if (actualDigest !== record.sha256) return errorResponse(req, 410);
@@ -139,8 +139,8 @@ Deno.serve(async (req) => {
             ),
             'code fixe retiré': safe.replace(FIXED_LOG, "console.error('[life-story-delivery]');"),
             'réponse 500 retirée': safe.replace('return errorResponse(req, 500);', 'return errorResponse(req, 400);'),
-            'lecture directe': safe.replace('const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);', 'const raw = await req.text();'),
-            'refus du dépassement retiré': safe.replace('if (!limited.ok) return errorResponse(req, 413);', ''),
+            'lecture directe': safe.replace('const limited = await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000);', 'const raw = await req.text();'),
+            'refus du dépassement retiré': safe.replace('if (!limited.ok) return errorResponse(req, limited.reason === \'REQUEST_TIMEOUT\' ? 408 : 413);', ''),
             'no-store retiré': safe.replace("  'Cache-Control': 'private, no-store, max-age=0',\n", ''),
         }
 
