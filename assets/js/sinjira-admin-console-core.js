@@ -3,6 +3,28 @@ import {getSupabase,requireUser,escapeHtml,setStatus} from './sinjira-supabase.j
 const status=document.querySelector('[data-admin-status]');
 let projects=[];
 const busyForms=new WeakSet();
+const projectBaselines=new WeakMap();
+function projectDraftSnapshot(form){
+  // Lire aussi les contrôles temporairement désactivés pendant la sauvegarde.
+  return JSON.stringify(Array.from(form.elements).filter(el=>el.name).map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
+}
+function rememberProjectDraft(form){
+  projectBaselines.set(form,projectDraftSnapshot(form));
+  const mode=form.querySelector('[data-project-mode]');
+  if(mode)mode.textContent=form.elements.id.value?'Modification d’un projet existant.':'Création d’un nouveau projet.';
+}
+function canReplaceProjectDraft(form,confirmDiscard=()=>window.confirm('Abandonner les modifications non enregistrées de ce projet ?')){
+  if(busyForms.has(form))return false;
+  return projectBaselines.get(form)===projectDraftSnapshot(form)||confirmDiscard();
+}
+function resetProjectDraft(form,reset=true){
+  if(reset)form.reset();
+  // Les champs hidden utilisent leur attribut value comme valeur par défaut.
+  // Un reset natif seul ne garantit donc pas la suppression de l’identité.
+  form.elements.id.value='';
+  form.elements.slug.value='';
+  rememberProjectDraft(form);
+}
 function beginForm(form){
   if(busyForms.has(form))return null;
   busyForms.add(form);
@@ -78,15 +100,26 @@ async function loadProjects(){
   const opts=projects.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
   document.querySelectorAll('[data-project-select]').forEach(s=>{const old=s.value;s.innerHTML=opts;if(old)s.value=old});
   list.querySelectorAll('[data-edit-project]').forEach(b=>b.addEventListener('click',()=>{
-    const p=projects.find(x=>x.id===b.dataset.editProject),f=document.querySelector('[data-project-form]');if(!p||busyForms.has(f))return;
+    const p=projects.find(x=>x.id===b.dataset.editProject),f=document.querySelector('[data-project-form]');if(!p||!canReplaceProjectDraft(f))return;
     Object.entries(p).forEach(([k,v])=>{if(f.elements[k]){if(f.elements[k].type==='checkbox')f.elements[k].checked=!!v;else f.elements[k].value=v??''}});
-    f.scrollIntoView({behavior:'smooth'});
+    rememberProjectDraft(f);
+    f.elements.name.focus();
   }));
 }
 function bindProject(){
   const f=document.querySelector('[data-project-form]');
+  rememberProjectDraft(f);
+  const newProject=f.querySelector('[data-new-project]');
+  if(newProject){
+    newProject.disabled=false;
+    newProject.addEventListener('click',()=>{
+      if(!canReplaceProjectDraft(f))return;
+      resetProjectDraft(f);
+      f.elements.name.focus();
+    });
+  }
   f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const fd=new FormData(f),obj=Object.fromEntries(fd.entries());obj.allow_tester_requests=f.elements.allow_tester_requests.checked;
-    await saveForm(f,()=>call('save_project',{project:obj}),async()=>{await loadProjects();await dashboard();},'Projet enregistré.');})
+    await saveForm(f,()=>call('save_project',{project:obj}),async()=>{resetProjectDraft(f,false);await loadProjects();await dashboard();},'Projet enregistré.');})
 }
 async function loadDocs(){
   const rows=(await call('list_documents')).documents||[],box=document.querySelector('[data-admin-document-list]');

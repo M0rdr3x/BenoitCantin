@@ -1,4 +1,4 @@
-import './sinjira-admin-console-core.js?v=4.0.2';
+import './sinjira-admin-console-core.js?v=4.0.3';
 
 function projectSlug(value){
   return String(value||'projet')
@@ -50,7 +50,7 @@ function configureProjectIdentifier(){
   if(slugField)slugField.hidden=true;
 
   form.addEventListener('submit',()=>{
-    if(!String(slug.value||'').trim())slug.value=projectSlug(name.value);
+    if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value);
   },true);
 
   const list=document.querySelector('[data-admin-project-list]');
