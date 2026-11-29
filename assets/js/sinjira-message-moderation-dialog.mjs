@@ -1,5 +1,5 @@
 // Confirmation explicite des actions de modération, sans stockage ni réseau.
-export function requestModeration(button,{mode,contact}){
+export function requestModeration(button,{mode,contact,returnFocus}){
   const dialog=document.querySelector('[data-message-moderation]');
   if(!dialog||typeof dialog.showModal!=='function'){
     if(mode==='block')return Promise.resolve(window.confirm('Bloquer '+contact+' ? Les messages et interactions seront bloqués.')?{confirmed:true}:null);
@@ -26,8 +26,14 @@ export function requestModeration(button,{mode,contact}){
       const accepted=dialog.returnValue==='confirm'&&(!reporting||!!reason.value);
       const result=accepted?(reporting?{reason:reason.value,details:details.value.trim()||null}:{confirmed:true}):null;
       reason.value='';details.value='';dialog.returnValue='';
-      if(button.isConnected&&!button.disabled)button.focus({preventScroll:true});
-      else document.querySelector('[data-chat-title]')?.focus({preventScroll:true});
+      // Le navigateur peut avoir restauré un autre contrôle entre-temps.
+      // Ne jamais déplacer le focus d'un champ de rédaction ou d'une autre action.
+      const active=document.activeElement;
+      if(!active||active===button||active===document.body||active===document.documentElement||dialog.contains(active)){
+        const target=typeof returnFocus==='function'?returnFocus(accepted):
+          button.isConnected&&!button.disabled?button:document.querySelector('[data-chat-title]');
+        if(target?.isConnected&&!target.disabled)target.focus({preventScroll:true});
+      }
       resolve(result);
     };
     dialog.addEventListener('close',onClose,{once:true});

@@ -1,9 +1,9 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,reportContent,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.42';
 import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js?v=24.4.71';
 
-import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.0';
+import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.1';
 
-const UI_VERSION='24.4.77';
+const UI_VERSION='24.4.78';
 const reporting=new Set();
 function syncReportControls(){
   for(const bubble of log.querySelectorAll('[data-message]')){
@@ -158,9 +158,15 @@ async function messages(){
     if(!message||message.sender_user_id===user.id||reporting.has(String(message.id)))return;
     const id=String(message.id);
     reporting.add(id);
+    let choice=null;
     try{
-      const choice=await requestModeration(button,{mode:'report',contact:selected.public_name||'Personnage'});
-      if(!choice||peer?.character_id!==selected.character_id)return;
+      choice=await requestModeration(button,{mode:'report',contact:selected.public_name||'Personnage',
+        returnFocus:accepted=>version!==conversationVersion?title:
+          accepted||!button.isConnected||button.disabled?log:button});
+      if(!choice)return;
+      if(version!==conversationVersion||peer?.character_id!==selected.character_id){
+        socialStatus(status,'La conversation a changé. Aucun signalement transmis.','info');return;
+      }
       syncReportControls();
       const result=await reportContent({network:'character',target_type:'message',target_id:message.id,reason:choice.reason,details:choice.details??null});
       if(result?.ok===false)throw Error('REPORT_UNCONFIRMED');
@@ -170,6 +176,13 @@ async function messages(){
     }finally{
       reporting.delete(id);
       syncReportControls();
+      // Après annulation, le bouton remplacé est de nouveau disponible.
+      // Ne pas reprendre le focus si l'utilisateur a déjà quitté l'historique.
+      if(!choice&&version===conversationVersion&&document.activeElement===log){
+        const bubble=[...log.querySelectorAll('[data-message]')].find(node=>node.dataset.message===id);
+        const replacement=bubble?.querySelector('[data-report-message]');
+        if(replacement?.isConnected&&!replacement.disabled)replacement.focus({preventScroll:true});
+      }
     }
   }));
   if(focusedReport){
