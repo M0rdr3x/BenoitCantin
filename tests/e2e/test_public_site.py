@@ -226,7 +226,7 @@ def check_conversation_isolation(browser):
             moderation=source[source.index('<dialog class="message-moderation-dialog"'):source.index("</dialog>")+len("</dialog>")]
             ctx.route("**/messages-race-fixture.html*",lambda route: route.fulfill(
                 content_type="text/html",body=f"""<link rel="stylesheet" href="/assets/css/sinjira-message-moderation-v1.css"><input data-contact-search><div data-contact-list></div>
-                <header data-chat-title tabindex="-1"></header><div data-chat-log tabindex="0"></div><p data-social-status></p>
+                <header data-chat-title tabindex="-1"></header><div data-chat-log tabindex="0"></div><p data-social-status></p><p data-message-connection role="status" hidden></p><button type="button" data-message-refresh hidden>Actualiser la conversation</button>
                 <form data-chat-form hidden><textarea name="body"></textarea><button type="submit">Envoyer</button></form>
                 {moderation}<script type="module" src="/assets/js/sinjira-messages-{kind}.js"></script>"""))
             ctx.route("**/assets/js/sinjira-message-read-state.js*",lambda route: route.fulfill(
@@ -395,6 +395,36 @@ def check_conversation_isolation(browser):
             page.wait_for_function("document.querySelector('[data-social-status]').textContent.includes('Aucun signalement transmis')")
             assert_true(page.evaluate("window.reports.length===1"),"ancienne confirmation réutilisée")
             assert_true(composer.input_value()=="Brouillon B","brouillon perdu après confirmation obsolète")
+            # Le navigateur signale une coupure : aucune mutation ni reprise automatique.
+            refresh=page.locator("[data-message-refresh]")
+            notice=page.locator("[data-message-connection]")
+            baseline=page.evaluate("()=>({reads:window.requests.length,sends:window.sends.length})")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+                window.dispatchEvent(new Event('offline'));
+            }""")
+            assert_true("indisponible" in notice.inner_text(),"coupure non annoncée")
+            composer.fill("Brouillon hors connexion")
+            page.locator('[data-chat-form] button[type="submit"]').click()
+            assert_true("Message non envoyé" in page.locator("[data-social-status]").inner_text(),"envoi hors connexion non expliqué")
+            refresh.click()
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"],"actualisation lancée hors connexion")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"envoi lancé hors connexion")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+                window.dispatchEvent(new Event('online'));
+            }""")
+            assert_true("Actualisez" in notice.inner_text(),"reconnexion non expliquée")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"renvoi automatique")
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"],"reprise automatique imprévue")
+            refresh.click()
+            page.wait_for_function("(n)=>window.requests.length===n+1",arg=baseline["reads"])
+            refresh.evaluate("el=>el.click()")
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"]+1,"actualisations concurrentes")
+            page.evaluate("(n)=>window.resolveRead(n,'b')",baseline["reads"])
+            page.wait_for_function("document.querySelector('[data-message-connection]').textContent.includes('Conversation actualisée')")
+            assert_true(composer.input_value()=="Brouillon hors connexion","brouillon perdu à la reconnexion")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"actualisation déclenche un envoi")
         finally:
             ctx.close()
 

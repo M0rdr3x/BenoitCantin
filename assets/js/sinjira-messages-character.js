@@ -3,7 +3,7 @@ import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js
 
 import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.1';
 
-const UI_VERSION='24.4.78';
+const UI_VERSION='24.4.79';
 const reporting=new Set();
 function syncReportControls(){
   for(const bubble of log.querySelectorAll('[data-message]')){
@@ -17,6 +17,8 @@ const log=document.querySelector('[data-chat-log]');
 const form=document.querySelector('[data-chat-form]');
 const title=document.querySelector('[data-chat-title]');
 const status=document.querySelector('[data-social-status]');
+const connectionNotice=document.querySelector('[data-message-connection]');
+const refreshButton=document.querySelector('[data-message-refresh]');
 const lock=document.querySelector('[data-character-message-lock]');
 const shell=document.querySelector('.v20-message-shell');
 let user,me,all=[],peer=null,channel=null,unreadByCharacter=new Map();
@@ -24,6 +26,34 @@ let conversationVersion=0,requestVersion=0,sending=false;
 // Brouillons propres à chaque conversation, en mémoire de cet onglet uniquement.
 const drafts=new Map();
 const composer=form.querySelector('textarea[name="body"]');
+// Le signal du navigateur indique une perte de réseau, pas la disponibilité du serveur.
+function announceConnectionChange(){
+  if(!connectionNotice)return;
+  connectionNotice.hidden=false;
+  connectionNotice.textContent=navigator.onLine===false
+    ?'Connexion Internet indisponible. Vous pouvez continuer à rédiger. Aucun message ne sera renvoyé automatiquement.'
+    :'Le navigateur signale une connexion. Actualisez la conversation pour vérifier son état avant de réessayer un envoi non confirmé.';
+}
+let refreshing=false;
+async function refreshConversation(){
+  if(!peer||sending||refreshing)return;
+  if(navigator.onLine===false){announceConnectionChange();return;}
+  const version=conversationVersion;
+  refreshing=true;
+  if(refreshButton)refreshButton.setAttribute('aria-busy','true');
+  try{
+    const updated=await messages();
+    if(updated&&version===conversationVersion&&navigator.onLine!==false&&connectionNotice){
+      connectionNotice.hidden=false;
+      connectionNotice.textContent='Conversation actualisée. Vérifiez l’historique avant de réessayer un envoi non confirmé.';
+    }
+  }catch(error){
+    if(version===conversationVersion)fail(error,'Actualisation impossible. Votre brouillon est conservé.');
+  }finally{
+    refreshing=false;
+    refreshButton?.removeAttribute('aria-busy');
+  }
+}
 function rememberDraft(){
   if(!peer)return;
   if(composer.value)drafts.set(peer.character_id,composer.value);
@@ -196,6 +226,7 @@ async function messages(){
     unreadByCharacter.delete(selected.character_id);
     renderContacts();
   }
+  return true;
 }
 
 function showLocked(owner){
@@ -224,12 +255,27 @@ function showLocked(owner){
     await Promise.all([loadContacts(),loadUnread()]);
     renderContacts();
     search?.addEventListener('input',renderContacts);
+    window.addEventListener('offline',announceConnectionChange);
+    window.addEventListener('online',announceConnectionChange);
+    if(navigator.onLine===false)announceConnectionChange();
+    if(refreshButton){
+      refreshButton.hidden=false;
+      refreshButton.addEventListener('click',()=>{
+        if(!peer){socialStatus(status,'Choisissez une conversation à actualiser.','info');return;}
+        refreshConversation();
+      });
+    }
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       if(!peer||sending)return;
       const body=String(new FormData(form).get('body')||'').trim();
       if(!body)return;
+      if(navigator.onLine===false){
+        announceConnectionChange();
+        socialStatus(status,'Message non envoyé : connexion Internet indisponible. Votre brouillon est conservé.','info');
+        return;
+      }
       const button=form.querySelector('button[type="submit"]');
       sending=true;
       if(button)button.disabled=true;
