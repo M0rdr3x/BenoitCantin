@@ -90,9 +90,9 @@ def validate_governance_text(text):
         ('commit_sha: sha', 'le SHA courant doit être utilisé pour la recherche de PR'),
         ("pr.merged_at && pr.base?.ref === 'main'", 'la PR doit être fusionnée explicitement vers main'),
         ('if (!mergedToMain)', 'branche de refus des pushes directs absente'),
-        ('core.setFailed(', 'un push direct doit faire échouer le job'),
+        ('core.setFailed(`Le commit ${sha} est arrivé sur main sans Pull Request fusionnée associée.', 'un push direct doit faire échouer le job'),
         ("process.env.GITHUB_REF_PROTECTED === 'true'", 'état serveur GITHUB_REF_PROTECTED non contrôlé'),
-        ("core.warning('La branche main n’est pas protégée", 'alerte main non protégée absente'),
+        ("core.setFailed('La branche main n’est pas protégée", 'une protection serveur absente doit faire échouer le job'),
         ('Cette alerte ne remplace pas la configuration GitHub Settings > Branches/Rulesets.', 'la limite de preuve serveur doit rester explicite'),
     ):
         require(errors, marker in text, message)
@@ -179,7 +179,8 @@ def run_self_tests(governance, readme, contract):
         'avec filtre paths': governance.replace('    branches: [main]\n', '    branches: [main]\n    paths: ["scripts/**"]\n', 1),
         'runner mobile': governance.replace(f'runs-on: {RUNNER}', 'runs-on: ubuntu-latest', 1),
         'timeout retiré': governance.replace(f'    timeout-minutes: {TIMEOUT_MINUTES}\n', '', 1),
-        'sans échec': governance.replace('core.setFailed(', 'core.info(', 1),
+        'sans échec push direct': governance.replace('core.setFailed(', 'core.info(', 1),
+        'protection absente non bloquante': governance.replace("core.setFailed('La branche main n’est pas protégée", "core.warning('La branche main n’est pas protégée", 1),
         'PR non fusionnée': governance.replace("pr.merged_at && pr.base?.ref === 'main'", "pr.base?.ref === 'main'", 1),
         'permission écriture': governance.replace('contents: read', 'contents: write', 1),
         'contrôle protection retiré': governance.replace("process.env.GITHUB_REF_PROTECTED === 'true'", "'true' === 'true'", 1),
@@ -254,7 +255,7 @@ def main():
 
     print(
         'OK contrat gouvernance main: détection locale des pushes main, principes obligatoires, '
-        'runtimes/actions immuables et alerte GITHUB_REF_PROTECTED conservés; '
+        'runtimes/actions immuables et échec obligatoire si GITHUB_REF_PROTECTED est absent; '
         'ce contrat ne prouve pas la protection serveur de main.'
     )
     return 0
