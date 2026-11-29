@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
@@ -13,16 +13,17 @@ const code = stripTypeScriptTypes(source.replace(/^import .*;\r?\n/gm, ''), { mo
 const exportId = 'export-synthetic';
 const linkId = 'link-synthetic';
 const pdf = '%PDF-1.4\nsynthetic fixture';
+const digest = createHash('sha256').update(pdf).digest('hex');
 const good = { export_id: exportId, all_recipients_downloaded: false };
 const fixtureOrigin = 'https://www.benoitcantin.com';
 
 async function invoke({ rpc = { data: good, error: null }, file = pdf, origin = fixtureOrigin,
-  linkOverrides = {}, body = { token: 'a'.repeat(64) } } = {}) {
+  linkOverrides = {}, recordOverrides = {}, body = { token: 'a'.repeat(64) } } = {}) {
   const calls = [];
   const link = { id: linkId, export_id: exportId, expires_at: '2099-01-01T00:00:00Z',
     max_downloads: 3, download_count: 0, revoked_at: null, ...linkOverrides };
   const record = { status: 'generated', storage_bucket: 'sinjira-life-story-exports',
-    storage_path: 'synthetic.pdf', audience: 'fixture' };
+    storage_path: 'synthetic.pdf', audience: 'fixture', sha256: digest, ...recordOverrides };
   const client = {
     from(table) {
       assert.ok(['life_story_delivery_links', 'life_story_exports'].includes(table));
@@ -117,6 +118,21 @@ test('les contrôles précédents restent bloquants et ne consomment aucun tél�
   ]) {
     const result = await invoke(options);
     denied(result, status);
+    assert.ok(!result.calls.includes('register'));
+  }
+});
+
+test('un PDF modifié ou une empreinte non conforme bloque la remise sans comptage', async () => {
+  for (const options of [
+    { file: pdf + ' modified' },
+    { recordOverrides: { sha256: null } },
+    { recordOverrides: { sha256: undefined } },
+    { recordOverrides: { sha256: '0'.repeat(64) } },
+    { recordOverrides: { sha256: digest.toUpperCase() } },
+    { recordOverrides: { sha256: 'not-a-digest' } },
+  ]) {
+    const result = await invoke(options);
+    denied(result, 410);
     assert.ok(!result.calls.includes('register'));
   }
 });
