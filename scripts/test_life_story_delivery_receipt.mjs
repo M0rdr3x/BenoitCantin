@@ -169,3 +169,30 @@ test('type JSON exact et délai absolu avant accès aux données', async () => {
   denied(disconnected, 408);
   assert.equal(disconnected.calls.length, 0);
 });
+
+test('une seule clé token canonique, aucune ambiguïté JSON avant accès privé', async () => {
+  const token = 'a'.repeat(64);
+  const other = 'b'.repeat(64);
+  for (const rawBody of [
+    '{"token":"' + token + '","token":"' + other + '"}',
+    '{"token":"' + token + '","token":"' + token + '"}',
+    '{"token":"' + token + '","\\u0074oken":"' + token + '"}',
+    '{"\\u0074oken":"' + token + '"}',
+    '{"token":"\\u0061' + token.slice(1) + '"}',
+    '{"token":"' + token + '","extra":true}',
+  ]) {
+    const result = await invoke({ rawBody });
+    denied(result, 400);
+    assert.deepEqual(result.calls, []);
+    assert.deepEqual(result.logs, []);
+  }
+  for (const rawBody of [
+    JSON.stringify({ token }),
+    ' \t{\r\n "token" : "' + token + '"\n}\t ',
+  ]) {
+    const result = await invoke({ rawBody });
+    assert.equal(result.status, 200);
+    assert.equal(result.body, pdf);
+    assert.deepEqual(result.calls, ['life_story_delivery_links', 'life_story_exports', 'download', 'register']);
+  }
+});

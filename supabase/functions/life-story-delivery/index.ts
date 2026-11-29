@@ -91,6 +91,9 @@ Deno.serve(async (req) => {
     if (Object.keys(body).length !== 1 || typeof body.token !== 'string') return errorResponse(req, 400);
     const token = body.token;
     if (!/^[a-f0-9]{64}$/.test(token)) return errorResponse(req);
+    // JSON.parse discards duplicate keys. Require exactly the reviewed wire
+    // format before looking up a private delivery, including an unescaped token.
+    if (!/^[\t\n\r ]*\{[\t\n\r ]*"token"[\t\n\r ]*:[\t\n\r ]*"[a-f0-9]{64}"[\t\n\r ]*\}[\t\n\r ]*$/.test(rawBody)) return errorResponse(req, 400);
 
     const hash = await sha256Hex(token);
     const service = serviceClient();
