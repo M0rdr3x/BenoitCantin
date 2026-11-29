@@ -3,7 +3,39 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
-select plan(11);
+select plan(15);
+
+-- Les compartiments de données sensibles ne peuvent jamais devenir publics.
+-- Les compartiments historiques ou non activés peuvent être absents en local.
+select is((select count(*)::int from storage.buckets
+  where id in ('sinjira-character-sources','sinjira-character-submissions',
+               'sinjira-life-story-exports','sinjira-private-documents')
+    and public is distinct from false),
+  0,'aucun compartiment sensible ne peut être public');
+
+-- Une politique applicable à anon (directement, via PUBLIC ou héritage)
+-- contredirait le contrat actuel de métadonnées privées.
+select is((select count(*)::int from pg_policy p
+  cross join lateral unnest(p.polroles) as r(role_oid)
+  where p.polrelid='storage.objects'::regclass
+    and case when r.role_oid=0 then true
+      else pg_has_role('anon',r.role_oid,'USAGE') end),
+  0,'aucune politique Storage objects applicable au rôle anonyme');
+
+select is((select count(*)::int from pg_class c
+  cross join (values ('anon'),('authenticated')) as r(role_name)
+  where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
+    and pg_has_role(r.role_name,c.relowner,'USAGE')),
+  0,'aucun rôle navigateur ne bénéficie des droits de propriétaire Storage');
+
+select is((select count(*)::int from pg_class c
+  cross join (values ('anon'),('authenticated')) as r(role_name)
+  where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
+    and (has_table_privilege(r.role_name,c.oid,'TRUNCATE,REFERENCES,TRIGGER')
+      or case when current_setting('server_version_num')::int >= 170000
+        then has_table_privilege(r.role_name,c.oid,'MAINTAIN') else false end)),
+  0,'aucun droit direct non CRUD sur les métadonnées Storage');
+
 
 select is((select count(*)::int from storage.buckets
   where id='sinjira-character-sources' and public is false),
