@@ -28,3 +28,33 @@
 .admin-sinjira-page .admin-report-pagination{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:16px}
 .admin-sinjira-page .admin-report-pagination p{margin:0;overflow-wrap:anywhere}
 @media(max-width:480px){.admin-sinjira-page .admin-report-pagination{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-report-pagination .btn{width:100%;white-space:normal}}
+
+/* Rubriques visibles sans balayage horizontal : même ordre que le DOM.
+   Pas de barre collante à plusieurs lignes, notamment en paysage court. */
+.admin-sinjira-page .admin-console-tabs{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));
+  position:static;overflow:visible;min-width:0;gap:8px;
+  scroll-margin-top:16px;
+}
+.admin-sinjira-page .admin-console-tabs button{
+  box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;
+  white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:center;
+}
+.admin-sinjira-page .admin-sections-jump{
+  box-sizing:border-box;min-height:48px;max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;text-align:center;
+}
+.admin-sinjira-page :is(#admin-sections,.admin-sections-jump):focus-visible{
+  outline:3px solid #a1f4ec;outline-offset:2px;
+}
+.admin-sinjira-page .admin-console-layout :is(.admin-stat-grid,.account-layout,.admin-panel,.admin-management-list,.admin-form-grid){min-width:0;max-width:100%}
+.admin-sinjira-page .admin-console-layout .account-stat{min-width:0;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-console-layout :is(.admin-row-actions,.admin-access-form) :is(button,a,select){box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:360px){
+  .admin-sinjira-page .admin-console-tabs{padding:8px}
+  .admin-sinjira-page .admin-console-tabs button{padding:8px 6px}
+  .admin-sinjira-page .admin-sections-jump{width:100%}
+}
+@media(forced-colors:active){
+  .admin-sinjira-page :is(#admin-sections,.admin-sections-jump):focus-visible{outline-color:Highlight}
+}

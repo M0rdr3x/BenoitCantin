@@ -33,9 +33,34 @@ with sync_playwright() as p:
             }""")
             assert result["labels"]>=40 and result["valid"],(width,"libellés")
             assert result["tabs"]==15 and result["linked"] and result["hidden"],(width,"panneaux")
-            assert min(result["heights"])>=44,(width,"cibles tactiles")
+            assert min(result["heights"])>=48,(width,"cibles tactiles")
             assert not result["overflow"] and result["mainRight"]<=width+2,(width,"débordement")
             assert all(c["left"]>=-2 and c["right"]<=width+2 for c in result["controls"]),(width,"champs hors écran")
+        # Les rubriques restent toutes visibles, sans défilement horizontal,
+        # même avec texte agrandi et orientation paysage. Aucun module privé exécuté.
+        for width,height,zoom in ((240,420,"100%"),(320,760,"200%"),(390,360,"100%"),(768,420,"200%"),(1440,844,"100%")):
+            page.set_viewport_size({"width":width,"height":height})
+            response=page.goto(urljoin(BASE,"admin/sinjira/"),wait_until="load",timeout=30000)
+            assert response and response.ok
+            page.evaluate("(zoom)=>document.documentElement.style.fontSize=zoom",zoom)
+            nav=page.locator("#admin-sections")
+            state=nav.evaluate("""el=>{
+              const box=el.getBoundingClientRect();
+              const buttons=[...el.querySelectorAll('button')];
+              return {count:buttons.length,contained:buttons.every(b=>{
+                const r=b.getBoundingClientRect();
+                return r.left>=box.left-2&&r.right<=box.right+2&&r.height>=47.5&&b.scrollWidth<=b.clientWidth+2;
+              }),overflow:el.scrollWidth>el.clientWidth+2,position:getComputedStyle(el).position};
+            }""")
+            assert state["count"]==15 and state["contained"] and not state["overflow"] and state["position"]=="static",(width,height,zoom,state)
+            assert page.locator('.skip-link[href="#contenu"]').count()==1
+            jump=page.locator(".admin-sections-jump")
+            assert jump.get_attribute("href")=="#admin-sections"
+            jump.focus()
+            jump.press("Enter")
+            assert page.evaluate("location.hash")== "#admin-sections"
+            assert nav.get_attribute("tabindex")=="-1"
+            assert page.locator('[data-admin-panel="documents"]').is_hidden()
         for width in (240,320,390,768,1024,1440):
             page.set_viewport_size({"width":width,"height":844})
             response=page.goto(urljoin(BASE,"admin/sinjira/licences.html"),wait_until="load",timeout=30000)
