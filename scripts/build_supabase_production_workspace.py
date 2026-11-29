@@ -147,8 +147,24 @@ def quarantine_unreviewed_edge_deploys(workspace: Path) -> tuple[str, ...]:
             }
             expected = public_guards[slug]
             # Vérifier l'APPEL du lecteur borné, non sa simple importation.
+            if slug == 'life-story-delivery':
+                # Cette route utilise le lecteur à délai absolu. Une simple
+                # importation, un délai modifié ou un retour au lecteur sans
+                # délai ne répondent plus au contrat de quarantaine.
+                body_guard = (
+                    "import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';" in source
+                    and re.search(
+                        r'\bawait\s+readLimitedUtf8BodyWithDeadline\s*\(\s*req,\s*MAX_REQUEST_BYTES,\s*8000\s*\)',
+                        source) is not None
+                    and "limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413" in source
+                    and 'if (actualDigest !== record.sha256) return errorResponse(req, 410);' in source
+                    and 'countError !== null || !receipt' in source
+                    and "receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'" in source
+                )
+            else:
+                body_guard = re.search(r'\bawait\s+readLimitedUtf8Body\s*\(', source) is not None
             if (any(marker not in source for marker in expected)
-                    or not re.search(r'\bawait\s+readLimitedUtf8Body\s*\(', source)
+                    or not body_guard
                     or (slug == 'send-game-report' and not re.search(
                         r'\bawait\s+readLimitedBinaryResponse\s*\(', source))):
                 raise SystemExit(f'Contrat public {slug} modifié : revue obligatoire.')
