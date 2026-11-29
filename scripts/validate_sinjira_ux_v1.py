@@ -193,15 +193,18 @@ def check():
         account_nav_pages = 0
         updated_account_pages = {"index.html", "mes-lectures.html", "messages.html",
                                  "parametres.html", "securite.html"}
+        next_account_pages = {"bibliotheque.html", "notifications.html", "licences.html",
+                              "mes-achats.html", "profil.html"}
         for account_page in sorted((ROOT / "compte").glob("*.html")):
             page = account_page.read_text("utf-8")
             if "account-nav-scroll" not in page or 'data-sinjira-ux="v1"' not in page:
                 continue
             account_nav_pages += 1
-            if account_page.name in updated_account_pages and not re.search(
+            if account_page.name in (updated_account_pages | next_account_pages) and not re.search(
                     r'<main\b[^>]*\bid="contenu"[^>]*\btabindex="-1"', page):
                 problems.append(f"{account_page.relative_to(ROOT)}: cible du lien d’évitement non focalisable")
-            css_version = "1.0.4" if account_page.name in updated_account_pages else "1.0.2"
+            css_version = ("1.0.5" if account_page.name in next_account_pages else
+                           "1.0.4" if account_page.name in updated_account_pages else "1.0.2")
             for version in (
                 "site-ux-sinjira-v1.css?v=" + css_version,
                 "site.js?v=24.4.106",
@@ -209,6 +212,16 @@ def check():
                 if page.count(version) != 1:
                     rel = account_page.relative_to(ROOT)
                     problems.append(f"{rel}: ressource de navigation absente ou dupliquée: {version}")
+        for name, marker in (
+            ("bibliotheque.html", 'data-library-status role="status" aria-live="polite" aria-atomic="true"'),
+            ("notifications.html", 'data-notifications-status tabindex="-1" role="status" aria-live="polite" aria-atomic="true"'),
+        ):
+            if marker not in (ROOT / "compte" / name).read_text("utf-8"):
+                problems.append(f"{name}: annonce accessible de statut absente")
+        purchases = (ROOT / "compte/mes-achats.html").read_text("utf-8")
+        for anchor in ("precommandes", "reception", "achats-payants"):
+            if not re.search(r'<section\b[^>]*\bid="' + anchor + r'"[^>]*\btabindex="-1"', purchases):
+                problems.append(f"Achats: cible d’ancrage non focalisable : {anchor}")
         if account_nav_pages < 33:
             problems.append(f"Compte: couverture des menus suspecte ({account_nav_pages}/33)")
         if "data-sinjira-nav-ready" not in js:

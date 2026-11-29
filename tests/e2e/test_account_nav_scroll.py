@@ -226,9 +226,11 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
-                # Les cinq pages actualisées : lien d'évitement et texte agrandi.
+                # Les dix pages actualisées : lien d'évitement et texte agrandi.
                 for path in ("compte/index.html", "compte/mes-lectures.html",
-                             "compte/messages.html", "compte/parametres.html", "compte/securite.html"):
+                             "compte/messages.html", "compte/parametres.html", "compte/securite.html",
+                             "compte/bibliotheque.html", "compte/notifications.html",
+                             "compte/licences.html", "compte/mes-achats.html", "compte/profil.html"):
                     page.set_viewport_size({"width":390,"height":760})
                     page.goto(urljoin(BASE,path),wait_until="load",timeout=30_000)
                     page.locator(".sinjira-account-nav-frame").wait_for()
@@ -249,6 +251,20 @@ def run():
                         }""",timeout=5000)
                         check(page.locator('[data-admin-nav]').is_hidden(),f"navigation administrative révélée : {path}")
                         check(page.locator('[data-logout]').count()==1,f"déconnexion absente : {path}")
+                # Les raccourcis d'achat utilisent les ancres natives, sans écriture.
+                page.set_viewport_size({"width":390,"height":760})
+                page.goto(urljoin(BASE,"compte/mes-achats.html"),wait_until="load")
+                for anchor in ("precommandes","reception","achats-payants"):
+                    link=page.locator(f'.purchases-jump-nav a[href="#{anchor}"]')
+                    link.focus()
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("(id)=>document.activeElement===document.getElementById(id)",arg=anchor)
+                page.goto(urljoin(BASE,"compte/notifications.html"),wait_until="load")
+                check(page.locator('[data-notifications-status][role="status"][aria-atomic="true"]').count()==1,
+                      "annonce de notification absente")
+                page.goto(urljoin(BASE,"compte/bibliotheque.html"),wait_until="load")
+                check(page.locator('[data-library-status][role="status"][aria-atomic="true"]').count()==1,
+                      "annonce de bibliothèque absente")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})

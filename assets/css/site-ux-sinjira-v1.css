@@ -280,3 +280,23 @@ body.account-page[data-sinjira-ux="v1"] main#contenu:focus-visible{
     color:GrayText;border-color:GrayText;opacity:1;
   }
 }
+
+/* Sous-navigation du compte : repères utilisables sans dépendre du fond
+ * coloré et cibles d'ancrage visibles après activation clavier. */
+body.account-page[data-sinjira-ux="v1"] :is(.sinjira-library-tabs,.purchases-jump-nav) a:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+body.account-page[data-sinjira-ux="v1"] .purchases-jump-nav a{
+  box-sizing:border-box;min-height:48px;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;
+}
+body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] .sinjira-library-tabs a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body.account-page[data-sinjira-ux="v1"] :is(.sinjira-library-tabs,.purchases-jump-nav) a:focus-visible,
+  body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-visible{outline-color:Highlight}
+}
