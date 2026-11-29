@@ -95,9 +95,14 @@ def main() -> int:
             errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
     if home.count('data-site-personality="portal"') != 1 or 'aria-labelledby="bc-personality-portal-title"' not in home or 'id="bc-personality-portal-title"' not in home:
         errors.append("Signature de conception native et accessible absente ou dupliquée.")
-    if not any("site-personality-v25.css" in href for href in parser.css) or "site-personality-v25.js" in home:
-        errors.append("La signature de l'accueil doit être disponible sans runtime JavaScript.")
-    if "home-sinjira-only-v1.css?v=1.1.10" not in home:
+    shared = ROOT / "assets/css/site-personality-v25.css"
+    begin = "/* BEGIN PUBLIC PERSONALITY V25 — synchronized by validate_home_focus.py */"
+    end = "/* END PUBLIC PERSONALITY V25 */"
+    if not shared.is_file() or css.count(begin) != 1 or css.count(end) != 1 or css.split(begin, 1)[1].split(end, 1)[0].strip() != shared.read_text("utf-8").strip():
+        errors.append("Styles de personnalité intégrés à l'accueil non synchronisés.")
+    if any("site-personality-v25.css" in href for href in parser.css) or "site-personality-v25.js" in home:
+        errors.append("La signature native ne doit pas charger de ressource dédiée.")
+    if "home-sinjira-only-v1.css?v=1.1.11" not in home:
         errors.append("Version CSS accueil non actualisée.")
     if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:
         errors.append("Lien d'évitement de l'accueil : cible non focalisable.")

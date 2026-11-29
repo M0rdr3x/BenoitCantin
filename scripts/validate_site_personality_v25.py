@@ -126,7 +126,24 @@ def errors(module: str, style: str, doc: str, arch: str, pages: dict[Path, str])
         out.append("pages: ensemble des six portes publiques inattendu")
     for path in PAGES:
         text = pages.get(path, "")
-        if text.count(LOADER) != 1:
+        if path == ROOT / "index.html":
+            native_markers = (
+                'data-site-personality="portal"',
+                'aria-labelledby="bc-personality-portal-title"',
+                'id="bc-personality-portal-title"',
+                'Avoir la capacité d’agir, sans perdre l’humain.',
+                'Ce portail privilégie l’autonomie, les conséquences à long terme et des choix qui laissent encore une possibilité de comprendre, corriger et avancer.',
+                'Donner des moyens d’agir plutôt que créer une dépendance.',
+                'Regarder ce qu’une décision construit demain, pas seulement ce qu’elle facilite aujourd’hui.',
+                'Préférer les étapes vérifiables et corrigeables quand l’irréversible n’est pas nécessaire.',
+                'home-sinjira-only-v1.css?v=1.1.11',
+            )
+            for marker in native_markers:
+                if text.count(marker) != 1:
+                    out.append(f"accueil: signature native absente, incomplète ou dupliquée: {marker}")
+            if "site-personality-v25.js" in text or "site-personality-v25.css" in text:
+                out.append("accueil: ressource de personnalité supplémentaire interdite")
+        elif text.count(LOADER) != 1:
             out.append(f"page: chargeur personnalité attendu exactement une fois: {path.relative_to(ROOT)}")
         if "<main" not in text or "<footer" not in text:
             out.append(f"page: main/footer requis pour la signature: {path.relative_to(ROOT)}")
@@ -201,7 +218,23 @@ def self_test() -> None:
     m_doc("retirer télémétrie", "sans télémétrie, analytics, cookie, beacon ou appel d’API")
     m_doc("retirer autonomie", "Autonomie")
 
-    for path in PAGES:
+    home = ROOT / "index.html"
+    for marker in ('data-site-personality="portal"', 'aria-labelledby="bc-personality-portal-title"',
+                   'Avoir la capacité d’agir, sans perdre l’humain.',
+                   'Donner des moyens d’agir plutôt que créer une dépendance.',
+                   'Regarder ce qu’une décision construit demain, pas seulement ce qu’elle facilite aujourd’hui.',
+                   'Préférer les étapes vérifiables et corrigeables quand l’irréversible n’est pas nécessaire.'):
+        mutated_pages = dict(pages)
+        if marker not in pages[home]:
+            raise AssertionError(f"mutation native inactive: {marker}")
+        mutated_pages[home] = pages[home].replace(marker, "", 1)
+        cases.append((f"retirer signature native: {marker}", module, style, doc, arch, mutated_pages))
+    for extra in (LOADER, 'data-site-personality="portal"'):
+        mutated_pages = dict(pages)
+        mutated_pages[home] += extra
+        cases.append(("ajouter chargeur ou signature dupliquée", module, style, doc, arch, mutated_pages))
+
+    for path in PAGES[1:]:
         mutated_pages = dict(pages)
         mutated_pages[path] = mutated_pages[path].replace(LOADER, "", 1)
         if mutated_pages[path] == pages[path]:

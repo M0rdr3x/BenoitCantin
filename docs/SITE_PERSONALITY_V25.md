@@ -63,7 +63,7 @@ Elle doit rester :
 
 `/assets/css/site-personality-v25.css` fournit un composant sobre, responsive et compatible avec `prefers-reduced-motion`.
 
-Les deux points d’entrée historiques (`/assets/js/site.js` et `/projets/projet-nova/script.js`) chargent le même module partagé afin que les environnements ne développent pas des versions contradictoires de cette personnalité.
+Les cinq portes d’environnement utilisent le module partagé. L’accueil affiche les mêmes principes dans son HTML natif, même sans JavaScript. La feuille CSS existante de l’accueil embarque une copie vérifiée des styles partagés, sans requête supplémentaire ; `validate_home_focus.py` contrôle leur synchronisation et le validateur V25 conserve ses interdictions de profilage et vérifie aussi la signature native. Toute modification des styles partagés doit mettre à jour cette copie.
 
 ## Évolution
 
