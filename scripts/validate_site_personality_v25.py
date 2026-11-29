@@ -136,7 +136,7 @@ def errors(module: str, style: str, doc: str, arch: str, pages: dict[Path, str])
                 'Donner des moyens d’agir plutôt que créer une dépendance.',
                 'Regarder ce qu’une décision construit demain, pas seulement ce qu’elle facilite aujourd’hui.',
                 'Préférer les étapes vérifiables et corrigeables quand l’irréversible n’est pas nécessaire.',
-                'home-sinjira-only-v1.css?v=1.1.11',
+                'home-sinjira-only-v1.css?v=1.1.12',
             )
             for marker in native_markers:
                 if text.count(marker) != 1:
@@ -229,6 +229,9 @@ def self_test() -> None:
             raise AssertionError(f"mutation native inactive: {marker}")
         mutated_pages[home] = pages[home].replace(marker, "", 1)
         cases.append((f"retirer signature native: {marker}", module, style, doc, arch, mutated_pages))
+    mutated_pages = dict(pages)
+    mutated_pages[home] = pages[home].replace('home-sinjira-only-v1.css?v=1.1.12', 'home-sinjira-only-v1.css?v=1.1.11', 1)
+    cases.append(("version CSS native obsolète", module, style, doc, arch, mutated_pages))
     for extra in (LOADER, 'data-site-personality="portal"'):
         mutated_pages = dict(pages)
         mutated_pages[home] += extra

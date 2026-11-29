@@ -4,6 +4,9 @@
   'use strict';
   var root=document.documentElement;
   var selector='[data-sinjira-session-nav]';
+  // Le lien existe dans le HTML natif avant ce script defer. Éviter les
+  // écouteurs sur document pour les interactions sans rapport avec le compte.
+  var accountLinks=document.querySelectorAll(selector);
   var loaded=false;
   var timer=null;
   var events=['pointerdown','focusin'];
@@ -30,8 +33,8 @@
     window.removeEventListener('offline',reconcile);
     window.removeEventListener('pagehide',suspend);
     window.removeEventListener('pageshow',resume);
-    events.forEach(function(type){
-      document.removeEventListener(type,onIntent,true);
+    Array.prototype.forEach.call(accountLinks,function(link){
+      events.forEach(function(type){link.removeEventListener(type,onIntent,true);});
     });
     window.removeEventListener('load',arm);
     import('./v19-session.js?v=24.5.1').catch(function(){});
@@ -57,8 +60,10 @@
   window.addEventListener('offline',reconcile);
   window.addEventListener('pagehide',suspend);
   window.addEventListener('pageshow',resume);
-  events.forEach(function(type){
-    document.addEventListener(type,onIntent,{capture:true,passive:true});
+  Array.prototype.forEach.call(accountLinks,function(link){
+    events.forEach(function(type){
+      link.addEventListener(type,onIntent,{capture:true,passive:true});
+    });
   });
   if(isAccountTarget(document.activeElement))loadSession();
   if(!loaded){

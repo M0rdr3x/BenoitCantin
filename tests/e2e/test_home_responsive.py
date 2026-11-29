@@ -533,6 +533,19 @@ def test_home_session_intent(browser):
             )
 
         context.route("**/assets/js/v19-session.js?*", mock_session)
+        context.add_init_script("""(() => {
+          const add=EventTarget.prototype.addEventListener;
+          const remove=EventTarget.prototype.removeEventListener;
+          window.__sessionIntentBindings=[];
+          for (const [method,native] of [['addEventListener',add],['removeEventListener',remove]]) {
+            EventTarget.prototype[method]=function(type,listener,...options) {
+              if ((type==='pointerdown'||type==='focusin') && typeof listener==='function' && listener.name==='onIntent') {
+                window.__sessionIntentBindings.push({method,type,account:this instanceof Element&&this.hasAttribute('data-sinjira-session-nav')});
+              }
+              return native.call(this,type,listener,...options);
+            };
+          }
+        })();""")
         page = context.new_page()
         page.goto(BASE, wait_until="load", timeout=30_000)
         page.wait_for_function(
@@ -542,6 +555,9 @@ def test_home_session_intent(browser):
         account = page.locator("[data-sinjira-session-nav]")
         verify(account.get_attribute("href") == "/compte/", "lien Compte natif absent")
         verify(not requests, "session importée au chargement")
+        bindings=page.evaluate("() => window.__sessionIntentBindings")
+        verify(len(bindings)==2 and all(b["method"]=="addEventListener" and b["account"] for b in bindings),
+               "écouteurs de session hors du lien Compte")
         page.locator("h1").click()
         page.keyboard.press("Escape")
         toggle = page.locator("[data-menu-toggle]")
@@ -559,6 +575,10 @@ def test_home_session_intent(browser):
         page.locator("[data-menu-toggle]").focus()
         account.focus()
         verify(len(requests) == 1, "import de session répété")
+        bindings=page.evaluate("() => window.__sessionIntentBindings")
+        verify(len(bindings)==4 and all(b["account"] for b in bindings)
+               and sum(b["method"]=="removeEventListener" for b in bindings)==2,
+               "écouteurs d’intention non retirés après import")
         verify(account.get_attribute("href") == "/compte/", "lien Compte modifié")
     finally:
         context.close()
