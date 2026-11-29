@@ -124,7 +124,7 @@ with sync_playwright() as p:
                 filter_helper=source[source.index("const boundAdminFilters=new WeakSet();"):source.index("async function requireSinjiraAdmin()")]
                 toolbar=modal_page.locator('[data-admin-filter-for="admin-project-results"]')
                 assert toolbar.is_hidden()
-                modal_page.evaluate("()=>{"+filter_helper+";const box=document.getElementById('admin-project-results');box.innerHTML='<article><strong>Épreuve du réseau</strong><span>Actif</span><button disabled>Modifier</button></article><article><strong>Autre projet</strong><span>Brouillon</span></article>';window.fixtureFilter=()=>applyAdminListFilter(box);fixtureFilter();}")
+                modal_page.evaluate("()=>{"+filter_helper+";const box=document.getElementById('admin-project-results');box.innerHTML='<article data-list-status=active><strong>Épreuve du réseau</strong><span>Actif</span><button disabled>Modifier</button></article><article data-list-status=draft><strong>Autre projet</strong><span>Brouillon</span></article>';window.fixtureFilter=()=>applyAdminListFilter(box);fixtureFilter();}")
                 field=toolbar.locator('input')
                 assert field.is_visible()
                 field.fill("epreuve reseau")
@@ -141,6 +141,26 @@ with sync_playwright() as p:
                 assert field.evaluate("el=>document.activeElement===el")
                 assert modal_page.locator("#admin-project-results button").is_disabled()
                 assert toolbar.evaluate("el=>el.scrollWidth<=el.clientWidth+2")
+                toolbar.locator("[data-filter-status]").select_option("draft")
+                assert modal_page.locator("#admin-project-results article").nth(0).is_hidden()
+                assert modal_page.locator("#admin-project-results article").nth(1).is_visible()
+                toolbar.locator("[data-filter-status]").select_option("")
+                toolbar.locator("[data-filter-sort]").select_option("asc")
+                assert modal_page.locator("#admin-project-results article").nth(0).locator("strong").inner_text()=="Autre projet"
+                toolbar.locator("[data-filter-sort]").select_option("original")
+                assert "Épreuve" in modal_page.locator("#admin-project-results article").nth(0).inner_text()
+                assert modal_page.locator("#admin-project-results button").is_disabled()
+                modal_page.evaluate("""()=>{const box=document.getElementById('admin-project-results');for(let i=0;i<21;i++){const row=document.createElement('article');row.dataset.listStatus='draft';const title=document.createElement('strong');title.textContent='Projet fictif '+i;row.append(title);box.append(row);}fixtureFilter();}""")
+                assert modal_page.locator("#admin-project-results article:visible").count()==20
+                assert toolbar.locator("[data-filter-page]").inner_text()=="Page 1 sur 2"
+                toolbar.locator("[data-filter-next]").click()
+                assert modal_page.locator("#admin-project-results article:visible").count()==3
+                assert toolbar.locator("[data-filter-next]").is_disabled()
+                toolbar.locator("[data-filter-size]").select_option("50")
+                assert modal_page.locator("#admin-project-results article:visible").count()==23
+                toolbar.locator("[data-filter-clear]").click()
+                assert modal_page.locator("#admin-project-results article:visible").count()==20
+                assert modal_page.locator("#admin-project-results button").is_disabled()
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")

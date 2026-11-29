@@ -86,3 +86,12 @@
 .admin-sinjira-page .admin-list-filter-controls button{white-space:normal;overflow-wrap:anywhere}
 .admin-sinjira-page .admin-list-filter p{margin:0;overflow-wrap:anywhere}
 @media(max-width:480px){.admin-sinjira-page .admin-list-filter-controls{grid-template-columns:minmax(0,1fr)}}
+
+/* Tri, statut et pagination : ordre du DOM et ordre visuel identiques. */
+.admin-sinjira-page .admin-list-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:10px}
+.admin-sinjira-page .admin-list-options>div{display:grid;gap:5px;min-width:0}
+.admin-sinjira-page .admin-list-options select{width:100%;box-sizing:border-box;min-height:48px;padding:8px;border:1px solid #52647d;border-radius:10px;background:#101d2c;color:#f2f8ff}
+.admin-sinjira-page .admin-list-pages{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.admin-sinjira-page .admin-list-pages .btn{min-height:48px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-list-pages span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){.admin-sinjira-page .admin-list-pages{display:grid;grid-template-columns:minmax(0,1fr);text-align:center}}
