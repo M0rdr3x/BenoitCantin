@@ -23,33 +23,53 @@ function publishAdminChange(){
   try{adminChangeChannel?.postMessage('change-possible');}catch{}
 }
 function canWriteAdminData(){
-  if(!adminDataStale)return true;
+  if(!adminDataStale){
+    if(typeof navigator!=='undefined'&&navigator.onLine===false){
+      setStatus(status,'Vous semblez hors connexion. Vos saisies sont conservées. Rétablissez la connexion avant de réessayer.','error');
+      return false;
+    }
+    return true;
+  }
   setStatus(status,'Données possiblement modifiées dans un autre onglet. Vérifiez vos brouillons puis rechargez la page avant une nouvelle opération.','error');
   return false;
 }
-let watchedProjectForm=null,projectUnloadAttached=false;
+const watchedAdminForms=new Set();
+let projectUnloadAttached=false;
 function warnProjectUnload(event){
   event.preventDefault();
   event.returnValue='';
 }
 function syncProjectUnloadGuard(){
-  if(typeof window==='undefined'||!watchedProjectForm)return;
-  const form=watchedProjectForm;
-  const dirty=busyForms.has(form)||projectBaselines.get(form)!==projectDraftSnapshot(form);
+  if(typeof window==='undefined')return;
+  let dirty=false;
+  for(const form of watchedAdminForms){
+    const pending=busyForms.has(form),changed=projectBaselines.get(form)!==projectDraftSnapshot(form);
+    dirty=dirty||pending||changed;
+    const notice=form.querySelector('[data-admin-draft-status]');
+    if(notice){
+      const message=pending?'Enregistrement en cours…':changed?'Modifications non enregistrées.':'';
+      if(notice.textContent!==message)notice.textContent=message;
+      notice.hidden=!message;
+    }
+  }
   if(dirty===projectUnloadAttached)return;
   projectUnloadAttached=dirty;
   if(dirty)window.addEventListener('beforeunload',warnProjectUnload);
   else window.removeEventListener('beforeunload',warnProjectUnload);
 }
-function watchProjectDraft(form){
-  watchedProjectForm=form;
+function watchAdminDraft(form){
+  if(watchedAdminForms.has(form))return;
+  projectBaselines.set(form,projectDraftSnapshot(form));
+  watchedAdminForms.add(form);
   form.addEventListener('input',syncProjectUnloadGuard);
   form.addEventListener('change',syncProjectUnloadGuard);
   syncProjectUnloadGuard();
 }
+function watchProjectDraft(form){watchAdminDraft(form);}
 function projectDraftSnapshot(form){
   // Lire aussi les contrôles temporairement désactivés pendant la sauvegarde.
-  return JSON.stringify(Array.from(form.elements).filter(el=>el.name).map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
+  return JSON.stringify(Array.from(form.elements).filter(el=>el.name).map(el=>[el.name,
+    el.type==='checkbox'?el.checked:el.type==='file'?Array.from(el.files||[],file=>[file.name,file.size,file.lastModified]):el.value]));
 }
 function rememberProjectDraft(form){
   projectBaselines.set(form,projectDraftSnapshot(form));
@@ -82,8 +102,8 @@ async function saveForm(form,write,refresh,message){
   if(!canWriteAdminData())return;
   const release=beginForm(form);if(!release)return;
   let saved=false;
-  try{setStatus(status,'Enregistrement en cours…','info');try{await write();saved=true;}finally{publishAdminChange();}form.reset();await refresh();setStatus(status,message,'success');}
-  catch(error){setStatus(status,saved?'Enregistrement confirmé, mais actualisation impossible. Rechargez la page avant une nouvelle opération.':(error?.message||'Enregistrement non confirmé. Vérifiez les données avant de réessayer.'),'error');}
+  try{setStatus(status,'Enregistrement en cours…','info');try{await write();saved=true;}finally{publishAdminChange();}form.reset();if(watchedAdminForms.has(form))projectBaselines.set(form,projectDraftSnapshot(form));await refresh();setStatus(status,message,'success');}
+  catch{setStatus(status,saved?'Enregistrement confirmé, mais actualisation impossible. Rechargez la page avant une nouvelle opération.':'Enregistrement non confirmé. Votre saisie est conservée. Vérifiez les données avant de réessayer pour éviter un doublon.','error');}
   finally{release();}
 }
 
@@ -299,8 +319,9 @@ async function loadProjects(){
   projects=(await call('list_projects')).projects||[];
   const list=document.querySelector('[data-admin-project-list]');
   list.innerHTML=projects.map(p=>`<article class="admin-management-row" data-list-status="${escapeHtml(p.status||'')}" data-list-search="${escapeHtml([p.name,p.status,p.visibility].filter(Boolean).join(' '))}"><div><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.slug)} · ${escapeHtml(p.status)} · ${escapeHtml(p.visibility)}</span></div><button class="btn btn-secondary btn-small" data-edit-project="${p.id}">Modifier</button></article>`).join('');
-  const opts=projects.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
-  document.querySelectorAll('[data-project-select]').forEach(s=>{const old=s.value;s.innerHTML=opts;if(old)s.value=old});
+  const opts='<option value="">Choisir un projet</option>'+projects.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+  document.querySelectorAll('[data-project-select]').forEach(s=>{const old=s.value;s.innerHTML=opts;s.value=projects.some(p=>String(p.id)===old)?old:'';});
+  syncProjectUnloadGuard();
   applyAdminListFilter(list);
   list.querySelectorAll('[data-edit-project]').forEach(b=>b.addEventListener('click',()=>{
     const p=projects.find(x=>x.id===b.dataset.editProject),f=document.querySelector('[data-project-form]');if(!p||!canReplaceProjectDraft(f))return;
@@ -338,7 +359,7 @@ async function loadDocs(){
   }));
 }
 function bindUpload(){
-  const f=document.querySelector('[data-document-upload-form]');
+  const f=document.querySelector('[data-document-upload-form]');watchAdminDraft(f);
   f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const file=f.elements.file.files?.[0],project=projects.find(p=>p.id===f.elements.project_id.value);
     if(!file||!project){setStatus(status,'Choisissez un projet et un fichier.','error');return}
     const publishStatus=f.elements.publish_status.value;
@@ -413,7 +434,7 @@ async function loadPlaytests(){
   }));
 }
 function bindPlaytest(){
-  const f=document.querySelector('[data-playtest-form]');f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const playtest=Object.fromEntries(new FormData(f).entries());await saveForm(f,()=>call('save_playtest',{playtest}),async()=>{await loadPlaytests();await dashboard();},'Playtest enregistré.');})
+  const f=document.querySelector('[data-playtest-form]');watchAdminDraft(f);f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const playtest=Object.fromEntries(new FormData(f).entries());await saveForm(f,()=>call('save_playtest',{playtest}),async()=>{await loadPlaytests();await dashboard();},'Playtest enregistré.');})
 }
 async function loadExtensions(){
   const d=await call('list_extensions'),box=document.querySelector('[data-admin-extension-list]'),signals=document.querySelector('[data-extension-signals]');
@@ -421,7 +442,7 @@ async function loadExtensions(){
   signals.innerHTML=(d.signals||[]).slice(0,100).map(s=>`<article class="extension-signal"><strong>${escapeHtml(s.game_slug)}</strong>${s.idea?`<p><b>Extension :</b> ${escapeHtml(s.idea)}</p>`:''}${s.favorite?`<p><b>Mécanique appréciée :</b> ${escapeHtml(s.favorite)}</p>`:''}${s.unclear?`<p><b>À clarifier :</b> ${escapeHtml(s.unclear)}</p>`:''}</article>`).join('')||'<p>Aucun signal partagé.</p>';
 }
 function bindExtension(){
-  const f=document.querySelector('[data-extension-form]');f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const o=Object.fromEntries(new FormData(f).entries());o.is_public=f.elements.is_public.checked;await saveForm(f,()=>call('save_extension',{extension:o}),loadExtensions,'Extension enregistrée.');})
+  const f=document.querySelector('[data-extension-form]');watchAdminDraft(f);f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const o=Object.fromEntries(new FormData(f).entries());o.is_public=f.elements.is_public.checked;await saveForm(f,()=>call('save_extension',{extension:o}),loadExtensions,'Extension enregistrée.');})
 }
 function reportModeLabel(v){return v==='solo'?'Solo':v==='duo'?'Duo':v==='multiplayer'?'Multijoueur':(v||'—')}
 function reportDate(v){try{return new Date(v).toLocaleString('fr-CA',{dateStyle:'medium',timeStyle:'short'})}catch{return v||'—'}}

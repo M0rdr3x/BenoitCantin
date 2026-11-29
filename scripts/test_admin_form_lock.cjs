@@ -11,7 +11,8 @@ class FixtureChannel{
  postMessage(value){broadcasts.push(value);}
 }
 const fixtureWindow={addEventListener(k,v){windowListeners.set(k,v);},removeEventListener(k,v){assert.equal(windowListeners.get(k),v);windowListeners.delete(k);}};
-const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft,confirmListAction,watchProjectDraft,syncProjectUnloadGuard,startAdminChangeChannel})',{status:{},setStatus:(n,m,k)=>messages.push({m,k}),window:fixtureWindow,document:{querySelector(){return notice;}},BroadcastChannel:FixtureChannel});
+const fixtureNavigator={onLine:true};
+const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft,confirmListAction,watchProjectDraft,watchAdminDraft,syncProjectUnloadGuard,startAdminChangeChannel})',{status:{},setStatus:(n,m,k)=>messages.push({m,k}),window:fixtureWindow,navigator:fixtureNavigator,document:{querySelector(){return notice;}},BroadcastChannel:FixtureChannel});
 // Le wrapper doit générer le slug avant le gestionnaire de sauvegarde,
 // sans empêcher la validation du formulaire ni modifier un slug existant.
 const wrapper=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-admin-console.js'),'utf8');
@@ -32,7 +33,7 @@ identity.value='';slug.value='';name.value='Nouveau projet';submit();assert.equa
 const fields=[{name:'id',type:'hidden',value:'fixture-existing'},{name:'slug',type:'hidden',value:'ancien'},{name:'name',type:'text',value:'Projet A'},{name:'allow_tester_requests',type:'checkbox',checked:true}];
 for(const field of fields)fields[field.name]=field;
 const mode={};let prompts=0;
-const editForm={elements:fields,querySelector(){return mode;},reset(){fields.name.value='';fields.allow_tester_requests.checked=true;}};
+const editForm={elements:fields,querySelector(key){return key==='[data-project-mode]'?mode:null;},reset(){fields.name.value='';fields.allow_tester_requests.checked=true;}};
 api.rememberProjectDraft(editForm);assert.match(mode.textContent,/Modification/);
 assert.equal(api.canReplaceProjectDraft(editForm,()=>{throw Error('confirmation inutile');}),true);
 fields.name.value='Brouillon';assert.equal(api.canReplaceProjectDraft(editForm,()=>{prompts++;return false;}),false);
@@ -45,6 +46,13 @@ api.watchProjectDraft(editForm);assert.equal(windowListeners.has('beforeunload')
 fields.name.value='Saisie';draftEvents.input();assert.equal(windowListeners.has('beforeunload'),true);
 let prevented=false;const leave={preventDefault(){prevented=true;}};windowListeners.get('beforeunload')(leave);assert.equal(prevented,true);
 api.resetProjectDraft(editForm);assert.equal(windowListeners.has('beforeunload'),false);
+const draftNotice={hidden:true,textContent:''},uploadEvents={};
+const uploadFields=[{name:'title',type:'text',value:'',disabled:false},{name:'file',type:'file',files:[],disabled:false}];
+const upload={elements:uploadFields,querySelector(){return draftNotice;},addEventListener(k,fn){uploadEvents[k]=fn;},setAttribute(k,v){this[k]=v;},reset(){uploadFields[0].value='';uploadFields[1].files=[];}};
+api.watchAdminDraft(upload);assert.equal(draftNotice.hidden,true);
+uploadFields[1].files=[{name:'fixture.pdf',size:10,lastModified:1}];uploadEvents.change();assert.equal(windowListeners.has('beforeunload'),true);assert.match(draftNotice.textContent,/non enregistrées/);
+fields.name.value='Projet modifié';draftEvents.input();uploadFields[1].files=[];uploadEvents.change();assert.equal(windowListeners.has('beforeunload'),true);
+api.resetProjectDraft(editForm);assert.equal(windowListeners.has('beforeunload'),false);
 api.startAdminChangeChannel();
 let resets=0,writes=0,finish;
 const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v;},reset(){resets++;}};
@@ -56,6 +64,10 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  await api.saveForm(f,async()=>{throw Error('fixture');},async()=>{},'OK');assert.equal(resets,1);
  await api.saveForm(f,async()=>{},async()=>{throw Error('fixture');},'OK');assert.equal(resets,2);assert.match(messages.at(-1).m,/Enregistrement confirmé/);
  assert.equal(f['aria-busy'],'false');
+ uploadFields[0].value='Titre conservé';uploadEvents.input();fixtureNavigator.onLine=false;
+ await api.saveForm(upload,()=>{throw Error('écriture hors ligne');},async()=>{},'OK');assert.match(messages.at(-1).m,/hors connexion/);assert.equal(uploadFields[0].value,'Titre conservé');
+ fixtureNavigator.onLine=true;await api.saveForm(upload,async()=>{throw Error('fixture');},async()=>{},'OK');assert.equal(uploadFields[0].value,'Titre conservé');assert.match(messages.at(-1).m,/saisie est conservée/);assert.equal(windowListeners.has('beforeunload'),true);
+ await api.saveForm(upload,async()=>{},async()=>{},'OK');assert.equal(uploadFields[0].value,'');assert.equal(draftNotice.hidden,true);assert.equal(windowListeners.has('beforeunload'),false);
  // Aucun accès réel : annulation, concurrence, échec et actualisation.
  const list=()=>{const controls=[{disabled:false},{disabled:true}];return {controls,querySelectorAll(){return controls;},setAttribute(k,v){this[k]=v;}};};
  const box=list();let mutations=0,refreshes=0,resolveAction;
