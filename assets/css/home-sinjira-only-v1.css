@@ -364,3 +364,16 @@
 /* Reflow de la signature native lorsque le texte est agrandi. */
 .home-page.home-sinjira-only .bc-personality-signature :is(.bc-personality-copy,.bc-personality-principles,.bc-personality-principle){min-width:0;overflow-wrap:anywhere}
 .home-page.home-sinjira-only .bc-personality-eyebrow{max-width:100%;overflow-wrap:anywhere}
+
+/* Les halos des cartes sont décoratifs : sur petits écrans et tablettes
+ * tactiles, conserver le fond contrasté sans surface de peinture additionnelle.
+ * Les liens, leurs images, le contour de focus et leur ordre restent natifs. */
+@media(max-width:700px), (max-width:1020px) and (pointer:coarse){
+  .home-page.home-sinjira-only .home-project::after{content:none}
+  .home-page.home-sinjira-only .home-project{box-shadow:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .home-page.home-sinjira-only .home-project,
+  .home-page.home-sinjira-only .home-project:hover,
+  .home-page.home-sinjira-only .home-project:focus-visible{transition:none;transform:none}
+}

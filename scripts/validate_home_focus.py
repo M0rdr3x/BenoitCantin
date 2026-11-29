@@ -102,7 +102,7 @@ def main() -> int:
         errors.append("Styles de personnalité intégrés à l'accueil non synchronisés.")
     if any("site-personality-v25.css" in href for href in parser.css) or "site-personality-v25.js" in home:
         errors.append("La signature native ne doit pas charger de ressource dédiée.")
-    if "home-sinjira-only-v1.css?v=1.1.11" not in home:
+    if "home-sinjira-only-v1.css?v=1.1.12" not in home:
         errors.append("Version CSS accueil non actualisée.")
     if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:
         errors.append("Lien d'évitement de l'accueil : cible non focalisable.")

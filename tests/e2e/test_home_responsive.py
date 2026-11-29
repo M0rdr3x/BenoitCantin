@@ -653,6 +653,31 @@ def test_touch_tablet_rendering(browser):
         context.close()
 
 
+def test_lightweight_project_cards(browser):
+    """Les quatre portes restent accessibles sans halos décoratifs mobiles."""
+    ctx=browser.new_context(viewport={"width":390,"height":760},has_touch=True,
+                            reduced_motion="reduce",service_workers="block")
+    try:
+        page=ctx.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        cards=page.locator(".home-projects a.home-project")
+        verify(cards.count()==4,"portes de navigation incomplètes")
+        for width in (240,390,700,820,1440):
+            page.set_viewport_size({"width":width,"height":760})
+            lightweight=width<=700 or (width<=1020 and page.evaluate("()=>matchMedia('(pointer:coarse)').matches"))
+            for card in cards.all():
+                card.focus()
+                verify(card.evaluate("(e)=>document.activeElement===e"),"carte non accessible au clavier")
+                verify(card.evaluate("(e)=>getComputedStyle(e).transform==='none'"),"mouvement malgré la préférence réduite")
+                if lightweight:
+                    verify(card.evaluate("(e)=>getComputedStyle(e,'::after').content==='none'"),"halo de carte mobile encore rendu")
+                    verify(card.evaluate("(e)=>getComputedStyle(e).boxShadow==='none'"),"ombre mobile encore rendue")
+                verify(card.evaluate("(e)=>getComputedStyle(e).outlineStyle!=='none'"),"contour de focus absent")
+            verify(not geometry(page)["overflow"],f"débordement des cartes à {width}px")
+    finally:
+        ctx.close()
+
+
 def test_static_personality(browser):
     """La signature de conception reste lisible sans runtime de présentation."""
     for js_enabled in (False, True):
@@ -727,6 +752,7 @@ def run():
             test_home_session_intent(browser)
             test_home_session_visibility(browser)
             test_touch_tablet_rendering(browser)
+            test_lightweight_project_cards(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")

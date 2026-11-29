@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:4173").rstrip("/")
@@ -45,13 +45,17 @@ def static_contracts() -> None:
 def verify(context, width: int, js_enabled: bool) -> None:
     page = context.new_page()
     try:
-        response = page.goto(BASE + "/contact.html", wait_until="domcontentloaded", timeout=30_000)
+        response = page.goto(BASE + "/contact.html", wait_until="load", timeout=30_000)
         assert response and response.status == 200, (BROWSER, width, "contact inaccessible")
         assert page.locator("body.contact-ux-page").count() == 1
-        assert page.get_by_role("heading", name="Choisir le bon contact").count() == 1
+        # Attendre l'arbre accessible après application des feuilles CSS,
+        # sans délai arbitraire ni relâchement du contrat de confidentialité.
+        heading = page.get_by_role("heading", name="Choisir le bon contact", exact=True)
+        expect(heading).to_have_count(1)
+        expect(heading).to_be_visible()
         channels = page.get_by_role("list", name="Démarches de contact disponibles")
-        assert channels.count() == 1
-        assert channels.get_by_role("listitem").count() == 3
+        expect(channels).to_have_count(1)
+        expect(channels.get_by_role("listitem")).to_have_count(3)
         destinations = channels.locator(":scope > li > a")
         assert destinations.count() == 3, (BROWSER, width, "trois parcours attendus")
         assert page.locator('.contact-channel-list > li > a[href="mailto:sinjiraofficiel@gmail.com"]').count() == 1
