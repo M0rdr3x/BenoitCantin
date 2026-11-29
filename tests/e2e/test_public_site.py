@@ -60,6 +60,40 @@ def wait_for_assistant(page):
     )
 
 
+def check_skip_links(browser):
+    """Le lien natif déplace réellement le focus, même sans JavaScript."""
+    paths = ("", "a-propos.html", "contact.html", "avis-legal.html",
+             "confidentialite.html", "gouvernance-vie-privee.html",
+             "projets/sinjira/", "projets/sinjira/registre/",
+             "projets/sinjira/romans/", "projets/sinjira/jeux/",
+             "projets/sinjira/communaute/", "projets/sinjira/codex/",
+             "projets/projet-nova/", *AUTH_ROUTES)
+    for js, width in ((False, 320), (True, 1440)):
+        context = browser.new_context(java_script_enabled=js,
+            viewport={"width":width,"height":760}, locale="fr-CA",
+            reduced_motion="reduce", service_workers="block")
+        context.route("**/*", lambda route: route.continue_() if
+                      urlparse(route.request.url).netloc == urlparse(BASE_URL).netloc
+                      else route.abort())
+        try:
+            page = context.new_page()
+            for path in paths:
+                response = page.goto(urljoin(BASE_URL,path),wait_until="domcontentloaded",timeout=30000)
+                assert_true(response is not None and response.ok, f"{path}: page inaccessible")
+                skip = page.locator("a.skip-link").first
+                target = skip.get_attribute("href")
+                main = page.locator("main")
+                assert_true(target == "#" + main.get_attribute("id"), f"{path}: cible incohérente")
+                assert_true(main.get_attribute("tabindex") == "-1", f"{path}: cible non focalisable")
+                skip.focus()
+                assert_true(skip.evaluate("(e)=>document.activeElement===e"), f"{path}: lien non focalisé")
+                skip.press("Enter")
+                page.wait_for_function("(id)=>document.activeElement.id===id",arg=target[1:],timeout=5000)
+                assert_true(urlparse(page.url).fragment == target[1:], f"{path}: ancre non atteinte")
+        finally:
+            context.close()
+
+
 def check_legal_navigation(browser):
     # Sommaire natif : aucun compte, aucun script requis, aucune écriture.
     legal_pages = {"avis-legal.html": 10, "confidentialite.html": 13,
@@ -2085,6 +2119,7 @@ def run() -> None:
         context.close()
         if IS_LOCAL:
             check_legal_navigation(browser)
+            check_skip_links(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""

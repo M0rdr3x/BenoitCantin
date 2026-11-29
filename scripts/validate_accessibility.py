@@ -12,6 +12,10 @@ CRITICAL_PAGES = [
     ROOT / "gouvernance-vie-privee.html",
     ROOT / "projets" / "sinjira" / "index.html",
     ROOT / "projets" / "sinjira" / "registre" / "index.html",
+    ROOT / "projets" / "sinjira" / "romans" / "index.html",
+    ROOT / "projets" / "sinjira" / "jeux" / "index.html",
+    ROOT / "projets" / "sinjira" / "communaute" / "index.html",
+    ROOT / "projets" / "sinjira" / "codex" / "index.html",
     ROOT / "projets" / "projet-nova" / "index.html",
     ROOT / "compte" / "connexion.html",
     ROOT / "compte" / "inscription.html",
@@ -28,6 +32,9 @@ class AuditParser(HTMLParser):
         self.title_text = ""
         self.h1_count = 0
         self.main_ids = set()
+        self.main_targets = {}
+        self.id_counts = {}
+        self.main_count = 0
         self.links = []
         self.images_missing_alt = 0
         self.buttons_without_name = 0
@@ -37,6 +44,8 @@ class AuditParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if a.get("id"):
+            self.id_counts[a["id"]] = self.id_counts.get(a["id"], 0) + 1
         if tag == "html":
             self.lang = (a.get("lang") or "").strip()
         elif tag == "title":
@@ -44,8 +53,10 @@ class AuditParser(HTMLParser):
         elif tag == "h1":
             self.h1_count += 1
         elif tag == "main":
+            self.main_count += 1
             if a.get("id"):
                 self.main_ids.add(a["id"])
+                self.main_targets[a["id"]] = a.get("tabindex") == "-1" and "hidden" not in a and "inert" not in a and a.get("aria-hidden") != "true"
         elif tag == "a":
             self.links.append((a.get("href") or "", (a.get("class") or ""), a.get("aria-label") or ""))
         elif tag == "img" and "alt" not in a:
@@ -54,17 +65,15 @@ class AuditParser(HTMLParser):
             self._button_depth = 1
             self._button_text = []
             self._button_has_name = bool((a.get("aria-label") or "").strip() or (a.get("title") or "").strip())
-        elif self._button_depth:
-            self._button_depth += 1
+
 
     def handle_endtag(self, tag):
         if tag == "title" and self.title_depth:
             self.title_depth -= 1
-        if self._button_depth:
-            self._button_depth -= 1
-            if tag == "button" and self._button_depth == 0:
-                if not self._button_has_name and not "".join(self._button_text).strip():
-                    self.buttons_without_name += 1
+        if tag == "button" and self._button_depth:
+            self._button_depth = 0
+            if not self._button_has_name and not "".join(self._button_text).strip():
+                self.buttons_without_name += 1
 
     def handle_data(self, data):
         if self.title_depth:
@@ -73,7 +82,25 @@ class AuditParser(HTMLParser):
             self._button_text.append(data)
 
 
+def self_test():
+    # Une image ou un élément vide dans un bouton ne doit pas perturber
+    # l'analyse des boutons suivants. Le texte interne reste reconnu.
+    parser = AuditParser()
+    parser.feed('<main id="content" tabindex="-1"></main>'
+                '<a class="skip-link" href="#content">Aller au contenu</a>'
+                '<button><span>Action</span><img alt=""></button>'
+                '<button><span></span></button>'
+                '<button aria-label="Fermer"><span></span></button>')
+    assert parser.main_targets == {"content": True}
+    assert parser.id_counts["content"] == 1
+    assert parser.buttons_without_name == 1
+    parser.feed('<div id="content"></div><main id="other" hidden tabindex="-1"></main>')
+    assert parser.id_counts["content"] == 2
+    assert parser.main_targets["other"] is False
+
+
 def main() -> int:
+    self_test()
     errors = []
     for page in CRITICAL_PAGES:
         if not page.exists():
@@ -88,11 +115,16 @@ def main() -> int:
             errors.append(f"{rel}: <title> vide ou absent.")
         if parser.h1_count != 1:
             errors.append(f"{rel}: exactement un H1 attendu, trouvé {parser.h1_count}.")
-        if not parser.main_ids:
-            errors.append(f"{rel}: repère <main id=...> absent.")
-        has_skip = any("skip-link" in classes.split() and href.startswith("#") for href, classes, _ in parser.links)
-        if not has_skip:
+        if parser.main_count != 1 or not parser.main_ids:
+            errors.append(f"{rel}: exactement un repère <main id=...> attendu.")
+        skip_links = [href for href, classes, _ in parser.links if "skip-link" in classes.split()]
+        if not skip_links:
             errors.append(f"{rel}: lien d’évitement .skip-link absent.")
+        for href in skip_links:
+            target = href[1:] if href.startswith("#") else ""
+            if (not target or not parser.main_targets.get(target)
+                    or parser.id_counts.get(target) != 1):
+                errors.append(f"{rel}: cible d’évitement {href!r} non unique, non focalisable ou masquée.")
         if parser.images_missing_alt:
             errors.append(f"{rel}: {parser.images_missing_alt} image(s) sans attribut alt.")
         if parser.buttons_without_name:
