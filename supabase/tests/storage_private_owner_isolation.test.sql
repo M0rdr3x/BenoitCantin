@@ -28,13 +28,19 @@ select is((select count(*)::int from pg_class c
     and pg_has_role(r.role_name,c.relowner,'USAGE')),
   0,'aucun rôle navigateur ne bénéficie des droits de propriétaire Storage');
 
-select is((select count(*)::int from pg_class c
+-- Ne pas masquer une divergence des ACL de la pile locale et de la
+-- production. Détailler les droits effectifs (pas les données utilisateur).
+select is((
+  select string_agg(format('%s:%s:%s',c.relname,r.role_name,p.privilege),
+                    ', ' order by c.relname,r.role_name,p.privilege)
+  from pg_class c
   cross join (values ('anon'),('authenticated')) as r(role_name)
+  cross join (values ('TRUNCATE'),('REFERENCES'),('TRIGGER'),('MAINTAIN')) as p(privilege)
   where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
-    and (has_table_privilege(r.role_name,c.oid,'TRUNCATE,REFERENCES,TRIGGER')
-      or case when current_setting('server_version_num')::int >= 170000
-        then has_table_privilege(r.role_name,c.oid,'MAINTAIN') else false end)),
-  0,'aucun droit direct non CRUD sur les métadonnées Storage');
+    and case when p.privilege='MAINTAIN'
+             and current_setting('server_version_num')::int < 170000 then false
+             else has_table_privilege(r.role_name,c.oid,p.privilege) end
+),null::text,'aucun droit direct non CRUD sur les métadonnées Storage');
 
 
 select is((select count(*)::int from storage.buckets
