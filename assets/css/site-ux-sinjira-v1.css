@@ -220,3 +220,12 @@ body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow[hidden]{
 body[data-sinjira-ux="v1"] [data-menu-toggle][hidden]{
   display:none!important
 }
+
+/* Compte : conserver la largeur utile du ruban et un focus visible. */
+body.account-page[data-sinjira-ux="v1"] .account-nav :is(a,button):focus-visible,
+body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:focus-visible{outline-offset:-3px}
+@media(max-width:340px){
+  body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable{grid-template-columns:1fr 1fr;gap:4px 8px}
+  body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .account-nav-scroll{grid-column:1/-1;grid-row:1}
+  body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .sinjira-account-nav-arrow{grid-row:2;width:100%;margin-top:0;min-height:48px}
+}

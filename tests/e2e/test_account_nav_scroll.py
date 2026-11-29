@@ -202,6 +202,30 @@ def run():
                       const left=document.querySelector('.sinjira-account-nav-arrow');
                       return x && left && x.scrollLeft<=2 && left.disabled;
                     }""", timeout=5_000)
+                # Référence : focus aux bornes et largeur utile sur très petit écran.
+                page.set_viewport_size({"width":320,"height":800})
+                page.goto(urljoin(BASE,"compte/index.html"),wait_until="load")
+                page.locator(".sinjira-account-nav-frame").wait_for()
+                region=page.locator(".account-nav-scroll")
+                next_button=page.get_by_role("button",name="Rubriques suivantes du compte")
+                region.evaluate("(el)=>{el.scrollLeft=0;el.dispatchEvent(new Event('scroll'))}")
+                next_button.focus()
+                region.evaluate("(el)=>{el.scrollLeft=el.scrollWidth;el.dispatchEvent(new Event('scroll'))}")
+                page.wait_for_function("""() => {
+                  const [back,forward]=document.querySelectorAll('.sinjira-account-nav-arrow');
+                  return forward.disabled && document.activeElement===back;
+                }""",timeout=5_000)
+                last=region.locator(".account-nav a:visible").last
+                last.focus()
+                for width in (240,280,320,390,1440,320):
+                    page.set_viewport_size({"width":width,"height":800})
+                    page.wait_for_function("""() => {
+                      const el=document.activeElement,a=el.getBoundingClientRect();
+                      const b=el.closest('.account-nav-scroll')?.getBoundingClientRect();
+                      return b&&a.left<b.right-1&&a.right>b.left+1;
+                    }""",timeout=5_000)
+                    if width<=340:
+                        check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})

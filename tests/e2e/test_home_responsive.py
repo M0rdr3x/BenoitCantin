@@ -560,7 +560,7 @@ def test_home_session_visibility(browser):
             route.fulfill(status=200,content_type="application/javascript",
                           body="window.__testHomeSessionImports=(window.__testHomeSessionImports||0)+1; export {};")
         context.route("**/assets/js/v19-session.js?*",mock_session)
-        context.add_init_script("""() => {
+        context.add_init_script("""(() => {
           const nativeSet=window.setTimeout.bind(window),nativeClear=window.clearTimeout.bind(window);
           let visibility='hidden',pending=null,serial=1000000000;
           Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
@@ -580,9 +580,10 @@ def test_home_session_visibility(browser):
             if(id>=1000000000)return;
             nativeClear(id);
           };
-        }""")
+        })();""")
         page=context.new_page()
         page.goto(BASE,wait_until="load",timeout=30_000)
+        verify(page.evaluate("() => typeof window.__sessionVisibility?.pending === 'function'"),"instrumentation de visibilité non initialisée")
         verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie active dans un onglet masqué")
         page.evaluate("() => window.__sessionVisibility.set('visible')")
         verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie absente au retour")

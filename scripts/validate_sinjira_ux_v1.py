@@ -167,6 +167,9 @@ def check():
             "accountScroll.scrollTo(",
             "revealCurrentTab()",
             "data-sinjira-account-scroll-ready",
+            "focusAccountControl(",
+            "revealAccountTab(",
+            "accountNav.addEventListener('focusin'",
         ):
             if token not in js:
                 problems.append("Navigation horizontale du compte: JS absent " + token)
@@ -179,8 +182,8 @@ def check():
                 continue
             account_nav_pages += 1
             for version in (
-                "site-ux-sinjira-v1.css?v=1.0.1",
-                "site.js?v=24.4.104",
+                "site-ux-sinjira-v1.css?v=1.0.2",
+                "site.js?v=24.4.106",
             ):
                 if page.count(version) != 1:
                     rel = account_page.relative_to(ROOT)
