@@ -226,6 +226,29 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
+                # Les cinq pages actualisées : lien d'évitement et texte agrandi.
+                for path in ("compte/index.html", "compte/mes-lectures.html",
+                             "compte/messages.html", "compte/parametres.html", "compte/securite.html"):
+                    page.set_viewport_size({"width":390,"height":760})
+                    page.goto(urljoin(BASE,path),wait_until="load",timeout=30_000)
+                    page.locator(".sinjira-account-nav-frame").wait_for()
+                    skip=page.locator('a.skip-link[href="#contenu"]')
+                    skip.focus()
+                    page.keyboard.press("Enter")
+                    check(page.locator("main#contenu").evaluate("el=>document.activeElement===el"),
+                          f"lien d’évitement non focalisable : {path}")
+                    for width in (240,390,768):
+                        page.set_viewport_size({"width":width,"height":760})
+                        page.evaluate("()=>document.documentElement.style.fontSize='200%'")
+                        page.wait_for_function("""() => {
+                          const region=document.querySelector('.account-nav-scroll');
+                          return region&&[...region.querySelectorAll('a,button')].filter(el=>!el.hidden&&el.getClientRects().length).every(el=>{
+                            const r=el.getBoundingClientRect();
+                            return r.width<=region.clientWidth+2&&r.height>=47.5&&el.scrollWidth<=el.clientWidth+2;
+                          });
+                        }""",timeout=5000)
+                        check(page.locator('[data-admin-nav]').is_hidden(),f"navigation administrative révélée : {path}")
+                        check(page.locator('[data-logout]').count()==1,f"déconnexion absente : {path}")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})

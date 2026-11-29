@@ -256,3 +256,27 @@ body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:focus-visible
     outline:3px solid Highlight;
   }
 }
+
+/* Ruban privé : les intitulés agrandis restent lisibles et les commandes
+ * ne dépassent pas la largeur utile de leur zone de défilement. */
+@media(max-width:1020px){
+  body.account-page[data-sinjira-ux="v1"] .account-nav :is(a,button){
+    box-sizing:border-box;min-height:48px;min-width:44px;
+    max-inline-size:min(24rem,calc(100vw - 160px));
+    white-space:normal;overflow-wrap:anywhere;
+  }
+}
+@media(max-width:340px){
+  body.account-page[data-sinjira-ux="v1"] .account-nav :is(a,button){
+    max-inline-size:calc(100vw - 48px);
+  }
+}
+body.account-page[data-sinjira-ux="v1"] main#contenu:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] main#contenu:focus-visible{outline-color:Highlight}
+  body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:disabled{
+    color:GrayText;border-color:GrayText;opacity:1;
+  }
+}

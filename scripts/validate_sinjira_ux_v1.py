@@ -170,6 +170,9 @@ def check():
             '.sinjira-account-nav-frame.is-scrollable',
             '.sinjira-account-nav-arrow',
             '.account-nav [hidden]',
+            'max-inline-size:min(24rem,calc(100vw - 160px))',
+            'max-inline-size:calc(100vw - 48px)',
+            'main#contenu:focus-visible', 'color:GrayText;border-color:GrayText',
         ):
             if token not in css:
                 problems.append("Navigation horizontale du compte: CSS absent " + token)
@@ -188,13 +191,19 @@ def check():
         # Un contrat sur toutes les pages équipées évite la dérive de cache
         # à mesure que le compte SINJIRA évolue.
         account_nav_pages = 0
+        updated_account_pages = {"index.html", "mes-lectures.html", "messages.html",
+                                 "parametres.html", "securite.html"}
         for account_page in sorted((ROOT / "compte").glob("*.html")):
             page = account_page.read_text("utf-8")
             if "account-nav-scroll" not in page or 'data-sinjira-ux="v1"' not in page:
                 continue
             account_nav_pages += 1
+            if account_page.name in updated_account_pages and not re.search(
+                    r'<main\b[^>]*\bid="contenu"[^>]*\btabindex="-1"', page):
+                problems.append(f"{account_page.relative_to(ROOT)}: cible du lien d’évitement non focalisable")
+            css_version = "1.0.4" if account_page.name in updated_account_pages else "1.0.2"
             for version in (
-                "site-ux-sinjira-v1.css?v=1.0.2",
+                "site-ux-sinjira-v1.css?v=" + css_version,
                 "site.js?v=24.4.106",
             ):
                 if page.count(version) != 1:
