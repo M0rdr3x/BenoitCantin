@@ -4,6 +4,8 @@ import base64
 import json
 import os
 import secrets
+import struct
+import zlib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -12,6 +14,18 @@ BASE = os.environ.get("SINJIRA_LOCAL_API_URL", "").rstrip("/")
 KEY = os.environ.get("SINJIRA_LOCAL_ANON_KEY", "")
 BUCKET = "sinjira-character-sources"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUioAAAAASUVORK5CYII=")
+
+def replacement_png():
+    # A distinct, valid 1x1 RGB image, so a rejected request that nevertheless
+    # overwrote an object cannot pass the subsequent byte-integrity check.
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+            + chunk(b"IEND", b""))
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -81,12 +95,14 @@ def main():
     # Les politiques INSERT et UPDATE sont distinctes. Vérifier les deux
     # chemins de remplacement d'un fichier existant, dans les deux sens.
     denied = (400, 401, 403, 404)
+    replacement = replacement_png()
+    check(replacement != PNG, "Replacement fixture must differ from original")
     for p, owner, other in ((pa, a, b), (pb, b, a)):
         check(read(p, None)[0] in denied, "Anonymous authenticated-route read not denied")
         check(sign(p, None)[0] in denied, "Anonymous signing not denied")
-        check(request("PUT", obj(p), other, PNG, "image/png")[0] in denied,
+        check(request("PUT", obj(p), other, replacement, "image/png")[0] in denied,
               "Cross-account update not denied")
-        check(request("POST", obj(p), other, PNG, "image/png", upsert=True)[0] in denied,
+        check(request("POST", obj(p), other, replacement, "image/png", upsert=True)[0] in denied,
               "Cross-account upsert not denied")
         check(read(p, owner) == (200, PNG), "Owner file altered or lost after denied write")
     status, _ = delete(pb, a)
