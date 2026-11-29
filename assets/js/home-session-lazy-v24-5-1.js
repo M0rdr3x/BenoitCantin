@@ -7,6 +7,13 @@
   var loaded=false;
   var timer=null;
   var events=['pointerdown','focusin'];
+  var pageActive=true;
+  function canLoad(){
+    return pageActive&&document.visibilityState!=='hidden'&&navigator.onLine!==false;
+  }
+  function cancelTimer(){
+    if(timer!==null){window.clearTimeout(timer);timer=null;}
+  }
   function syncOffline(){
     root.classList.toggle('offline',!navigator.onLine);
   }
@@ -15,8 +22,14 @@
   window.addEventListener('offline',syncOffline);
   function loadSession(){
     if(loaded)return;
+    if(!canLoad()){cancelTimer();return;}
     loaded=true;
-    if(timer!==null)window.clearTimeout(timer);
+    cancelTimer();
+    document.removeEventListener('visibilitychange',reconcile);
+    window.removeEventListener('online',reconcile);
+    window.removeEventListener('offline',reconcile);
+    window.removeEventListener('pagehide',suspend);
+    window.removeEventListener('pageshow',resume);
     events.forEach(function(type){
       document.removeEventListener(type,onIntent,true);
     });
@@ -30,8 +43,20 @@
     if(isAccountTarget(event.target))loadSession();
   }
   function arm(){
-    if(!loaded&&timer===null)timer=window.setTimeout(loadSession,60000);
+    if(!loaded&&timer===null&&canLoad())timer=window.setTimeout(loadSession,60000);
   }
+  function reconcile(){
+    if(loaded)return;
+    if(!canLoad()){cancelTimer();return;}
+    if(document.readyState==='complete')arm();
+  }
+  function suspend(){pageActive=false;cancelTimer();}
+  function resume(){pageActive=true;syncOffline();reconcile();}
+  document.addEventListener('visibilitychange',reconcile);
+  window.addEventListener('online',reconcile);
+  window.addEventListener('offline',reconcile);
+  window.addEventListener('pagehide',suspend);
+  window.addEventListener('pageshow',resume);
   events.forEach(function(type){
     document.addEventListener(type,onIntent,{capture:true,passive:true});
   });

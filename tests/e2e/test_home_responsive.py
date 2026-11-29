@@ -133,7 +133,11 @@ def test_home(page):
     verify(page.locator(".home-cosmos a.sinjira-orbit").get_attribute("href")
            == "/projets/sinjira/", "destination officielle SINJIRA incorrecte")
     check_direct_access(page)
-
+    skip=page.locator(".skip-link")
+    skip.focus()
+    skip.press("Enter")
+    verify(page.locator("#contenu").evaluate("(e)=>document.activeElement===e"),
+           "lien d'évitement : focus non transféré au contenu")
 
 
 def check_direct_access(page):
@@ -373,6 +377,17 @@ def test_responsive_images(browser):
         try:
             page = context.new_page()
             page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
+            logo=page.locator(".sinjira-orbit img")
+            page.wait_for_function("""() => {
+                const img=document.querySelector('.sinjira-orbit img');
+                return img?.complete && img.naturalWidth>0;
+            }""",timeout=12000)
+            expected_logo="/assets/media/sinjira-brand-192.webp" if density==1 else LOGO
+            selected_logo=logo.evaluate("(e)=>new URL(e.currentSrc).pathname")
+            verify(selected_logo==expected_logo,
+                   f"logo adaptatif incorrect à {width}px DPR {density}: {selected_logo}")
+            verify(logo.get_attribute("src")==LOGO and logo.get_attribute("fetchpriority")=="high",
+                   "repli PNG ou priorité du logo perdu")
             for name in ("registre", "jeux", "communaute"):
                 image = page.locator(f'.home-project[href="/projets/sinjira/{name}/"] img')
                 image.scroll_into_view_if_needed()
@@ -549,6 +564,95 @@ def test_home_session_intent(browser):
         context.close()
 
 
+def test_home_session_visibility(browser):
+    """Minuterie instrumentée : aucun accès à une vraie session."""
+    context=browser.new_context(locale="fr-CA",viewport={"width":390,"height":760},
+                                service_workers="block",reduced_motion="reduce")
+    try:
+        requests=[]
+        def mock_session(route):
+            requests.append(route.request.url)
+            route.fulfill(status=200,content_type="application/javascript",
+                          body="window.__testHomeSessionImports=(window.__testHomeSessionImports||0)+1; export {};")
+        context.route("**/assets/js/v19-session.js?*",mock_session)
+        context.add_init_script("""(() => {
+          const nativeSet=window.setTimeout.bind(window),nativeClear=window.clearTimeout.bind(window);
+          let visibility='hidden',pending=null,serial=1000000000;
+          Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visibility});
+          window.__sessionVisibility={
+            set(value){visibility=value;document.dispatchEvent(new Event('visibilitychange'));},
+            pending(){return pending!==null;},
+            fire(){const job=pending;pending=null;if(job)job.callback();}
+          };
+          window.setTimeout=(callback,delay,...args)=>{
+            if(delay===60000&&typeof callback==='function'&&callback.name==='loadSession'){
+              pending={id:++serial,callback:()=>callback(...args)};return pending.id;
+            }
+            return nativeSet(callback,delay,...args);
+          };
+          window.clearTimeout=id=>{
+            if(pending&&pending.id===id){pending=null;return;}
+            if(id>=1000000000)return;
+            nativeClear(id);
+          };
+        })();""")
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30_000)
+        verify(page.evaluate("() => typeof window.__sessionVisibility?.pending === 'function'"),"instrumentation de visibilité non initialisée")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie active dans un onglet masqué")
+        verify(page.locator("script[data-sinjira-pwa-install]").count()==0,
+               "chargement PWA lancé dans un onglet masqué")
+        page.evaluate("() => window.__sessionVisibility.set('visible')")
+        verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie absente au retour")
+        page.evaluate("() => window.__sessionVisibility.set('hidden')")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non annulée")
+        page.evaluate("() => window.__sessionVisibility.set('visible')")
+        context.set_offline(True)
+        page.wait_for_function("() => document.documentElement.classList.contains('offline') && !window.__sessionVisibility.pending()")
+        verify(not requests,"import hors ligne")
+        context.set_offline(False)
+        page.wait_for_function("() => !document.documentElement.classList.contains('offline') && window.__sessionVisibility.pending()")
+        page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non suspendue au départ")
+        page.evaluate("() => window.dispatchEvent(new Event('pageshow'))")
+        verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie non réarmée au retour")
+        page.evaluate("() => window.__sessionVisibility.fire()")
+        page.wait_for_function("() => window.__testHomeSessionImports===1",timeout=10000)
+        page.evaluate("() => {window.__sessionVisibility.set('hidden');window.__sessionVisibility.set('visible');window.dispatchEvent(new Event('pageshow'));}")
+        verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie recréée après import")
+        verify(len(requests)==1,"import dupliqué")
+    finally:
+        context.close()
+
+
+def test_touch_tablet_rendering(browser):
+    """Rendu tactile sans filtres coûteux, avec focus clavier toujours visible."""
+    context=browser.new_context(viewport={"width":820,"height":600},
+        has_touch=True, reduced_motion="reduce", service_workers="block", locale="fr-CA")
+    try:
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        for width in (768,820,1020):
+            page.set_viewport_size({"width":width,"height":600})
+            # Certains moteurs de test ne simulent pas pointer:coarse.
+            if page.evaluate("() => matchMedia('(pointer:coarse)').matches"):
+                verify(page.locator(".sinjira-orbit img").evaluate("(e)=>getComputedStyle(e).filter")=="none",
+                       f"filtre du logo tactile à {width}px")
+                for selector in (".site-header",".manifesto-panel",".feature-panel"):
+                    verify(page.locator(selector).evaluate("(e)=>{const s=getComputedStyle(e);return (s.backdropFilter||s.webkitBackdropFilter||'none')==='none'}"),
+                           f"flou tactile {selector} à {width}px")
+            if page.evaluate("() => matchMedia('(pointer:coarse)').matches"):
+                verify(page.evaluate("() => getComputedStyle(document.body,'::after').content==='none'"),
+                       f"halo fixe encore composé à {width}px")
+            orbit=page.locator(".sinjira-orbit")
+            orbit.focus()
+            verify(orbit.evaluate("(e)=>getComputedStyle(e).transform==='none'"),
+                   "zoom malgré la réduction du mouvement")
+            verify(not geometry(page)["overflow"],f"débordement tablette à {width}px")
+    finally:
+        context.close()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
@@ -573,6 +677,8 @@ def run():
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
             test_home_session_intent(browser)
+            test_home_session_visibility(browser)
+            test_touch_tablet_rendering(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")

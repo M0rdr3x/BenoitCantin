@@ -64,10 +64,45 @@
     // Conserver l'invite éventuellement émise pendant le chargement du module.
     // Pas de preventDefault avant que le module ait confirmé son éligibilité.
     var pwaStarted = false;
+    var homeTimer = null;
+    var homeIdle = null;
+    var homeEligible = false;
+    function cancelHomePwa() {
+      if (homeTimer !== null) { window.clearTimeout(homeTimer); homeTimer = null; }
+      if (homeIdle !== null) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(homeIdle);
+        homeIdle = null;
+      }
+    }
     function startPwa() {
       if (pwaStarted) return;
       pwaStarted = true;
+      cancelHomePwa();
+      doc.removeEventListener('visibilitychange', scheduleHomePwa);
+      window.removeEventListener('load', onHomeLoad);
       doc.head.appendChild(pwaScript);
+    }
+    function startVisiblePwa() {
+      homeIdle = null;
+      if (doc.visibilityState !== 'hidden') startPwa();
+    }
+    function scheduleHomePwa() {
+      if (pwaStarted || !homeEligible) return;
+      if (doc.visibilityState === 'hidden') { cancelHomePwa(); return; }
+      if (homeTimer !== null || homeIdle !== null) return;
+      homeTimer = window.setTimeout(function () {
+        homeTimer = null;
+        if (pwaStarted || doc.visibilityState === 'hidden') return;
+        if (typeof window.requestIdleCallback === 'function') {
+          homeIdle = window.requestIdleCallback(startVisiblePwa, {timeout: 1500});
+        } else {
+          startVisiblePwa();
+        }
+      }, 1200);
+    }
+    function onHomeLoad() {
+      homeEligible = true;
+      scheduleHomePwa();
     }
     function captureInstallPrompt(event) {
       pwaScript.sinjiraPendingInstallPrompt = event;
@@ -87,17 +122,9 @@
     if (path === '/' || path === '/index.html') {
       // L'accueil public doit afficher son contenu avant les fonctions
       // facultatives. Le prompt natif est capturé dès maintenant.
-      function scheduleHomePwa() {
-        window.setTimeout(function () {
-          if (typeof window.requestIdleCallback === 'function') {
-            window.requestIdleCallback(startPwa, {timeout: 1500});
-          } else {
-            startPwa();
-          }
-        }, 1200);
-      }
-      if (doc.readyState === 'complete') scheduleHomePwa();
-      else window.addEventListener('load', scheduleHomePwa, {once:true});
+      doc.addEventListener('visibilitychange', scheduleHomePwa);
+      if (doc.readyState === 'complete') onHomeLoad();
+      else window.addEventListener('load', onHomeLoad, {once:true});
     } else {
       startPwa();
     }

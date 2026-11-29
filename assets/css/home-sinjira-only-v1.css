@@ -203,3 +203,41 @@
     background-size:66px 66px
   }
 }
+
+/* Tablettes tactiles en paysage : mêmes économies de composition que sur
+ * téléphone, sans changer le logo, les couleurs ou les dimensions. */
+@media(min-width:701px) and (max-width:1020px) and (pointer:coarse){
+  .home-page.home-sinjira-only .site-header{background:#0b0d19;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .home-page.home-sinjira-only .home-sinjira-cosmos::before{box-shadow:inset 0 0 22px rgba(183,24,32,.18)}
+  .home-page.home-sinjira-only .home-sinjira-cosmos::after{box-shadow:none}
+  .home-page.home-sinjira-only .sinjira-orbit,
+  .home-page.home-sinjira-only .sinjira-orbit:hover,
+  .home-page.home-sinjira-only .sinjira-orbit:focus-visible{box-shadow:0 8px 18px rgba(0,0,0,.38),0 0 0 5px rgba(199,52,45,.075);transition:border-color .18s ease}
+  .home-page.home-sinjira-only .sinjira-orbit img{filter:none}
+  .home-page.home-sinjira-only .manifesto-panel,
+  .home-page.home-sinjira-only .feature-panel{-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 8px 18px rgba(0,0,0,.24)}
+  .home-page.home-sinjira-only .feature-panel{background:#11172b}
+  .home-page.home-sinjira-only .manifesto-panel{background:linear-gradient(145deg,#1d233e,#0e1224)}
+  .home-page.home-sinjira-only::before{position:absolute;bottom:auto;height:min(100vh,700px);-webkit-mask-image:none;mask-image:none;opacity:.16;background-image:radial-gradient(circle,rgba(255,255,255,.7) 0 1px,transparent 1.4px);background-size:66px 66px}
+}
+/* Éviter le zoom au survol persistant sur écran tactile. Le contour de
+ * focus demeure disponible aux utilisateurs d'un clavier externe. */
+@media(hover:none){
+  .home-page.home-sinjira-only .sinjira-orbit:hover,
+  .home-page.home-sinjira-only .sinjira-orbit:focus-visible{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .home-page.home-sinjira-only .sinjira-orbit,
+  .home-page.home-sinjira-only .sinjira-orbit:hover,
+  .home-page.home-sinjira-only .sinjira-orbit:focus-visible{transform:none;transition:none}
+}
+
+/* Le halo fixe de fond est purement décoratif : ne pas recomposer cette
+ * surface pendant chaque défilement sur un appareil tactile. */
+@media(max-width:700px), (max-width:1020px) and (pointer:coarse){
+  .home-page.home-sinjira-only::after{content:none}
+}
+.home-page.home-sinjira-only #contenu:focus-visible{
+  outline:3px solid #ffbba6;outline-offset:-3px
+}
+.home-page.home-sinjira-only #contenu{scroll-margin-top:100px}

@@ -72,8 +72,8 @@ def main() -> int:
     if '/assets/js/home-assistant-lazy-v24-5-2.js' in home or '/assets/js/sinjira-assistant.js' in home:
         errors.append("index.html: aucun runtime assistant ne doit être chargé sur l’accueil désactivé.")
     session_loader = ROOT / "assets" / "js" / "home-session-lazy-v24-5-1.js"
-    if '/assets/js/home-session-lazy-v24-5-1.js?v=24.5.3' not in home:
-        errors.append("index.html: loader session différé V24.5.3 absent.")
+    if '/assets/js/home-session-lazy-v24-5-1.js?v=24.5.4' not in home:
+        errors.append("index.html: loader session différé V24.5.4 absent.")
     if not session_loader.exists():
         errors.append("Loader session accueil absent.")
     else:
@@ -86,6 +86,11 @@ def main() -> int:
             "target.closest(selector)", "if(loaded)return",
             "removeEventListener(type,onIntent,true)",
             "setTimeout(loadSession,60000)", "syncOffline()",
+            "document.visibilityState!=='hidden'", "navigator.onLine!==false",
+            "function cancelTimer()", "if(!canLoad()){cancelTimer();return;}",
+            "document.addEventListener('visibilitychange',reconcile)",
+            "window.addEventListener('pagehide',suspend)",
+            "window.addEventListener('pageshow',resume)",
         ):
             if marker not in session_text:
                 errors.append(f"Loader session accueil: contrat d'intention absent: {marker}")

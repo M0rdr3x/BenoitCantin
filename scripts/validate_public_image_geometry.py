@@ -95,6 +95,20 @@ def main():
                 expected_set = ", ".join(f"/assets/media/sinjira-brand-{w}.webp {w}w" for w in (64,128,192))
                 if a.get("srcset") != expected_set or a.get("sizes") != a["width"] + "px":
                     raise ValueError(f"{relative}: logo adaptatif absent")
+    # L'accueil réutilise le logo officiel WebP sur les écrans standard.
+    # PNG conservé comme repli et candidat haute densité.
+    parser = Images()
+    parser.feed((ROOT / "index.html").read_text("utf-8"))
+    hero = [a for a in parser.images if a.get("src") == "/assets/icons/sinjira-officiel-20261120.png"]
+    expected = "/assets/media/sinjira-brand-192.webp 1x, /assets/icons/sinjira-officiel-20261120.png 2x"
+    if (len(hero) != 1 or hero[0].get("srcset") != expected
+            or hero[0].get("fetchpriority") != "high" or hero[0].get("loading") != "eager"
+            or hero[0].get("width") != "144" or hero[0].get("height") != "144"):
+        raise ValueError("Accueil : logo adaptatif, priorité ou dimensions incorrectes")
+    info = manifest["sinjira-brand-192.webp"]
+    if info["width"] < 156 or info["bytes"] >= 20_000:
+        raise ValueError("Accueil : qualité ou poids du logo standard hors budget")
+    print(f"Logo accueil standard : {info['original']} -> {info['bytes']} octets, gain théorique {info['original']-info['bytes']} octets.")
     print("OK intégrité et usage des neuf variantes publiques.")
     count = 0
     for relative, expected in PAGES.items():

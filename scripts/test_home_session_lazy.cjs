@@ -12,26 +12,40 @@ class Element {
     return this.account ? this : null;
   }
 }
-function run(readyState, activeElement = null, online = true) {
+function run(readyState, activeElement = null, online = true, visibilityState = 'visible') {
   const events = new Map(), docEvents = new Map(), timers = new Map(), classes = new Set();
   let imports = 0;
   const navigator = {onLine: online};
   const window = {
-    addEventListener: (name, cb) => events.set(name, cb),
-    removeEventListener: (name, cb) => { if (events.get(name) === cb) events.delete(name); },
+    addEventListener(name, cb) {
+      if(!events.has(name))events.set(name,new Set());
+      events.get(name).add(cb);
+    },
+    removeEventListener(name, cb) {
+      const group=events.get(name);
+      if(group){group.delete(cb);if(!group.size)events.delete(name);}
+    },
     setTimeout: (cb, ms) => { assert.equal(ms, 60000); timers.set(1, cb); return 1; },
     clearTimeout: id => timers.delete(id)
   };
   const document = {
-    readyState, activeElement,
+    readyState, activeElement, visibilityState,
     documentElement: {classList: {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }}},
-    addEventListener(name, cb, options) { assert.equal(options.capture, true); docEvents.set(name, cb); },
-    removeEventListener(name, cb, capture) { assert.equal(capture, true); if(docEvents.get(name)===cb)docEvents.delete(name); }
+    addEventListener(name, cb, options) {
+      if(name==='pointerdown'||name==='focusin')assert.equal(options.capture,true);
+      docEvents.set(name,cb);
+    },
+    removeEventListener(name, cb, capture) {
+      if(name==='pointerdown'||name==='focusin')assert.equal(capture,true);
+      if(docEvents.get(name)===cb)docEvents.delete(name);
+    }
   };
   vm.runInNewContext(source.replace(target, 'loadModule()'), {
     window, document, navigator, Element, loadModule: () => { imports++; return Promise.resolve(); }
   });
-  return {events, docEvents, timers, navigator, classes, imports: () => imports};
+  return {events, docEvents, timers, navigator, document, classes, imports: () => imports,
+    emit(name){for(const cb of [...(events.get(name)||[])])cb();},
+    visible(value){document.visibilityState=value;docEvents.get('visibilitychange')?.();}};
 }
 function verifyLoaded(state) {
   assert.equal(state.imports(), 1);
@@ -53,7 +67,7 @@ for (const event of ['pointerdown','focusin']) {
   verifyLoaded(early);
 }
 const late = run('interactive');
-late.events.get('load')();
+late.document.readyState='complete';late.emit('load');
 assert.equal(late.timers.size, 1);
 late.docEvents.get('focusin')({target: new Element(false)});
 assert.equal(late.imports(), 0);
@@ -66,10 +80,22 @@ verifyLoaded(run('interactive', new Element(true)));
 const offline = run('complete', null, false);
 assert.equal(offline.classes.has('offline'), true);
 offline.navigator.onLine = true;
-offline.events.get('online')();
+offline.emit('online');
 assert.equal(offline.classes.has('offline'), false);
 offline.navigator.onLine = false;
-offline.events.get('offline')();
+offline.emit('offline');
 assert.equal(offline.classes.has('offline'), true);
 assert.equal(offline.imports(), 0);
-console.log('OK session accueil : intention compte, interactions publiques, temporisation, réseau et nettoyage.');
+const hidden=run('complete',null,true,'hidden');
+assert.equal(hidden.timers.size,0);
+hidden.visible('visible');assert.equal(hidden.timers.size,1);
+hidden.visible('hidden');assert.equal(hidden.timers.size,0);
+hidden.visible('visible');assert.equal(hidden.timers.size,1);
+hidden.emit('pagehide');assert.equal(hidden.timers.size,0);
+hidden.emit('pageshow');assert.equal(hidden.timers.size,1);
+hidden.navigator.onLine=false;hidden.emit('offline');assert.equal(hidden.timers.size,0);
+hidden.navigator.onLine=true;hidden.emit('online');assert.equal(hidden.timers.size,1);
+hidden.timers.get(1)();verifyLoaded(hidden);
+hidden.visible('hidden');hidden.visible('visible');hidden.emit('pageshow');assert.equal(hidden.timers.size,0);
+assert.equal(hidden.imports(),1);
+console.log('OK session accueil : intention compte, interactions publiques, temporisation, réseau, visibilité et nettoyage.');
