@@ -388,3 +388,14 @@
     outline-offset:-3px;
   }
 }
+
+/* Contraste forcé : la rubrique actuelle reste identifiable sans halo
+ * ni couleur personnalisée. Le focus demeure distinct du lien courant. */
+@media(forced-colors:active){
+  .home-page.home-sinjira-only .main-nav a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  .home-page.home-sinjira-only .main-nav a:focus-visible{
+    outline:3px solid Highlight;
+  }
+}

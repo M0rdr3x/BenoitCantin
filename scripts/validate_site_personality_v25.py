@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
+HOME_ASSETS = json.loads((ROOT / 'scripts/home_asset_versions.json').read_text('utf-8'))
 MODULE = ROOT / "assets/js/site-personality-v25.js"
 STYLE = ROOT / "assets/css/site-personality-v25.css"
 DOC = ROOT / "docs/SITE_PERSONALITY_V25.md"
@@ -136,7 +138,7 @@ def errors(module: str, style: str, doc: str, arch: str, pages: dict[Path, str])
                 'Donner des moyens d’agir plutôt que créer une dépendance.',
                 'Regarder ce qu’une décision construit demain, pas seulement ce qu’elle facilite aujourd’hui.',
                 'Préférer les étapes vérifiables et corrigeables quand l’irréversible n’est pas nécessaire.',
-                'home-sinjira-only-v1.css?v=1.1.13',
+                'href="' + HOME_ASSETS["style"] + '"',
             )
             for marker in native_markers:
                 if text.count(marker) != 1:
@@ -230,7 +232,7 @@ def self_test() -> None:
         mutated_pages[home] = pages[home].replace(marker, "", 1)
         cases.append((f"retirer signature native: {marker}", module, style, doc, arch, mutated_pages))
     mutated_pages = dict(pages)
-    mutated_pages[home] = pages[home].replace('home-sinjira-only-v1.css?v=1.1.13', 'home-sinjira-only-v1.css?v=1.1.12', 1)
+    mutated_pages[home] = pages[home].replace(HOME_ASSETS["style"], HOME_ASSETS["style"].split("?")[0] + "?v=0.0.0", 1)
     cases.append(("version CSS native obsolète", module, style, doc, arch, mutated_pages))
     for extra in (LOADER, 'data-site-personality="portal"'):
         mutated_pages = dict(pages)

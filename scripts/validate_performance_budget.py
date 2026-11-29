@@ -6,6 +6,7 @@ import hashlib
 import json
 
 ROOT = Path(__file__).resolve().parents[1]
+HOME_ASSETS = json.loads((ROOT / 'scripts/home_asset_versions.json').read_text('utf-8'))
 TEXT_LIMITS = {".js": 550_000, ".css": 550_000, ".html": 650_000}
 IMAGE_LIMIT = 1_500_000
 HOME_CARD_IMAGE_TOTAL_LIMIT = 200_000
@@ -72,8 +73,8 @@ def main() -> int:
     if '/assets/js/home-assistant-lazy-v24-5-2.js' in home or '/assets/js/sinjira-assistant.js' in home:
         errors.append("index.html: aucun runtime assistant ne doit être chargé sur l’accueil désactivé.")
     session_loader = ROOT / "assets" / "js" / "home-session-lazy-v24-5-1.js"
-    if home.count('/assets/js/home-session-lazy-v24-5-1.js?v=24.5.5"') != 1:
-        errors.append("index.html: loader session différé V24.5.5 attendu exactement une fois.")
+    if home.count('src="' + HOME_ASSETS["session"] + '"') != 1:
+        errors.append("index.html: loader session différé versionné attendu exactement une fois.")
     if not session_loader.exists():
         errors.append("Loader session accueil absent.")
     else:

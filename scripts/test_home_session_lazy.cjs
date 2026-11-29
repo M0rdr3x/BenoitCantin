@@ -6,7 +6,15 @@ const source = fs.readFileSync(path.join(__dirname, '../assets/js/home-session-l
 const target = "import('./v19-session.js?v=24.5.1')";
 assert.equal(source.split(target).length, 2);
 class Element {
-  constructor(account = false) { this.account = account; }
+  constructor(account = false) { this.account = account; this.events=new Map(); }
+  addEventListener(name, cb, options) {
+    assert.equal(this.account,true);assert.equal(options.capture,true);assert.equal(options.passive,true);
+    assert.ok(!this.events.has(name));this.events.set(name,cb);
+  }
+  removeEventListener(name, cb, capture) {
+    assert.equal(capture,true);assert.equal(this.events.get(name),cb);this.events.delete(name);
+  }
+  emit(name,target=this) { this.events.get(name)?.({target}); }
   closest(selector) {
     assert.equal(selector, '[data-sinjira-session-nav]');
     return this.account ? this : null;
@@ -16,6 +24,7 @@ function run(readyState, activeElement = null, online = true, visibilityState = 
   const events = new Map(), docEvents = new Map(), timers = new Map(), classes = new Set();
   let imports = 0;
   const navigator = {onLine: online};
+  const account = new Element(true), publicLink = new Element(false);
   const window = {
     addEventListener(name, cb) {
       if(!events.has(name))events.set(name,new Set());
@@ -30,26 +39,28 @@ function run(readyState, activeElement = null, online = true, visibilityState = 
   };
   const document = {
     readyState, activeElement, visibilityState,
+    querySelectorAll(selector) { assert.equal(selector,'[data-sinjira-session-nav]');return [account]; },
     documentElement: {classList: {toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }}},
     addEventListener(name, cb, options) {
-      if(name==='pointerdown'||name==='focusin')assert.equal(options.capture,true);
+      assert.ok(name!=='pointerdown'&&name!=='focusin','écouteur global interdit');
       docEvents.set(name,cb);
     },
     removeEventListener(name, cb, capture) {
-      if(name==='pointerdown'||name==='focusin')assert.equal(capture,true);
+      assert.ok(name!=='pointerdown'&&name!=='focusin','retrait global interdit');
       if(docEvents.get(name)===cb)docEvents.delete(name);
     }
   };
   vm.runInNewContext(source.replace(target, 'loadModule()'), {
     window, document, navigator, Element, loadModule: () => { imports++; return Promise.resolve(); }
   });
-  return {events, docEvents, timers, navigator, document, classes, imports: () => imports,
+  return {events, docEvents, timers, navigator, document, classes, account, publicLink, imports: () => imports,
     emit(name){for(const cb of [...(events.get(name)||[])])cb();},
     visible(value){document.visibilityState=value;docEvents.get('visibilitychange')?.();}};
 }
 function verifyLoaded(state) {
   assert.equal(state.imports(), 1);
   assert.equal(state.docEvents.size, 0);
+  assert.equal(state.account.events.size,0);
   assert.equal(state.events.has('load'), false);
   assert.equal(state.timers.size, 0);
   assert.equal(state.events.has('online'), true);
@@ -57,21 +68,22 @@ function verifyLoaded(state) {
 }
 for (const event of ['pointerdown','focusin']) {
   const early = run('interactive');
-  const callback = early.docEvents.get(event);
+  assert.equal(early.account.events.size,2);
+  assert.equal(early.publicLink.events.size,0);
   assert.equal(early.timers.size, 0);
-  callback({target: new Element(false)});
-  callback({target: null});
+  early.publicLink.emit(event);
+  early.account.emit(event,null);
   assert.equal(early.imports(), 0);
-  callback({target: new Element(true)});
-  callback({target: new Element(true)});
+  early.account.emit(event);
+  early.account.emit(event);
   verifyLoaded(early);
 }
 const late = run('interactive');
 late.document.readyState='complete';late.emit('load');
 assert.equal(late.timers.size, 1);
-late.docEvents.get('focusin')({target: new Element(false)});
+late.publicLink.emit('focusin');
 assert.equal(late.imports(), 0);
-late.docEvents.get('pointerdown')({target: new Element(true)});
+late.account.emit('pointerdown');
 verifyLoaded(late);
 const idle = run('complete');
 idle.timers.get(1)();
@@ -79,6 +91,7 @@ verifyLoaded(idle);
 verifyLoaded(run('interactive', new Element(true)));
 const offline = run('complete', null, false);
 assert.equal(offline.classes.has('offline'), true);
+offline.account.emit('focusin');assert.equal(offline.imports(),0);
 offline.navigator.onLine = true;
 offline.emit('online');
 assert.equal(offline.classes.has('offline'), false);

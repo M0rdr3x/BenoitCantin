@@ -705,6 +705,29 @@ def test_lightweight_project_cards(browser):
         ctx.close()
 
 
+def test_home_forced_colors(browser):
+    """Le repère de page courante ne dépend pas du halo ou du fond."""
+    context=browser.new_context(viewport={"width":390,"height":760},
+                                forced_colors="active",reduced_motion="reduce",
+                                service_workers="block")
+    try:
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        if not page.evaluate("()=>matchMedia('(forced-colors:active)').matches"):
+            return
+        for width in (390,1440):
+            page.set_viewport_size({"width":width,"height":760})
+            toggle=page.locator("[data-menu-toggle]")
+            if toggle.is_visible():
+                toggle.click()
+            current=page.locator('[data-main-nav] a[aria-current="page"]')
+            verify(current.count()==1 and current.is_visible(),"page courante absente en contraste forcé")
+            verify(current.evaluate("el=>getComputedStyle(el).textDecorationLine.includes('underline')"),
+                   "repère de page courante perdu en contraste forcé")
+    finally:
+        context.close()
+
+
 def test_static_personality(browser):
     """La signature de conception reste lisible sans runtime de présentation."""
     for js_enabled in (False, True):
@@ -780,6 +803,7 @@ def run():
             test_home_session_visibility(browser)
             test_touch_tablet_rendering(browser)
             test_lightweight_project_cards(browser)
+            test_home_forced_colors(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")
