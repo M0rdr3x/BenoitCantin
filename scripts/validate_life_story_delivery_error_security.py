@@ -19,6 +19,9 @@ REQUIRED = {
     'lecture bornée par flux': 'const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);',
     'refus dépassement en flux': 'if (!limited.ok) return errorResponse(req, 413);',
     'jeton strict 256 bits hex': '/^[a-f0-9]{64}$/',
+    'empreinte enregistrée conforme': "typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)",
+    'calcul SHA-256 du PDF': "const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));",
+    'refus PDF altéré': 'if (actualDigest !== record.sha256) return errorResponse(req, 410);',
     'comptage confirmé': "const { data: receipt, error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });",
     'refus résultat absent ou erreur': "countError !== null || !receipt || typeof receipt !== 'object' || Array.isArray(receipt)",
     'reçu associé au document': "receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'",
@@ -85,6 +88,9 @@ Deno.serve(async (req) => {
   try {
     const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);
     if (!limited.ok) return errorResponse(req, 413);
+    if (typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)) return errorResponse(req, 410);
+    const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    if (actualDigest !== record.sha256) return errorResponse(req, 410);
     const { data: receipt, error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
     if (countError !== null || !receipt || typeof receipt !== 'object' || Array.isArray(receipt)
         || receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean') {
@@ -105,6 +111,8 @@ Deno.serve(async (req) => {
             raise AssertionError('Le cas sain doit passer: ' + ' | '.join(clean))
 
         mutations = {
+            'empreinte ignorée': safe.replace('if (actualDigest !== record.sha256) return errorResponse(req, 410);', ''),
+            'algorithme modifié': safe.replace("digest('SHA-256', bytes)", "digest('SHA-1', bytes)"),
             'reçu ignoré': safe.replace('countError !== null || !receipt', 'countError !== null'),
             'document non vérifié': safe.replace('receipt.export_id !== link.export_id', 'false'),
             'type du reçu non vérifié': safe.replace("typeof receipt.all_recipients_downloaded !== 'boolean'", 'false'),
