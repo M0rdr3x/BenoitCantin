@@ -23,6 +23,13 @@ class RecoveryDrillSecurityTests(unittest.TestCase):
     def test_baseline_is_accepted(self) -> None:
         guard.validate_text(self.baseline)
 
+    def test_raw_auth_response_logging_is_rejected(self) -> None:
+        marker = '          if [ "$weak_code" -lt 400 ]; then'
+        self.assertIn(marker, self.baseline)
+        for command in ('cat /tmp/auth-weak.json', 'head -n 5 /tmp/auth-strong.json'):
+            with self.subTest(command=command):
+                self.assertRejected(self.baseline.replace(marker, marker + '\n            ' + command, 1))
+
     def test_mobile_checkout_reference_is_rejected(self) -> None:
         self.assertRejected(
             self.baseline.replace(
