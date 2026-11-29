@@ -47,17 +47,17 @@ def main()->int:
    errors.append(f'Commande non reliée à son panneau: {tab}')
   if f'id="admin-panel-{tab}" aria-labelledby="admin-tab-{tab}"' not in html:
    errors.append(f'Panneau non nommé: {tab}')
- for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.6', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.10'):
+ for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.6', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.11'):
   if marker not in html: errors.append(f'Accessibilité admin: {marker}')
  css=(ROOT/'assets/css/sinjira-admin-console-ux-v1.css').read_text('utf-8')
  if html.count('class="skip-link" href="#contenu"') != 1: errors.append('Lien d’évitement administratif absent ou dupliqué.')
  wrapper=(ROOT/'assets/js/sinjira-admin-console.js').read_text('utf-8')
- for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.9'"):
+ for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.10'"):
   if marker not in wrapper: errors.append(f'Identifiant technique du projet: {marker}')
  core=(ROOT/'assets/js/sinjira-admin-console-core.js').read_text('utf-8')
  for marker in ('canReplaceProjectDraft(f)', 'resetProjectDraft(f,false)', "form.elements.id.value=''", "form.elements.slug.value=''", 'rememberProjectDraft(f)'):
   if marker not in core: errors.append(f'Protection de la saisie projet: {marker}')
- for marker in ('const busyActionLists=new WeakSet()', 'async function confirmListAction(', 'if(busyActionLists.has(box))return', 'accepted=await confirmAction()', 'if(accepted!==true){busyActionLists.delete(box);return;}', 'dialog.returnValue===\'confirm\'', 'textContent=question', 'Opération non confirmée. Rechargez la page'):
+ for marker in ('const busyActionLists=new WeakSet()', 'async function confirmListAction(', 'if(busyActionLists.has(box)||!canWriteAdminData())return', 'accepted=await confirmAction()', 'if(accepted!==true){busyActionLists.delete(box);return;}', 'dialog.returnValue===\'confirm\'', 'textContent=question', 'Opération non confirmée. Rechargez la page'):
   if marker not in core: errors.append(f'Protection des décisions administratives: {marker}')
  if core.count('await confirmListAction(box,')!=4: errors.append('Quatre familles de décisions doivent demander confirmation.')
  for marker in ('data-admin-confirmation aria-labelledby="admin-confirmation-title"', 'aria-describedby="admin-confirmation-question"', 'method="dialog"', 'value="cancel" class="btn btn-secondary" autofocus', 'value="confirm"'):
@@ -72,6 +72,9 @@ def main()->int:
   if marker not in core: errors.append(f'Recherche locale: {marker}')
  for marker in ('captureAccessSelections(box)', 'configureAccessSelections(box,choices,completedUser)', '()=>loadUsers(id)', 'Choisir un projet', 'Choisir un niveau', 'restoreAdminListFocus(box,trigger)', 'doc.activeElement!==doc.body'):
   if marker not in core: errors.append(f'Attribution explicite et focus admin: {marker}')
+ for marker in ('watchProjectDraft(f)', "window.addEventListener('beforeunload',warnProjectUnload)", "window.removeEventListener('beforeunload',warnProjectUnload)", 'await requireSinjiraAdmin();startAdminChangeChannel();', "postMessage('change-possible')", 'if(!canWriteAdminData())return;', 'if(!canWriteAdminData()){busyActionLists.delete(box);return;}'):
+  if marker not in core: errors.append(f'Continuité administrative: {marker}')
+ if 'data-admin-stale-notice role="alert" hidden' not in html: errors.append('Avertissement inter-onglets absent.')
  for marker in ('data-project-mode role="status"', 'data-new-project disabled'):
   if marker not in html: errors.append(f'Commandes du projet: {marker}')
  for marker in ('min-height:44px','overflow-wrap:anywhere','@media(max-width:480px)', 'font-size:max(1rem,16px)', 'min-height:48px', 'grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))'):

@@ -4,12 +4,56 @@ const status=document.querySelector('[data-admin-status]');
 let projects=[];
 const busyForms=new WeakSet();
 const projectBaselines=new WeakMap();
+// Signal local sans identifiant, contenu, jeton ou stockage persistant.
+// Ce mécanisme est une précaution UX, pas un verrou transactionnel serveur.
+let adminChangeChannel=null,adminDataStale=false;
+function startAdminChangeChannel(){
+  if(adminChangeChannel||typeof BroadcastChannel!=='function')return;
+  try{
+    adminChangeChannel=new BroadcastChannel('sinjira-admin-console-change-v1');
+    adminChangeChannel.addEventListener('message',event=>{
+      if(event.data!=='change-possible')return;
+      adminDataStale=true;
+      const notice=document.querySelector('[data-admin-stale-notice]');
+      if(notice)notice.hidden=false;
+    });
+  }catch{adminChangeChannel=null;}
+}
+function publishAdminChange(){
+  try{adminChangeChannel?.postMessage('change-possible');}catch{}
+}
+function canWriteAdminData(){
+  if(!adminDataStale)return true;
+  setStatus(status,'Données possiblement modifiées dans un autre onglet. Vérifiez vos brouillons puis rechargez la page avant une nouvelle opération.','error');
+  return false;
+}
+let watchedProjectForm=null,projectUnloadAttached=false;
+function warnProjectUnload(event){
+  event.preventDefault();
+  event.returnValue='';
+}
+function syncProjectUnloadGuard(){
+  if(typeof window==='undefined'||!watchedProjectForm)return;
+  const form=watchedProjectForm;
+  const dirty=busyForms.has(form)||projectBaselines.get(form)!==projectDraftSnapshot(form);
+  if(dirty===projectUnloadAttached)return;
+  projectUnloadAttached=dirty;
+  if(dirty)window.addEventListener('beforeunload',warnProjectUnload);
+  else window.removeEventListener('beforeunload',warnProjectUnload);
+}
+function watchProjectDraft(form){
+  watchedProjectForm=form;
+  form.addEventListener('input',syncProjectUnloadGuard);
+  form.addEventListener('change',syncProjectUnloadGuard);
+  syncProjectUnloadGuard();
+}
 function projectDraftSnapshot(form){
   // Lire aussi les contrôles temporairement désactivés pendant la sauvegarde.
   return JSON.stringify(Array.from(form.elements).filter(el=>el.name).map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
 }
 function rememberProjectDraft(form){
   projectBaselines.set(form,projectDraftSnapshot(form));
+  syncProjectUnloadGuard();
   const mode=form.querySelector('[data-project-mode]');
   if(mode)mode.textContent=form.elements.id.value?'Modification d’un projet existant.':'Création d’un nouveau projet.';
 }
@@ -31,12 +75,14 @@ function beginForm(form){
   const controls=Array.from(form.elements),previous=controls.map(el=>el.disabled);
   controls.forEach(el=>{el.disabled=true;});
   form.setAttribute('aria-busy','true');
-  return ()=>{controls.forEach((el,i)=>{el.disabled=previous[i];});form.setAttribute('aria-busy','false');busyForms.delete(form);};
+  syncProjectUnloadGuard();
+  return ()=>{controls.forEach((el,i)=>{el.disabled=previous[i];});form.setAttribute('aria-busy','false');busyForms.delete(form);syncProjectUnloadGuard();};
 }
 async function saveForm(form,write,refresh,message){
+  if(!canWriteAdminData())return;
   const release=beginForm(form);if(!release)return;
   let saved=false;
-  try{setStatus(status,'Enregistrement en cours…','info');await write();saved=true;form.reset();await refresh();setStatus(status,message,'success');}
+  try{setStatus(status,'Enregistrement en cours…','info');try{await write();saved=true;}finally{publishAdminChange();}form.reset();await refresh();setStatus(status,message,'success');}
   catch(error){setStatus(status,saved?'Enregistrement confirmé, mais actualisation impossible. Rechargez la page avant une nouvelle opération.':(error?.message||'Enregistrement non confirmé. Vérifiez les données avant de réessayer.'),'error');}
   finally{release();}
 }
@@ -81,12 +127,13 @@ function restoreAdminListFocus(box,trigger){
   if(search&&!search.disabled&&search.getClientRects().length)search.focus({preventScroll:true});
 }
 async function confirmListAction(box,question,write,refresh,confirmAction=()=>requestAdminConfirmation(question)){
-  if(busyActionLists.has(box))return;
+  if(busyActionLists.has(box)||!canWriteAdminData())return;
   // Réserver la liste avant l'attente de la confirmation asynchrone.
   busyActionLists.add(box);
   let accepted=false;
   try{accepted=await confirmAction();}catch{}
   if(accepted!==true){busyActionLists.delete(box);return;}
+  if(!canWriteAdminData()){busyActionLists.delete(box);return;}
   const active=box.ownerDocument?.activeElement;
   const trigger=active&&box.contains(active)?active:null;
   const controls=Array.from(box.querySelectorAll('button,select'));
@@ -96,7 +143,7 @@ async function confirmListAction(box,question,write,refresh,confirmAction=()=>re
   let saved=false,refreshed=false;
   try{
     setStatus(status,'Opération en cours…','info');
-    await write();saved=true;
+    try{await write();saved=true;}finally{publishAdminChange();}
     await refresh();refreshed=true;
     setStatus(status,'Opération confirmée.','success');
   }catch{
@@ -265,6 +312,7 @@ async function loadProjects(){
 function bindProject(){
   const f=document.querySelector('[data-project-form]');
   rememberProjectDraft(f);
+  watchProjectDraft(f);
   const newProject=f.querySelector('[data-new-project]');
   if(newProject){
     newProject.disabled=false;
@@ -432,4 +480,4 @@ async function analytics(){
   const d=(await call('analytics')).analytics||{},box=document.querySelector('[data-admin-analytics]');
   box.innerHTML=Object.entries(d).map(([g,a])=>`<article class="admin-analytics-card"><h3>${escapeHtml(g)}</h3><dl><div><dt>Contributions</dt><dd>${a.count}</dd></div><div><dt>Joueurs moyens</dt><dd>${a.average_players??'—'}</dd></div><div><dt>Durée moyenne</dt><dd>${a.average_duration?`${a.average_duration} min`:'—'}</dd></div><div><dt>Note moyenne</dt><dd>${a.average_rating??'—'}</dd></div></dl></article>`).join('')||'<p>Aucune contribution.</p>';
 }
-(async()=>{try{await requireSinjiraAdmin();tabs();bindProject();bindUpload();bindPlaytest();bindExtension();await dashboard();await loadProjects();await Promise.all([loadDocs(),loadRequests(),loadUsers(),loadPlaytests(),loadExtensions(),loadGameReports(),analytics()]);setStatus(status,'Administration SINJIRA chargée.','success')}catch(x){if(x?.message!=='AUTH_REQUIRED'&&x?.message!=='ADMIN_REQUIRED')setStatus(status,x.message||'Erreur de chargement de l’administration.','error')}})();
+(async()=>{try{await requireSinjiraAdmin();startAdminChangeChannel();tabs();bindProject();bindUpload();bindPlaytest();bindExtension();await dashboard();await loadProjects();await Promise.all([loadDocs(),loadRequests(),loadUsers(),loadPlaytests(),loadExtensions(),loadGameReports(),analytics()]);setStatus(status,'Administration SINJIRA chargée.','success')}catch(x){if(x?.message!=='AUTH_REQUIRED'&&x?.message!=='ADMIN_REQUIRED')setStatus(status,x.message||'Erreur de chargement de l’administration.','error')}})();

@@ -3,8 +3,15 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-admin-console-core.js'),'utf8');
 const start=source.indexOf('const busyForms='),end=source.indexOf('async function requireSinjiraAdmin()',start);
 assert.ok(start>=0&&end>start);
-const messages=[];
-const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft,confirmListAction})',{status:{},setStatus:(n,m,k)=>messages.push({m,k})});
+const messages=[],windowListeners=new Map(),notice={hidden:true},broadcasts=[];
+let receive;
+class FixtureChannel{
+ constructor(name){assert.equal(name,'sinjira-admin-console-change-v1');}
+ addEventListener(name,fn){assert.equal(name,'message');receive=fn;}
+ postMessage(value){broadcasts.push(value);}
+}
+const fixtureWindow={addEventListener(k,v){windowListeners.set(k,v);},removeEventListener(k,v){assert.equal(windowListeners.get(k),v);windowListeners.delete(k);}};
+const api=vm.runInNewContext(source.slice(start,end)+'\n({beginForm,saveForm,rememberProjectDraft,canReplaceProjectDraft,resetProjectDraft,confirmListAction,watchProjectDraft,syncProjectUnloadGuard,startAdminChangeChannel})',{status:{},setStatus:(n,m,k)=>messages.push({m,k}),window:fixtureWindow,document:{querySelector(){return notice;}},BroadcastChannel:FixtureChannel});
 // Le wrapper doit générer le slug avant le gestionnaire de sauvegarde,
 // sans empêcher la validation du formulaire ni modifier un slug existant.
 const wrapper=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-admin-console.js'),'utf8');
@@ -33,6 +40,12 @@ assert.equal(fields.name.value,'Brouillon');assert.equal(fields.id.value,'fixtur
 assert.equal(api.canReplaceProjectDraft(editForm,()=>true),true);
 api.resetProjectDraft(editForm);assert.equal(fields.id.value,'');assert.equal(fields.slug.value,'');assert.match(mode.textContent,/Création/);
 assert.equal(api.canReplaceProjectDraft(editForm,()=>false),true);
+const draftEvents={};editForm.addEventListener=(k,fn)=>{draftEvents[k]=fn;};
+api.watchProjectDraft(editForm);assert.equal(windowListeners.has('beforeunload'),false);
+fields.name.value='Saisie';draftEvents.input();assert.equal(windowListeners.has('beforeunload'),true);
+let prevented=false;const leave={preventDefault(){prevented=true;}};windowListeners.get('beforeunload')(leave);assert.equal(prevented,true);
+api.resetProjectDraft(editForm);assert.equal(windowListeners.has('beforeunload'),false);
+api.startAdminChangeChannel();
 let resets=0,writes=0,finish;
 const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v;},reset(){resets++;}};
 (async()=>{
@@ -67,5 +80,14 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  const stale=list();await api.confirmListAction(stale,'fixture',async()=>{mutations++;},async()=>{throw Error('fixture');},()=>true);
  assert.match(messages.at(-1).m,/Opération confirmée, mais actualisation impossible/);assert.equal(stale.controls[0].disabled,true);
  assert.equal(stale['aria-busy'],'false');
+ assert.ok(broadcasts.length>0&&broadcasts.every(value=>value==='change-possible'));
+ receive({data:'unknown'});assert.equal(notice.hidden,true);
+ const interrupted=list();let otherAnswer;
+ const confirmation=api.confirmListAction(interrupted,'fixture',()=>{throw Error('mutation interdite');},refresh,()=>new Promise(r=>otherAnswer=r));
+ receive({data:'change-possible'});assert.equal(notice.hidden,false);
+ otherAnswer(true);await confirmation;
+ assert.match(messages.at(-1).m,/autre onglet/);
+ const before=writes;await api.saveForm(f,()=>{writes++;},async()=>{},'OK');assert.equal(writes,before);
+ await api.confirmListAction(list(),'fixture',write,refresh,()=>{throw Error('confirmation interdite');});assert.equal(mutations,2);
  console.log('OK formulaires admin : verrou, restauration, double soumission et distinction écriture/actualisation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
