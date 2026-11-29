@@ -71,7 +71,7 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  // Cycle de vie : un brouillon ou une archive ne peut pas être approuvé depuis la liste.
  const docStart=source.indexOf('function documentActions('),docEnd=source.indexOf('async function loadDocs()',docStart);
  assert.ok(docStart>=0&&docEnd>docStart);
- const docs=vm.runInNewContext(source.slice(docStart,docEnd)+'\n({documentActions,documentPresentation,documentAccessLabel,renderAdminDocument})',{escapeHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')});
+ const docs=vm.runInNewContext(source.slice(docStart,docEnd)+'\n({documentActions,documentPresentation,documentAccessLabel,documentDeclaredSize,renderAdminDocument})',{escapeHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')});
  for(const [state,expected] of [['draft',['archived']],['review',['approved','archived']],['approved',['archived']],['archived',[]],['unknown',[]]]){
    assert.deepEqual(Array.from(docs.documentActions(state)),expected);
    const html=docs.renderAdminDocument({id:'fixture',title:'<b>Fictif</b>',status:state,access_level:'tester'});
@@ -80,6 +80,10 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
    assert.equal(html.includes('data-state="archived"'),expected.includes('archived'));
    assert.ok(html.includes('Testeur approuvé'));
  }
+ assert.equal(docs.documentDeclaredSize(null),'Non renseignée');
+ assert.equal(docs.documentDeclaredSize(-1),'Non renseignée');
+ assert.equal(docs.documentDeclaredSize(2048),'2 Kio');
+ assert.equal(docs.documentDeclaredSize(1048576),'1 Mio');
  assert.equal(docs.documentPresentation('review')[0],'En révision');
  assert.equal(docs.documentAccessLabel('unknown'),'Niveau non reconnu');
  // Étapes de téléversement : contrat simulé, aucun fichier ni appel réel.

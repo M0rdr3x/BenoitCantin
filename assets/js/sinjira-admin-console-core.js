@@ -371,10 +371,16 @@ function documentAccessLabel(level){
     default:return 'Niveau non reconnu';
   }
 }
+function documentDeclaredSize(value){
+  if(typeof value!=='number'||!Number.isFinite(value)||value<=0)return 'Non renseignée';
+  const unit=value>=1048576?'Mio':value>=1024?'Kio':'octets';
+  const amount=unit==='Mio'?value/1048576:unit==='Kio'?value/1024:value;
+  return new Intl.NumberFormat('fr-CA',{maximumFractionDigits:1}).format(amount)+' '+unit;
+}
 function renderAdminDocument(d){
   const [label,help]=documentPresentation(d.status),access=documentAccessLabel(d.access_level);
   const actions=documentActions(d.status);
-  return `<article class="admin-management-row admin-document-row" data-list-status="${escapeHtml(d.status||'')}" data-list-search="${escapeHtml([d.title,d.projects?.name,d.version,d.status,label,d.access_level,access].filter(Boolean).join(' '))}"><div class="admin-document-copy"><strong>${escapeHtml(d.title)}</strong><span>${escapeHtml(d.projects?.name||'Projet non renseigné')} · v${escapeHtml(d.version||'—')}</span><span class="admin-document-state">${escapeHtml(label)}</span><span>Accès : ${escapeHtml(access)}</span><p>${escapeHtml(help)}</p></div><div class="admin-row-actions">${actions.map(action=>`<button class="btn btn-secondary btn-small" type="button" data-doc="${escapeHtml(d.id)}" data-state="${action}">${action==='approved'?'Approuver':'Archiver'}</button>`).join('')}</div></article>`;
+  return `<article class="admin-management-row admin-document-row" data-list-status="${escapeHtml(d.status||'')}" data-list-search="${escapeHtml([d.title,d.projects?.name,d.version,d.status,label,d.access_level,access,d.document_type].filter(Boolean).join(' '))}"><div class="admin-document-copy"><strong>${escapeHtml(d.title)}</strong><span>${escapeHtml(d.projects?.name||'Projet non renseigné')} · v${escapeHtml(d.version||'—')}</span><span class="admin-document-state">${escapeHtml(label)}</span><span>Accès : ${escapeHtml(access)}</span><span>Taille déclarée : ${escapeHtml(documentDeclaredSize(d.file_size_bytes))}</span><span>Type déclaré : ${escapeHtml(d.document_type||'Non renseigné')}</span><p>${escapeHtml(help)}</p></div><div class="admin-row-actions">${actions.map(action=>`<button class="btn btn-secondary btn-small" type="button" data-doc="${escapeHtml(d.id)}" data-state="${action}">${action==='approved'?'Approuver':'Archiver'}</button>`).join('')}</div></article>`;
 }
 async function loadDocs(){
   const rows=(await call('list_documents')).documents||[],box=document.querySelector('[data-admin-document-list]');
@@ -384,7 +390,7 @@ async function loadDocs(){
     const document_id=b.dataset.doc,nextStatus=b.dataset.state;
     const target=rows.find(d=>String(d.id)===document_id);
     if(!target||!documentActions(target.status).includes(nextStatus))return;
-    const question=nextStatus==='approved'?'Approuver « '+target.title+' » pour le niveau « '+documentAccessLabel(target.access_level)+' » ? Assurez-vous que le fichier et son public cible ont été vérifiés.':'Archiver « '+target.title+' » ? Le document ne sera plus publié. Le fichier n’est pas supprimé par cette opération.';
+    const question=nextStatus==='approved'?'Approuver « '+target.title+' » pour le niveau « '+documentAccessLabel(target.access_level)+' » ? Assurez-vous que le fichier et son public cible ont été vérifiés. Les métadonnées déclarées ne prouvent pas l’intégrité du fichier.':'Archiver « '+target.title+' » ? Le document ne sera plus publié. Le fichier n’est pas supprimé par cette opération.';
     await confirmListAction(box,question,
       ()=>call('set_document_status',{document_id,status:nextStatus}),async()=>{await loadDocs();await dashboard();});
   }));

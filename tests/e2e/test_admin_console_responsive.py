@@ -210,13 +210,17 @@ with sync_playwright() as p:
                 assert modal_page.locator("#admin-user-results").evaluate("el=>el.scrollWidth<=el.clientWidth+2")
                 # Cycle de vie documentaire rendu à partir de données fictives.
                 doc_helper=source[source.index("function documentActions("):source.index("async function loadDocs(")]
-                modal_page.evaluate("()=>{"+doc_helper+""";const escapeHtml=value=>{const n=document.createElement('div');n.textContent=String(value);return n.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#039;');};document.querySelector('[data-admin-panel="players"]').hidden=true;document.querySelector('[data-admin-panel="documents"]').hidden=false;const box=document.getElementById('admin-document-results');box.innerHTML=['draft','review','approved','archived'].map(status=>renderAdminDocument({id:status,title:'Document fictif '+ 'long'.repeat(35),version:'1.0',status,access_level:'tester'})).join('');}""")
+                modal_page.evaluate("()=>{"+doc_helper+""";const escapeHtml=value=>{const n=document.createElement('div');n.textContent=String(value);return n.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#039;');};document.querySelector('[data-admin-panel="players"]').hidden=true;document.querySelector('[data-admin-panel="documents"]').hidden=false;const box=document.getElementById('admin-document-results');box.innerHTML=['draft','review','approved','archived'].map(status=>renderAdminDocument({id:status,title:'Document fictif '+ 'long'.repeat(35),version:'1.0',status,access_level:'tester',file_size_bytes:2048,document_type:'Document fictif'})).join('');}""")
                 documents=modal_page.locator("#admin-document-results")
                 assert documents.locator('[data-state="approved"]').count()==1
                 assert documents.locator('[data-list-status="draft"] [data-state="approved"]').count()==0
                 assert documents.locator('[data-list-status="archived"] button').count()==0
                 assert documents.locator('[data-list-status="review"] .admin-document-state').inner_text()=="En révision"
-                assert documents.evaluate("""el=>el.scrollWidth<=el.clientWidth+2&&[...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)""")
+                assert "Taille déclarée : 2 Kio" in documents.locator('[data-list-status="review"]').inner_text()
+                dimensions=documents.evaluate("""el=>({width:el.clientWidth,scroll:el.scrollWidth,buttons:[...el.querySelectorAll('button')].map(b=>({name:b.textContent,height:b.getBoundingClientRect().height,width:b.getBoundingClientRect().width,minHeight:getComputedStyle(b).minHeight})),rows:[...el.querySelectorAll('article')].map(r=>({width:r.clientWidth,scroll:r.scrollWidth}))})""")
+                assert dimensions["scroll"]<=dimensions["width"]+2,(width,height,zoom,dimensions)
+                assert all(b["height"]>=47.5 and b["width"]>=43.5 for b in dimensions["buttons"]),(width,height,zoom,dimensions)
+                assert all(r["scroll"]<=r["width"]+2 for r in dimensions["rows"]),(width,height,zoom,dimensions)
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")

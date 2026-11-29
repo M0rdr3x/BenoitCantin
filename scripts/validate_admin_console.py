@@ -47,12 +47,12 @@ def main()->int:
    errors.append(f'Commande non reliée à son panneau: {tab}')
   if f'id="admin-panel-{tab}" aria-labelledby="admin-tab-{tab}"' not in html:
    errors.append(f'Panneau non nommé: {tab}')
- for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.7', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.14'):
+ for marker in ('href="#contenu"','id="contenu" tabindex="-1"','sinjira-admin-console-ux-v1.css?v=1.0.8', 'id="admin-sections" tabindex="-1"', 'href="#admin-sections"', 'sinjira-admin-console.js?v=4.0.15'):
   if marker not in html: errors.append(f'Accessibilité admin: {marker}')
  css=(ROOT/'assets/css/sinjira-admin-console-ux-v1.css').read_text('utf-8')
  if html.count('class="skip-link" href="#contenu"') != 1: errors.append('Lien d’évitement administratif absent ou dupliqué.')
  wrapper=(ROOT/'assets/js/sinjira-admin-console.js').read_text('utf-8')
- for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.13'"):
+ for marker in ("slug.type='hidden'", "if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value)", "import './sinjira-admin-console-core.js?v=4.0.14'"):
   if marker not in wrapper: errors.append(f'Identifiant technique du projet: {marker}')
  core=(ROOT/'assets/js/sinjira-admin-console-core.js').read_text('utf-8')
  for marker in ('canReplaceProjectDraft(f)', 'resetProjectDraft(f,false)', "form.elements.id.value=''", "form.elements.slug.value=''", 'rememberProjectDraft(f)'):
@@ -84,6 +84,9 @@ def main()->int:
  if 'data-document-upload-progress role="status"' not in html or 'aria-describedby="admin-document-upload-help"' not in html: errors.append('Étapes de téléversement non accessibles.')
  for marker in ('function documentActions(state)', "if(state==='review')return ['approved','archived']", 'documentActions(target.status).includes(nextStatus)', 'rows.map(renderAdminDocument)', 'documentAccessLabel(target.access_level)'):
   if marker not in core: errors.append(f'Cycle de vie documentaire: {marker}')
+ if 'min-height:48px!important' not in css: errors.append('Cibles tactiles des boutons historiques non restaurées.')
+ for marker in ('documentDeclaredSize(d.file_size_bytes)', 'Taille déclarée', 'Type déclaré', 'ne prouvent pas l’intégrité du fichier'):
+  if marker not in core: errors.append(f'Métadonnées documentaires: {marker}')
  for marker in ('data-project-mode role="status"', 'data-new-project disabled'):
   if marker not in html: errors.append(f'Commandes du projet: {marker}')
  for marker in ('min-height:44px','overflow-wrap:anywhere','@media(max-width:480px)', 'font-size:max(1rem,16px)', 'min-height:48px', 'grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))'):

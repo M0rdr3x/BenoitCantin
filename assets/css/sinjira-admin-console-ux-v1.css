@@ -108,3 +108,12 @@
 .admin-sinjira-page .admin-document-state{justify-self:start;border:1px solid currentColor;border-radius:8px;padding:4px 8px;font-weight:700;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .admin-sinjira-page .admin-document-row .admin-row-actions:empty{display:none}
 @media(max-width:560px){.admin-sinjira-page .admin-document-row{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-document-row .admin-row-actions{width:100%}}
+
+/* La feuille compte historique impose min-height:auto!important sur .btn-small.
+   Restaurer la cible tactile de 48 px uniquement dans la console privée. */
+.admin-sinjira-page .admin-console-layout .btn-small{box-sizing:border-box;min-height:48px!important;min-width:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;box-sizing:border-box;max-width:100%}
+.admin-sinjira-page .admin-document-copy>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.admin-sinjira-page .admin-document-row .admin-row-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%;width:100%}
+.admin-sinjira-page .admin-document-row .admin-row-actions:empty{display:none}
+@media(max-width:560px){.admin-sinjira-page .admin-document-row .admin-row-actions{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-document-row .admin-row-actions>.btn{width:100%}}
