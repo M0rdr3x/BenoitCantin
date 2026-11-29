@@ -127,6 +127,10 @@ def check():
             problems.append(f"{relative}: ancien lien Nova toujours présent dans le menu")
     if count < 50:
         problems.append(f"Seulement {count} pages équipées; couverture suspecte")
+    for route in ("", "romans/", "jeux/", "registre/", "communaute/"):
+        path = ROOT / ("projets/sinjira/" + route + "index.html")
+        if path.is_file() and path.read_text("utf-8").count('href="/assets/css/site-ux-sinjira-v1.css?v=1.0.3"') != 1:
+            problems.append(f"{path.relative_to(ROOT)}: version navigation publique non actualisée")
     home = (ROOT / "index.html").read_text("utf-8")
     if len(re.findall(r"<link\b[^>]*rel=[\"']stylesheet[\"']", home, re.I)) > 8:
         problems.append("Budget styles de l'accueil dépassé")
@@ -154,6 +158,14 @@ def check():
         ):
             if token not in css:
                 problems.append("CSS ergonomique: protection manquante " + token)
+        for token in (
+            'scroll-padding-block:8px', 'flex:0 0 auto',
+            '.main-nav a:focus-visible{outline-offset:-3px}',
+            '@media(forced-colors:active)', '.account-nav a[aria-current="page"]',
+            'text-decoration:underline;text-decoration-thickness:2px',
+        ):
+            if token not in css:
+                problems.append("Navigation accessible commune: " + token)
         for token in (
             '.sinjira-account-nav-frame.is-scrollable',
             '.sinjira-account-nav-arrow',

@@ -728,6 +728,55 @@ def test_home_forced_colors(browser):
         context.close()
 
 
+def test_shared_public_navigation(browser):
+    """Les cinq rubriques partagent un menu compact utilisable et sans JS."""
+    routes = ("projets/sinjira/", "projets/sinjira/romans/",
+              "projets/sinjira/jeux/", "projets/sinjira/registre/",
+              "projets/sinjira/communaute/")
+    for js_enabled in (False, True):
+        ctx=browser.new_context(viewport={"width":390,"height":360},
+                                java_script_enabled=js_enabled,forced_colors="active",
+                                reduced_motion="reduce",service_workers="block")
+        try:
+            ctx.route("**/*",lambda route: route.continue_()
+                      if urlparse(route.request.url).netloc==urlparse(BASE).netloc
+                      else route.abort())
+            page=ctx.new_page()
+            for path in routes:
+                response=page.goto(BASE+path,wait_until="load",timeout=30000)
+                verify(response is not None and response.ok, f"rubrique indisponible: {path}")
+                nav=page.locator("[data-main-nav]")
+                toggle=page.locator("[data-menu-toggle]")
+                current=nav.locator('a[aria-current="page"]')
+                verify(nav.locator("a").count()==7 and current.count()==1,
+                       f"navigation incomplète: {path}")
+                if js_enabled:
+                    page.wait_for_function("()=>document.documentElement.hasAttribute('data-sinjira-nav-initialized')")
+                    toggle.click()
+                verify(nav.is_visible(),f"menu indisponible: {path}, JS={js_enabled}")
+                if page.evaluate("()=>matchMedia('(forced-colors:active)').matches"):
+                    verify(current.evaluate("el=>getComputedStyle(el).textDecorationLine.includes('underline')"),
+                           f"repère courant perdu: {path}")
+                if js_enabled:
+                    page.keyboard.press("Tab")
+                    current.focus()
+                    # Le clavier a activé la modalité de focus ; le lien ne doit
+                    # pas déborder, même lorsque la navigation défile.
+                    verify(current.evaluate("el=>document.activeElement===el"),f"focus perdu: {path}")
+                    verify(nav.evaluate("el=>parseFloat(getComputedStyle(el).scrollPaddingTop)===8"),
+                           f"marge de défilement absente: {path}")
+                verify(nav.evaluate("""el=>[...el.querySelectorAll('a')].every(a=>{
+                    const r=a.getBoundingClientRect(),b=el.getBoundingClientRect();
+                    return r.height>=47.5&&r.left>=b.left-2&&r.right<=b.right+2;
+                })"""),f"cible tactile ou débordement: {path}")
+                if js_enabled:
+                    page.keyboard.press("Escape")
+                    verify(nav.is_hidden() and toggle.get_attribute("aria-expanded")=="false",
+                           f"fermeture clavier impossible: {path}")
+        finally:
+            ctx.close()
+
+
 def test_static_personality(browser):
     """La signature de conception reste lisible sans runtime de présentation."""
     for js_enabled in (False, True):
@@ -804,6 +853,7 @@ def run():
             test_touch_tablet_rendering(browser)
             test_lightweight_project_cards(browser)
             test_home_forced_colors(browser)
+            test_shared_public_navigation(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")

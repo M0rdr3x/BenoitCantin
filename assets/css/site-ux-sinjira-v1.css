@@ -229,3 +229,30 @@ body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:focus-visible
   body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .account-nav-scroll{grid-column:1/-1;grid-row:1}
   body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .sinjira-account-nav-arrow{grid-row:2;width:100%;margin-top:0;min-height:48px}
 }
+
+/* Navigation commune V1 : les liens ne doivent ni rétrécir dans le menu
+ * compact ni perdre leur contour lorsque la zone défile. */
+@media(max-width:1020px){
+  body[data-sinjira-ux="v1"] .main-nav{
+    box-sizing:border-box;min-width:0;max-width:100%;flex-wrap:nowrap;
+  }
+  body[data-sinjira-ux="v1"] .main-nav a{
+    box-sizing:border-box;min-width:0;max-width:100%;flex:0 0 auto;
+    white-space:normal;overflow-wrap:anywhere;
+  }
+  html[data-sinjira-nav-ready] body[data-sinjira-ux="v1"] .main-nav.open{
+    scroll-padding-block:8px;
+  }
+  body[data-sinjira-ux="v1"] .main-nav a:focus-visible{outline-offset:-3px}
+}
+/* Le lien courant doit rester reconnaissable lorsque le système remplace
+ * les couleurs et supprime les ombres. */
+@media(forced-colors:active){
+  body[data-sinjira-ux="v1"] .main-nav a[aria-current="page"],
+  body[data-sinjira-ux="v1"] .account-nav a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body[data-sinjira-ux="v1"] :is(.main-nav,.account-nav) a:focus-visible{
+    outline:3px solid Highlight;
+  }
+}
