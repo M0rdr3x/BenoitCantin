@@ -101,3 +101,10 @@
 .admin-sinjira-page .admin-access-form label{display:grid;gap:5px;min-width:0;max-width:100%;flex:1 1 10rem;overflow-wrap:anywhere}
 .admin-sinjira-page .admin-access-form select{width:100%}
 @media(max-width:560px){.admin-sinjira-page .admin-access-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}.admin-sinjira-page .admin-access-form .btn{width:100%}}
+
+/* Cycle de vie documentaire : statut textuel, public cible et actions séparés. */
+.admin-sinjira-page .admin-document-copy{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-copy p{margin:0;line-height:1.5}
+.admin-sinjira-page .admin-document-state{justify-self:start;border:1px solid currentColor;border-radius:8px;padding:4px 8px;font-weight:700;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-row .admin-row-actions:empty{display:none}
+@media(max-width:560px){.admin-sinjira-page .admin-document-row{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-document-row .admin-row-actions{width:100%}}

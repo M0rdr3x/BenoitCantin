@@ -208,6 +208,15 @@ with sync_playwright() as p:
                 modal_page.evaluate("()=>{const old=document.querySelector('[data-grant=a]');document.querySelector('#admin-user-results-sort').focus();fixtureRestore(old);}")
                 assert modal_page.locator("#admin-user-results-sort").evaluate("el=>document.activeElement===el")
                 assert modal_page.locator("#admin-user-results").evaluate("el=>el.scrollWidth<=el.clientWidth+2")
+                # Cycle de vie documentaire rendu à partir de données fictives.
+                doc_helper=source[source.index("function documentActions("):source.index("async function loadDocs(")]
+                modal_page.evaluate("()=>{"+doc_helper+""";const escapeHtml=value=>{const n=document.createElement('div');n.textContent=String(value);return n.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#039;');};document.querySelector('[data-admin-panel="players"]').hidden=true;document.querySelector('[data-admin-panel="documents"]').hidden=false;const box=document.getElementById('admin-document-results');box.innerHTML=['draft','review','approved','archived'].map(status=>renderAdminDocument({id:status,title:'Document fictif '+ 'long'.repeat(35),version:'1.0',status,access_level:'tester'})).join('');}""")
+                documents=modal_page.locator("#admin-document-results")
+                assert documents.locator('[data-state="approved"]').count()==1
+                assert documents.locator('[data-list-status="draft"] [data-state="approved"]').count()==0
+                assert documents.locator('[data-list-status="archived"] button').count()==0
+                assert documents.locator('[data-list-status="review"] .admin-document-state').inner_text()=="En révision"
+                assert documents.evaluate("""el=>el.scrollWidth<=el.clientWidth+2&&[...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)""")
         finally:
             modal_context.close()
         print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")

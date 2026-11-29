@@ -68,6 +68,20 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  await api.saveForm(upload,()=>{throw Error('écriture hors ligne');},async()=>{},'OK');assert.match(messages.at(-1).m,/hors connexion/);assert.equal(uploadFields[0].value,'Titre conservé');
  fixtureNavigator.onLine=true;await api.saveForm(upload,async()=>{throw Error('fixture');},async()=>{},'OK');assert.equal(uploadFields[0].value,'Titre conservé');assert.match(messages.at(-1).m,/saisie est conservée/);assert.equal(windowListeners.has('beforeunload'),true);
  await api.saveForm(upload,async()=>{},async()=>{},'OK');assert.equal(uploadFields[0].value,'');assert.equal(draftNotice.hidden,true);assert.equal(windowListeners.has('beforeunload'),false);
+ // Cycle de vie : un brouillon ou une archive ne peut pas être approuvé depuis la liste.
+ const docStart=source.indexOf('function documentActions('),docEnd=source.indexOf('async function loadDocs()',docStart);
+ assert.ok(docStart>=0&&docEnd>docStart);
+ const docs=vm.runInNewContext(source.slice(docStart,docEnd)+'\n({documentActions,documentPresentation,documentAccessLabel,renderAdminDocument})',{escapeHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')});
+ for(const [state,expected] of [['draft',['archived']],['review',['approved','archived']],['approved',['archived']],['archived',[]],['unknown',[]]]){
+   assert.deepEqual(Array.from(docs.documentActions(state)),expected);
+   const html=docs.renderAdminDocument({id:'fixture',title:'<b>Fictif</b>',status:state,access_level:'tester'});
+   assert.ok(html.includes('&lt;b&gt;Fictif&lt;/b&gt;')&&!html.includes('<b>Fictif</b>'));
+   assert.equal(html.includes('data-state="approved"'),expected.includes('approved'));
+   assert.equal(html.includes('data-state="archived"'),expected.includes('archived'));
+   assert.ok(html.includes('Testeur approuvé'));
+ }
+ assert.equal(docs.documentPresentation('review')[0],'En révision');
+ assert.equal(docs.documentAccessLabel('unknown'),'Niveau non reconnu');
  // Étapes de téléversement : contrat simulé, aucun fichier ni appel réel.
  const uploadStart=source.indexOf('async function performDocumentUpload('),uploadEnd=source.indexOf('function bindUpload()',uploadStart);
  assert.ok(uploadStart>=0&&uploadEnd>uploadStart);

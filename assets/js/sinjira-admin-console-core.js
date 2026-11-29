@@ -184,7 +184,7 @@ async function confirmListAction(box,question,write,refresh,confirmAction=()=>re
 // appel réseau ou remplacement de nœud : les verrous et sélections restent intacts.
 const boundAdminFilters=new WeakSet();
 const adminFilterState=new WeakMap();
-const adminStatusLabels={active:'Actif',development:'En développement',testing:'En test',draft:'Brouillon',archived:'Archivé',approved:'Approuvé',pending:'En attente',refused:'Refusé',open:'Ouvert',closed:'Fermé',finished:'Terminé',cancelled:'Annulé',owner:'Propriétaire',account:'Autre compte',idea:'Idée'};
+const adminStatusLabels={active:'Actif',development:'En développement',testing:'En test',draft:'Brouillon',review:'En révision',archived:'Archivé',approved:'Approuvé',pending:'En attente',refused:'Refusé',open:'Ouvert',closed:'Fermé',finished:'Terminé',cancelled:'Annulé',owner:'Propriétaire',account:'Autre compte',idea:'Idée'};
 function normalizeAdminFilter(value){
   return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr-CA').trim();
 }
@@ -346,15 +346,46 @@ function bindProject(){
   f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const fd=new FormData(f),obj=Object.fromEntries(fd.entries());obj.allow_tester_requests=f.elements.allow_tester_requests.checked;
     await saveForm(f,()=>call('save_project',{project:obj}),async()=>{resetProjectDraft(f,false);await loadProjects();await dashboard();},'Projet enregistré.');})
 }
+// Un brouillon peut provenir d'un transfert interrompu : ne pas le publier
+// depuis la liste. Cette garde UX ne remplace pas la vérification serveur.
+function documentActions(state){
+  if(state==='review')return ['approved','archived'];
+  if(state==='draft'||state==='approved')return ['archived'];
+  return [];
+}
+function documentPresentation(state){
+  switch(state){
+    case 'draft':return ['Brouillon','Téléversement à vérifier. Ne publiez pas une fiche de transfert interrompu.'];
+    case 'review':return ['En révision','Vérifiez le document et son public cible avant de l’approuver.'];
+    case 'approved':return ['Approuvé','Visible aux comptes autorisés selon le niveau d’accès.'];
+    case 'archived':return ['Archivé','Non publié. Une remise en service nécessite une vérification du fichier.'];
+    default:return ['Statut inconnu','Aucune décision disponible pour ce statut.'];
+  }
+}
+function documentAccessLabel(level){
+  switch(level){
+    case 'account':return 'Compte joueur';
+    case 'player':return 'Joueur approuvé';
+    case 'tester':return 'Testeur approuvé';
+    case 'admin':return 'Administration';
+    default:return 'Niveau non reconnu';
+  }
+}
+function renderAdminDocument(d){
+  const [label,help]=documentPresentation(d.status),access=documentAccessLabel(d.access_level);
+  const actions=documentActions(d.status);
+  return `<article class="admin-management-row admin-document-row" data-list-status="${escapeHtml(d.status||'')}" data-list-search="${escapeHtml([d.title,d.projects?.name,d.version,d.status,label,d.access_level,access].filter(Boolean).join(' '))}"><div class="admin-document-copy"><strong>${escapeHtml(d.title)}</strong><span>${escapeHtml(d.projects?.name||'Projet non renseigné')} · v${escapeHtml(d.version||'—')}</span><span class="admin-document-state">${escapeHtml(label)}</span><span>Accès : ${escapeHtml(access)}</span><p>${escapeHtml(help)}</p></div><div class="admin-row-actions">${actions.map(action=>`<button class="btn btn-secondary btn-small" type="button" data-doc="${escapeHtml(d.id)}" data-state="${action}">${action==='approved'?'Approuver':'Archiver'}</button>`).join('')}</div></article>`;
+}
 async function loadDocs(){
   const rows=(await call('list_documents')).documents||[],box=document.querySelector('[data-admin-document-list]');
-  box.innerHTML=rows.map(d=>`<article class="admin-management-row" data-list-status="${escapeHtml(d.status||'')}"><div><strong>${escapeHtml(d.title)}</strong><span>${escapeHtml(d.projects?.name||'')} · v${escapeHtml(d.version)} · ${escapeHtml(d.access_level)} · ${escapeHtml(d.status)}</span></div><div class="admin-row-actions">${d.status!=='approved'?`<button class="btn btn-secondary btn-small" data-doc="${d.id}" data-state="approved">Approuver</button>`:''}${d.status!=='archived'?`<button class="btn btn-secondary btn-small" data-doc="${d.id}" data-state="archived">Archiver</button>`:''}</div></article>`).join('')||'<p>Aucun document.</p>';
+  box.innerHTML=rows.map(renderAdminDocument).join('')||'<p>Aucun document.</p>';
   applyAdminListFilter(box);
   box.querySelectorAll('[data-doc]').forEach(b=>b.addEventListener('click',async()=>{
-    const document_id=b.dataset.doc, nextStatus=b.dataset.state;
+    const document_id=b.dataset.doc,nextStatus=b.dataset.state;
     const target=rows.find(d=>String(d.id)===document_id);
-    if(!target||!['approved','archived'].includes(nextStatus))return;
-    await confirmListAction(box,(nextStatus==='approved'?'Approuver':'Archiver')+' le document « '+target.title+' » ?',
+    if(!target||!documentActions(target.status).includes(nextStatus))return;
+    const question=nextStatus==='approved'?'Approuver « '+target.title+' » pour le niveau « '+documentAccessLabel(target.access_level)+' » ? Assurez-vous que le fichier et son public cible ont été vérifiés.':'Archiver « '+target.title+' » ? Le document ne sera plus publié. Le fichier n’est pas supprimé par cette opération.';
+    await confirmListAction(box,question,
       ()=>call('set_document_status',{document_id,status:nextStatus}),async()=>{await loadDocs();await dashboard();});
   }));
 }
