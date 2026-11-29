@@ -31,12 +31,12 @@ def main():
         'enregistrer mes informations personnelles','annuler les modifications',
         'value="woman"','value="man"','value="non_binary"','value="other"','value="prefer_not_to_say"',
         'value="single"','value="partnered"','value="engaged"','value="married"','value="separated"','value="divorced"','value="widowed"',
-        'sinjira-private-profile-v24-5-23.js?v=24.5.24'
+        'sinjira-private-profile-v24-5-23.js?v=24.5.25'
     ]:
         if marker not in pl: errors.append(f'Page Profil incomplète: {marker}')
     for marker in ('data-private-profile-form method="post"', 'id="contenu" tabindex="-1"', '<button disabled class="btn btn-primary" data-private-profile-save'):
         if marker not in pl: errors.append(f'Verrou initial ou accessibilité absent: {marker}')
-    for marker in ('const submitted=payload();', "rpc('private_profile_save',submitted)", 'if(busy||!ready||refreshrequired)return;', 'refreshrequired=true;'):
+    for marker in ('const submitted=payload();', "rpc('private_profile_save',submitted)", 'if(busy||!ready||refreshrequired)return;', 'refreshrequired=true;', 'navigator.online===false', 'active===previousfocus'):
         if marker not in jl: errors.append(f'Protection saisie absente: {marker}')
     if jl.find('const submitted=payload();') > jl.find("setstatus(status,'enregistrement sécurisé en cours"):
         errors.append('La saisie doit être capturée avant le verrou du formulaire.')

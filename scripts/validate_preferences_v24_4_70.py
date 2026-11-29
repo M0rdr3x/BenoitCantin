@@ -70,7 +70,7 @@ def main():
         'allowedFields[table].has(el.name)', "select('user_id').maybeSingle()", "result.data?.user_id!==user.id",
         '.insert({user_id:user.id,...payload})',
         ".update({...payload,updated_at:new Date().toISOString()}).eq('user_id',user.id)",
-        'let exists=Boolean(data)'
+        'let exists=Boolean(data)', 'navigator.onLine===false', 'syncUnloadGuard()', "window.addEventListener('beforeunload',warnExit)", "window.removeEventListener('beforeunload',warnExit)"
     ],'runtime préférences')
     forbid(js,['.upsert(', 'user_id:user.id,...payload,updated_at'], 'runtime préférences')
 
@@ -84,7 +84,7 @@ def main():
 
     require(page,[
         'settings-v70', '<noscript>', 'id="contenu" tabindex="-1"',
-        'v24-preferences.js?v=24.4.72',
+        'v24-preferences.js?v=24.4.73',
         'method="post" inert aria-busy="true"',
         'type="submit" disabled>Enregistrer la confidentialité',
         'type="submit" disabled>Enregistrer les notifications',

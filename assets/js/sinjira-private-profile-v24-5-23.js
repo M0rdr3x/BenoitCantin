@@ -119,6 +119,10 @@ if(form){
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     if(busy||!ready||refreshRequired)return;
+    if(navigator.onLine===false){
+      setStatus(status,'Enregistrement non lancé : connexion Internet indisponible. Votre saisie est conservée dans cet onglet. Réessayez après reconnexion.','info');return;
+    }
+    const previousFocus=document.activeElement;
     // FormData exclut les champs désactivés : capturer la saisie AVANT le verrou.
     const submitted=payload();
     setBusy(true);
@@ -140,7 +144,11 @@ if(form){
       setStatus(status,confirmed?'Informations enregistrées, mais leur relecture a échoué. Rechargez la page avant toute autre modification.':'Enregistrement non confirmé. Vos champs sont conservés; rechargez la page pour vérifier le résultat avant de réessayer.','error');
     }finally{
       setBusy(false);
-      status?.focus();
+      // Une réponse tardive ne doit pas interrompre une autre interaction.
+      const active=document.activeElement;
+      if(!active||active===document.body||active===document.documentElement||active===previousFocus){
+        status?.focus({preventScroll:true});
+      }
     }
   });
 }

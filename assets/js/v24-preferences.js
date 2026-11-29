@@ -62,17 +62,34 @@ async function bind(table,formSel,statusSel){
   setDisabled(form,!ready);
   if(ready)setStatus(status,'Préférences chargées.','info');
   let saved=JSON.stringify(formPayload(form,table));
+  // Prévenir une sortie accidentelle uniquement pendant une saisie non sauvegardée.
+  // Aucun contenu de formulaire n'est stocké hors de cet onglet.
+  let unloadGuard=false;
+  const dirty=()=>JSON.stringify(formPayload(form,table))!==saved;
+  const warnExit=event=>{event.preventDefault();event.returnValue='';};
+  function syncUnloadGuard(){
+    const needed=busy||dirty();
+    if(needed===unloadGuard)return;
+    unloadGuard=needed;
+    if(needed)window.addEventListener('beforeunload',warnExit);
+    else window.removeEventListener('beforeunload',warnExit);
+  }
   form.addEventListener('input',()=>{
     if(!busy&&ready)setStatus(status,JSON.stringify(formPayload(form,table))===saved?
       'Aucune modification en attente.':'Modifications non enregistrées.','info');
+    if(ready)syncUnloadGuard();
   });
   form.addEventListener('submit',async e=>{
     e.preventDefault();
     if(busy)return;
     if(!ready){setStatus(status,'Enregistrement temporairement indisponible tant que le serveur n’est pas synchronisé.','info');return}
+    if(navigator.onLine===false){
+      setStatus(status,'Enregistrement non lancé : connexion Internet indisponible. Votre saisie est conservée dans cet onglet. Réessayez après reconnexion.','info');return;
+    }
     const payload=formPayload(form,table);
     const snapshot=JSON.stringify(payload);
     busy=true;
+    syncUnloadGuard();
     setDisabled(form,true);
     form.setAttribute('aria-busy','true');
     setStatus(status,'Enregistrement en cours…','info');
@@ -105,6 +122,7 @@ async function bind(table,formSel,statusSel){
       busy=false;
       form.setAttribute('aria-busy','false');
       setDisabled(form,!ready);
+      syncUnloadGuard();
     }
   });
 }

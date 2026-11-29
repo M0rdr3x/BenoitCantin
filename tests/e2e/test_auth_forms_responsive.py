@@ -348,7 +348,20 @@ def assert_preferences_save_feedback(browser):
         checkbox=form.locator('[name="public_profile"]')
         status=page.locator("[data-privacy-settings-status]")
         page.wait_for_function("() => !document.querySelector('form').inert")
+        page.evaluate("""() => {
+          window.exitGuards=new Set();
+          const add=window.addEventListener.bind(window),remove=window.removeEventListener.bind(window);
+          window.addEventListener=(name,fn,...args)=>{if(name==='beforeunload')window.exitGuards.add(fn);return add(name,fn,...args)};
+          window.removeEventListener=(name,fn,...args)=>{if(name==='beforeunload')window.exitGuards.delete(fn);return remove(name,fn,...args)};
+          Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+        }""")
         checkbox.check()
+        assert_ok(page.evaluate("window.exitGuards.size")==1,"saisie non protégée avant sortie")
+        button.click()
+        assert_ok(page.evaluate("window.writes.length")==0 and checkbox.is_checked(),"écriture ou perte de saisie hors ligne")
+        assert_ok("non lancé" in status.inner_text(),"coupure non expliquée")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true});window.dispatchEvent(new Event('online'))")
+        assert_ok(page.evaluate("window.writes.length")==0,"enregistrement automatique après reconnexion")
         button.click()
         page.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
         assert_ok(page.evaluate("window.writes.length")==1,"double soumission")
@@ -375,6 +388,7 @@ def assert_preferences_save_feedback(browser):
         page.evaluate("window.pending.shift().resolve({data:{user_id:'fixture-user'},error:null})")
         page.wait_for_function("() => !document.querySelector('button').disabled")
         assert_ok("enregistrées dans votre compte" in status.inner_text(),"confirmation après zéro ligne absente")
+        assert_ok(page.evaluate("window.exitGuards.size")==0,"garde de sortie conservée après sauvegarde")
         assert_ok(page.evaluate("window.writes.every(w=>w.key==='user_id'&&w.id==='fixture-user'&&!('allow_ai_personal_data' in w.payload))"),"périmètre d’écriture modifié")
         page.goto(urljoin(BASE,"preferences-test.html?session-error"),wait_until="domcontentloaded")
         page.wait_for_function("document.querySelector('form').getAttribute('aria-busy')==='false'")
