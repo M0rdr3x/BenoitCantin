@@ -80,8 +80,8 @@ select is((select count(*)::int from storage.objects
     and name in ('10000000-0000-4000-8000-000000000001/acl-contract-a.webp',
                  '10000000-0000-4000-8000-000000000002/acl-contract-b.webp')),
   0,'le rôle anonyme ne peut lire les métadonnées privées synthétiques');
-select throws_ok($insert into storage.objects(bucket_id,name)
-  values ('sinjira-character-sources','10000000-0000-4000-8000-000000000001/acl-contract-anon.webp')$,
+select throws_ok($$insert into storage.objects(bucket_id,name)
+  values ('sinjira-character-sources','10000000-0000-4000-8000-000000000001/acl-contract-anon.webp')$$,
   '42501',null,'le rôle anonyme ne peut écrire dans le compartiment privé');
 reset role;
 
