@@ -33,18 +33,25 @@ def inspect(source: str) -> list[str]:
     if not source.split(prefix, 1)[1].startswith(object_source + "};"):
         errors.append("Shared CORS header object is not closed.")
 
+    # Deliberately accept only the reviewed literal header object. Reject
+    # computed properties, spreads, alternate casing and unexpected headers.
+    actual: dict[str, str] = {}
+    lines = [line.strip() for line in object_source.splitlines()
+             if line.strip() and not line.lstrip().startswith("//")]
+    for i, line in enumerate(lines):
+        match = re.fullmatch(r"'([A-Za-z0-9-]+)'\s*:\s*'([^'\\]*)'(,?)", line)
+        if not match or (i < len(lines) - 1 and not match.group(3)):
+            errors.append("Shared headers must contain only reviewed literal entries")
+            continue
+        key, value = match.group(1), match.group(2)
+        if key in actual or key not in HEADERS:
+            errors.append("Duplicate or unexpected shared header")
+            continue
+        actual[key] = value
     for key, expected in HEADERS.items():
-        matches = re.findall(
-            rf"(?m)^\s*'{re.escape(key)}'\s*:\s*'([^']*)'\s*,?\s*$",
-            object_source,
-        )
-        if matches != [expected]:
-            errors.append(f"{key}: missing, duplicate or insecure value")
+        if actual.get(key) != expected:
+            errors.append(f"{key}: missing or insecure value")
 
-    if re.search(r"Access-Control-Allow-Origin['\"]\s*:\s*['\"]\*", object_source):
-        errors.append("Wildcard CORS origin is forbidden")
-    if re.search(r"'(?:Cache-Control|Pragma|Referrer-Policy)'[\s\S]*?\n\s*\.\.\.", object_source):
-        errors.append("Shared headers may not be overwritten with a spread")
     if "export function json(data: unknown, status = 200)" not in source:
         errors.append("Expected shared JSON response helper is missing")
     if "new Response(JSON.stringify(data)" not in source:
@@ -73,6 +80,21 @@ def self_test(source: str) -> None:
         "JSON headers bypass": source.replace("headers: { ...corsHeaders, 'Content-Type'", "headers: { 'Content-Type'"),
         "duplicate conflicting cache": source.replace("  'Pragma': 'no-cache',", "  'Cache-Control': 'public',\n  'Pragma': 'no-cache',"),
     }
+    anchor = "  'Pragma': 'no-cache',"
+    for label, entry in {
+        "alternate casing": "  'cache-control': 'public',",
+        "alternate quoting": '  "Cache-Control": "public",',
+        "computed property": "  ['Cache-Control']: 'public',",
+        "unexpected header": "  'Access-Control-Allow-Credentials': 'true',",
+        "spread before headers": "  ...unexpectedHeaders,",
+        "spread after headers": "  ...unexpectedHeaders,",
+    }.items():
+        if label == "spread before headers":
+            mutants[label] = source.replace("export const corsHeaders = {", "export const corsHeaders = {\n" + entry, 1)
+        elif label == "spread after headers":
+            mutants[label] = source.replace("  'Referrer-Policy': 'no-referrer'", "  'Referrer-Policy': 'no-referrer',\n" + entry, 1)
+        else:
+            mutants[label] = source.replace(anchor, entry + "\n" + anchor, 1)
     for label, mutant in mutants.items():
         if mutant == source or not inspect(mutant):
             raise AssertionError("Regression not detected: " + label)
