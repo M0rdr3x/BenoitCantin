@@ -103,10 +103,12 @@ Deno.serve(async (req) => {
 
     const { data: record, error: exportError } = await service
       .from('life_story_exports')
-      .select('status,storage_bucket,storage_path,audience')
+      .select('status,storage_bucket,storage_path,audience,sha256')
       .eq('id', link.export_id)
       .maybeSingle();
     if (exportError || !record || !['generated', 'delivered'].includes(record.status) || record.storage_bucket !== 'sinjira-life-story-exports' || !record.storage_path) return errorResponse(req);
+
+    if (typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)) return errorResponse(req, 410);
 
     const { data: file, error: downloadError } = await service.storage.from('sinjira-life-story-exports').download(record.storage_path);
     if (downloadError || !file) return errorResponse(req, 410);
@@ -114,6 +116,9 @@ Deno.serve(async (req) => {
 
     const bytes = await file.arrayBuffer();
     if (bytes.byteLength <= 0 || bytes.byteLength > MAX_PDF_BYTES || !hasPdfSignature(bytes)) return errorResponse(req, 410);
+
+    const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    if (actualDigest !== record.sha256) return errorResponse(req, 410);
 
     const { data: receipt, error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
     if (countError !== null || !receipt || typeof receipt !== 'object' || Array.isArray(receipt)
