@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Recette HTML/CSS administrative locale, sans session ni données privées."""
 import os
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from playwright.sync_api import sync_playwright
 
@@ -88,6 +89,39 @@ with sync_playwright() as p:
             })""")
             assert not state["overflow"] and state["labels"],(width,state)
             assert all(t["h"]>=47.5 and t["w"]>=44 for t in state["targets"]),(width,state)
-        print(f"OK {ENGINE}: console, licences et précommandes administratives 240–1440px, sans session.")
+        # Exécuter uniquement la fonction de dialogue officielle dans une page
+        # isolée : scripts applicatifs et trafic externe bloqués.
+        modal_context=browser.new_context(service_workers="block")
+        try:
+            modal_context.route("**/*",lambda route: route.continue_() if urlparse(route.request.url).hostname in {"127.0.0.1","localhost"} and route.request.resource_type!="script" else route.abort())
+            modal_page=modal_context.new_page()
+            source=(Path(__file__).resolve().parents[2]/"assets/js/sinjira-admin-console-core.js").read_text("utf-8")
+            helper=source[source.index("let adminConfirmationPending=false;"):source.index("async function confirmListAction(")]
+            for width,height,zoom in ((240,420,"100%"),(320,760,"200%"),(390,360,"100%"),(1440,844,"100%")):
+                modal_page.set_viewport_size({"width":width,"height":height})
+                response=modal_page.goto(urljoin(BASE,"admin/sinjira/"),wait_until="load",timeout=30000)
+                assert response and response.ok
+                modal_page.evaluate("(zoom)=>document.documentElement.style.fontSize=zoom",zoom)
+                trigger=modal_page.locator(".admin-sections-jump")
+                dialog=modal_page.locator("[data-admin-confirmation]")
+                assert dialog.is_hidden()
+                trigger.focus()
+                modal_page.evaluate("()=>{"+helper+";window.fixtureConfirm=requestAdminConfirmation;window.fixtureAnswer='pending';fixtureConfirm('Document fictif — '+ 'identifiant'.repeat(20)).then(v=>window.fixtureAnswer=v);}")
+                dialog.wait_for(state="visible")
+                assert dialog.locator('[value="cancel"]').evaluate("el=>document.activeElement===el")
+                state=dialog.evaluate("""el=>{const r=el.getBoundingClientRect();return {inside:r.left>=-2&&r.right<=innerWidth+2&&r.top>=-2&&r.bottom<=innerHeight+2,overflow:el.scrollWidth>el.clientWidth+2,targets:[...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)};}""")
+                assert state["inside"] and not state["overflow"] and state["targets"],(width,height,zoom,state)
+                assert modal_page.evaluate("()=>fixtureConfirm('Deuxième opération')") is False
+                modal_page.keyboard.press("Escape")
+                modal_page.wait_for_function("window.fixtureAnswer===false")
+                assert trigger.evaluate("el=>document.activeElement===el")
+                modal_page.evaluate("()=>{window.fixtureAnswer='pending';fixtureConfirm('Confirmation fictive').then(v=>window.fixtureAnswer=v);}")
+                dialog.locator('[value="confirm"]').click()
+                modal_page.wait_for_function("window.fixtureAnswer===true")
+                assert trigger.evaluate("el=>document.activeElement===el")
+                assert dialog.locator("[data-admin-confirmation-question]").inner_text()==""
+        finally:
+            modal_context.close()
+        print(f"OK {ENGINE}: console, licences, précommandes et confirmations administratives 240–1440px, sans session.")
     finally:
         browser.close()

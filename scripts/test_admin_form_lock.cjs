@@ -49,11 +49,16 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  const write=()=>{mutations++;return new Promise(r=>resolveAction=r);};
  const refresh=async()=>{refreshes++;};
  await api.confirmListAction(box,'fixture',write,refresh,()=>false);assert.equal(mutations,0);
- const action=api.confirmListAction(box,'fixture',write,refresh,()=>true);
+ let answer;
+ const action=api.confirmListAction(box,'fixture',write,refresh,()=>new Promise(r=>answer=r));
+ await api.confirmListAction(box,'fixture',write,refresh,()=>{throw Error('double dialogue');});
+ assert.equal(mutations,0);answer(true);await Promise.resolve();
  assert.equal(box['aria-busy'],'true');assert.equal(box.controls[0].disabled,true);
  await api.confirmListAction(box,'fixture',write,refresh,()=>{throw Error('double confirmation');});
  assert.equal(mutations,1);resolveAction();await action;assert.equal(refreshes,1);
  assert.equal(box['aria-busy'],'false');assert.equal(box.controls[0].disabled,false);assert.equal(box.controls[1].disabled,true);
+ const denied=list();await api.confirmListAction(denied,'fixture',write,refresh,async()=>false);assert.equal(mutations,1);
+ await api.confirmListAction(denied,'fixture',write,refresh,async()=>{throw Error('fixture dialogue');});assert.equal(mutations,1);
  const uncertain=list();await api.confirmListAction(uncertain,'fixture',async()=>{throw Error('fixture');},refresh,()=>true);
  assert.match(messages.at(-1).m,/Opération non confirmée/);assert.equal(uncertain.controls[0].disabled,true);
  await api.confirmListAction(uncertain,'fixture',write,refresh,()=>{throw Error('relance incertaine');});assert.equal(mutations,1);

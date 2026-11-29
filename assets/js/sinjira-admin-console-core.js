@@ -43,9 +43,40 @@ async function saveForm(form,write,refresh,message){
 
 // Une opération à la fois par liste : le rafraîchissement remplace les lignes.
 const busyActionLists=new WeakSet();
-async function confirmListAction(box,question,write,refresh,confirmAction=()=>window.confirm(question)){
-  if(busyActionLists.has(box)||!confirmAction())return;
+let adminConfirmationPending=false;
+function requestAdminConfirmation(question){
+  if(adminConfirmationPending)return Promise.resolve(false);
+  const dialog=document.querySelector('[data-admin-confirmation]');
+  if(!dialog||typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(question));
+  if(dialog.open)return Promise.resolve(false);
+  const trigger=document.activeElement;
+  dialog.querySelector('[data-admin-confirmation-question]').textContent=question;
+  dialog.returnValue='';
+  adminConfirmationPending=true;
+  return new Promise(resolve=>{
+    const finish=accepted=>{
+      adminConfirmationPending=false;
+      dialog.returnValue='';
+      dialog.querySelector('[data-admin-confirmation-question]').textContent='';
+      if(trigger?.isConnected&&!trigger.disabled)trigger.focus({preventScroll:true});
+      resolve(accepted);
+    };
+    const onClose=()=>finish(dialog.returnValue==='confirm');
+    dialog.addEventListener('close',onClose,{once:true});
+    try{dialog.showModal();}catch{
+      dialog.removeEventListener('close',onClose);
+      finish(false);
+    }
+  });
+}
+
+async function confirmListAction(box,question,write,refresh,confirmAction=()=>requestAdminConfirmation(question)){
+  if(busyActionLists.has(box))return;
+  // Réserver la liste avant l'attente de la confirmation asynchrone.
   busyActionLists.add(box);
+  let accepted=false;
+  try{accepted=await confirmAction();}catch{}
+  if(accepted!==true){busyActionLists.delete(box);return;}
   const controls=Array.from(box.querySelectorAll('button,select'));
   const previous=controls.map(el=>el.disabled);
   controls.forEach(el=>{el.disabled=true;});

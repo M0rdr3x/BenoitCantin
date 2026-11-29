@@ -58,3 +58,21 @@
 @media(forced-colors:active){
   .admin-sinjira-page :is(#admin-sections,.admin-sections-jump):focus-visible{outline-color:Highlight}
 }
+
+/* Confirmation locale : aucun contenu de gestion persistant dans la fenêtre. */
+.admin-sinjira-page .admin-action-dialog{
+  box-sizing:border-box;position:fixed;inset:0;margin:auto;
+  width:min(36rem,calc(100% - 24px));max-width:calc(100% - 24px);
+  max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);
+  overflow:auto;overscroll-behavior:contain;padding:clamp(12px,4vw,24px);
+  border:1px solid #5fbfb4;border-radius:18px;background:#101d2c;color:#f2f8ff;
+  overflow-wrap:anywhere;
+}
+.admin-sinjira-page .admin-action-dialog::backdrop{background:rgba(4,8,16,.78)}
+.admin-sinjira-page .admin-action-dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}
+.admin-sinjira-page .admin-action-dialog :is(h2,p){margin:0;min-width:0}
+.admin-sinjira-page .admin-confirmation-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-sinjira-page .admin-confirmation-actions .btn{box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline:3px solid #a1f4ec;outline-offset:2px}
+@media(max-width:560px){.admin-sinjira-page .admin-confirmation-actions{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){.admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline-color:Highlight}}
