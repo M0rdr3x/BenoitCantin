@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import hashlib
 import os
 import re
@@ -443,6 +444,31 @@ def public_data_payload_violations(data: object) -> list[str]:
     return sorted(set(errors))
 
 
+def strict_public_json(source: str) -> object:
+    """Reject ambiguous JSON before checking or publishing the original bytes."""
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Clé JSON dupliquée")
+            result[key] = value
+        return result
+
+    def reject_constant(_value):
+        raise ValueError("Constante JSON non standard")
+
+    def finite_float(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            raise ValueError("Nombre JSON non fini")
+        return parsed
+
+    return json.loads(
+        source, object_pairs_hook=unique_object,
+        parse_constant=reject_constant, parse_float=finite_float,
+    )
+
+
 def public_data_json_errors(root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     for rel in sorted(PROJECT_NOVA_PUBLIC_DATA_JSON):
@@ -454,8 +480,8 @@ def public_data_json_errors(root: Path = ROOT) -> list[str]:
             if file.stat().st_size > NOVA_PUBLIC_JSON_MAX_BYTES:
                 errors.append(f"JSON public trop volumineux: {rel.as_posix()}")
                 continue
-            data = json.loads(file.read_text(encoding="utf-8", errors="strict"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            data = strict_public_json(file.read_text(encoding="utf-8", errors="strict"))
+        except (OSError, UnicodeError, ValueError, RecursionError) as error:
             errors.append(f"JSON public illisible: {rel.as_posix()} ({type(error).__name__})")
             continue
         for violation in public_data_payload_violations(data):
@@ -1058,6 +1084,29 @@ def self_test_public_filesystem_boundary() -> list[str]:
     for index, fixture in enumerate(forbidden_payloads, 1):
         if not public_data_payload_violations(fixture):
             errors.append(f"Auto-test JSON: divulgation synthétique non refusée #{index}")
+
+    # Les octets originaux sont publiés : ne jamais inspecter un objet
+    # JSON qui aurait perdu des clés lors d'un décodage ambigu.
+    invalid_json = (
+        '{"label":"premier","label":"second"}',
+        '{"nested":{"x":1,"x":2}}',
+        '{"label":NaN}',
+        '{"label":Infinity}',
+        '{"label":-Infinity}',
+        '{"label":1e999}',
+        '[' * 2000 + '0' + ']' * 2000,
+    )
+    for index, fixture in enumerate(invalid_json, 1):
+        try:
+            strict_public_json(fixture)
+        except (ValueError, RecursionError):
+            pass
+        else:
+            errors.append(f"Auto-test JSON: structure ambiguë non refusée #{index}")
+    if strict_public_json('{"items":[{"x":1},{"x":2}],"score":1.5}') != {
+        "items": [{"x": 1}, {"x": 2}], "score": 1.5,
+    }:
+        errors.append("Auto-test JSON: structure légitime altérée")
 
     rejected = (
         # Les extensions Web légitimes ne rendent jamais un dotfile public.
