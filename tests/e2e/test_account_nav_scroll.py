@@ -226,11 +226,13 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
-                # Les dix pages actualisées : lien d'évitement et texte agrandi.
+                # Les quinze pages actualisées : lien d'évitement et texte agrandi.
                 for path in ("compte/index.html", "compte/mes-lectures.html",
                              "compte/messages.html", "compte/parametres.html", "compte/securite.html",
                              "compte/bibliotheque.html", "compte/notifications.html",
-                             "compte/licences.html", "compte/mes-achats.html", "compte/profil.html"):
+                             "compte/licences.html", "compte/mes-achats.html", "compte/profil.html",
+                             "compte/communaute.html", "compte/mon-personnage.html",
+                             "compte/relations.html", "compte/rencontres.html", "compte/moderation.html"):
                     page.set_viewport_size({"width":390,"height":760})
                     page.goto(urljoin(BASE,path),wait_until="load",timeout=30_000)
                     page.locator(".sinjira-account-nav-frame").wait_for()
@@ -265,6 +267,31 @@ def run():
                 page.goto(urljoin(BASE,"compte/bibliotheque.html"),wait_until="load")
                 check(page.locator('[data-library-status][role="status"][aria-atomic="true"]').count()==1,
                       "annonce de bibliothèque absente")
+                # Navigation sociale sans écriture ni session réelle.
+                for path, selector, anchors in (
+                    ("compte/communaute.html", ".v25-community-jump", ("community-composer","community-feed")),
+                    ("compte/relations.html", ".relations-jump", ("family-form","family-list","guardian-tools")),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    for anchor in anchors:
+                        link=page.locator(f'{selector} a[href="#{anchor}"]')
+                        check(link.evaluate("el=>el.getBoundingClientRect().height>=47.5"),
+                              f"cible tactile sociale insuffisante : {path} {anchor}")
+                        link.focus()
+                        page.keyboard.press("Enter")
+                        page.wait_for_function("(id)=>document.activeElement===document.getElementById(id)",arg=anchor)
+                    if path.endswith("relations.html"):
+                        check(page.locator("[data-guardian-adult-tools]").is_hidden()
+                              and page.locator("[data-guardian-youth-tools]").is_hidden(),
+                              "les commandes de supervision ne doivent pas être révélées")
+                for path, selector in (
+                    ("compte/mon-personnage.html","[data-character-status]"),
+                    ("compte/rencontres.html","[data-dating-status]"),
+                    ("compte/moderation.html","[data-moderation-status]"),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    check(page.locator(selector+'[role="status"][aria-atomic="true"]').count()==1,
+                          f"annonce accessible absente : {path}")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})

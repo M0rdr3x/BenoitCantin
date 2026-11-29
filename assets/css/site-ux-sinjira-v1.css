@@ -300,3 +300,21 @@ body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-v
   body.account-page[data-sinjira-ux="v1"] :is(.sinjira-library-tabs,.purchases-jump-nav) a:focus-visible,
   body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-visible{outline-color:Highlight}
 }
+
+/* Raccourcis sociaux : cibles tactiles, texte repliable et focus explicite.
+ * Aucune règle ne révèle les outils privés masqués par les autorisations. */
+body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a{
+  box-sizing:border-box;min-height:48px;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;
+}
+body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a:focus-visible,
+body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-feed,#family-form,#family-list,#guardian-tools):focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] .v25-social-nav a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a:focus-visible,
+  body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-feed,#family-form,#family-list,#guardian-tools):focus-visible{outline-color:Highlight}
+}
