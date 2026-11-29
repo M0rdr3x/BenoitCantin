@@ -377,3 +377,14 @@
   .home-page.home-sinjira-only .home-project:hover,
   .home-page.home-sinjira-only .home-project:focus-visible{transition:none;transform:none}
 }
+
+/* Menu compact : le contour intérieur reste visible au bord du conteneur
+ * défilant, y compris avec un clavier externe ou un écran en paysage. */
+@media(max-width:1020px){
+  html[data-sinjira-nav-ready] .home-page.home-sinjira-only[data-sinjira-ux="v1"] .main-nav.open{
+    scroll-padding-block:8px;
+  }
+  .home-page.home-sinjira-only[data-sinjira-ux="v1"] .main-nav a:focus-visible{
+    outline-offset:-3px;
+  }
+}

@@ -224,6 +224,13 @@ def test_short_mobile_menu(page):
                     f"État public du focus : {focus_state}"
                 )
         last = nav.locator("a").last
+        verify(last.evaluate("""a => {
+          const style=getComputedStyle(a);
+          return style.outlineStyle!=='none' && parseFloat(style.outlineWidth)>=3
+            && parseFloat(style.outlineOffset)===-3;
+        }"""), f"contour clavier du menu tronqué à {width}x{height}")
+        verify(nav.evaluate("el => parseFloat(getComputedStyle(el).scrollPaddingTop)===8"),
+               f"marge de défilement du menu absente à {width}x{height}")
         verify(last.evaluate("(a) => document.activeElement === a"),
                f"lien Compte non atteignable au clavier à {width}x{height}")
         page.wait_for_function("""() => {

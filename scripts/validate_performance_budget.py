@@ -72,8 +72,8 @@ def main() -> int:
     if '/assets/js/home-assistant-lazy-v24-5-2.js' in home or '/assets/js/sinjira-assistant.js' in home:
         errors.append("index.html: aucun runtime assistant ne doit être chargé sur l’accueil désactivé.")
     session_loader = ROOT / "assets" / "js" / "home-session-lazy-v24-5-1.js"
-    if '/assets/js/home-session-lazy-v24-5-1.js?v=24.5.4' not in home:
-        errors.append("index.html: loader session différé V24.5.4 absent.")
+    if home.count('/assets/js/home-session-lazy-v24-5-1.js?v=24.5.5"') != 1:
+        errors.append("index.html: loader session différé V24.5.5 attendu exactement une fois.")
     if not session_loader.exists():
         errors.append("Loader session accueil absent.")
     else:
@@ -84,7 +84,9 @@ def main() -> int:
             "pointerdown", "focusin", "[data-sinjira-session-nav]",
             "if(isAccountTarget(event.target))loadSession()",
             "target.closest(selector)", "if(loaded)return",
-            "removeEventListener(type,onIntent,true)",
+            "var accountLinks=document.querySelectorAll(selector)",
+            "link.addEventListener(type,onIntent,{capture:true,passive:true})",
+            "link.removeEventListener(type,onIntent,true)",
             "setTimeout(loadSession,60000)", "syncOffline()",
             "document.visibilityState!=='hidden'", "navigator.onLine!==false",
             "function cancelTimer()", "if(!canLoad()){cancelTimer();return;}",
@@ -94,7 +96,7 @@ def main() -> int:
         ):
             if marker not in session_text:
                 errors.append(f"Loader session accueil: contrat d'intention absent: {marker}")
-        for marker in ("'touchstart'", "'keydown'"):
+        for marker in ("'touchstart'", "'keydown'", "document.addEventListener(type,onIntent", "window.addEventListener(type,onIntent"):
             if marker in session_text:
                 errors.append(f"Loader session accueil: écouteur global obsolète: {marker}")
     if re.search(r'<script\b[^>]*\bsrc=["\'][^"\']*/v19-session\.js(?:\?[^"\']*)?["\']', home, flags=re.I):
