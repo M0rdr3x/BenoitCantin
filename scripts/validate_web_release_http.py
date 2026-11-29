@@ -12,6 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 USER_AGENT = "SINJIRA-Web-Release-Smoke/1.0"
 TIMEOUT_SECONDS = 12
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 OFFICIAL_PRODUCTION_HOSTS = {"www.benoitcantin.com", "benoitcantin.com"}
 RELEASE_METADATA_PATH = "/.well-known/release.json"
 SELF_TEST_RELEASE_SHA = "a" * 40
@@ -101,19 +102,29 @@ FORBIDDEN_GLOBAL_NAV_HREFS = (
 )
 
 
+def http_origin(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None):
+        raise ValueError("Origine HTTP invalide")
+    port = parsed.port
+    if port is None:
+        port = 443 if parsed.scheme == "https" else 80
+    return parsed.scheme, parsed.hostname.lower(), port
+
+
 class SameHostRedirectHandler(HTTPRedirectHandler):
-    def __init__(self, allowed_host: str, allow_http: bool = False) -> None:
+    def __init__(self, base_url: str) -> None:
         super().__init__()
-        self.allowed_host = allowed_host.lower()
-        self.allow_http = allow_http
+        self.allowed_origin = http_origin(base_url)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlparse(newurl)
-        host = (parsed.hostname or "").lower()
-        if host != self.allowed_host:
-            raise HTTPError(newurl, code, "Redirection vers un autre hôte refusée", headers, fp)
-        if parsed.scheme != "https" and not self.allow_http:
-            raise HTTPError(newurl, code, "Redirection non HTTPS refusée", headers, fp)
+        try:
+            allowed = http_origin(newurl) == self.allowed_origin
+        except ValueError:
+            allowed = False
+        if not allowed:
+            raise URLError("Redirection hors origine approuvée refusée")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -126,17 +137,21 @@ def validate_target_url(base_url: str, context: str) -> list[str]:
     if errors:
         return errors
 
-    parsed = urlparse(base_url)
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = urlparse(base_url)
+        port = parsed.port
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return ["URL de release invalide: origine ou port incorrect."]
     local = host in {"127.0.0.1", "localhost"}
 
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None:
         errors.append("URL de release invalide: credentials interdits.")
     if not host:
         errors.append("URL de release invalide: hôte absent.")
-    if parsed.scheme != "https" and not local:
+    if parsed.scheme != "https" and not (local and parsed.scheme == "http"):
         errors.append("URL de release invalide: HTTPS requis.")
-    if parsed.port not in {None, 443} and not local:
+    if port not in {None, 443} and not local:
         errors.append("URL de release invalide: port non standard interdit.")
 
     if parsed.path not in {"", "/"}:
@@ -198,11 +213,17 @@ def validate_netlify_pair(preview_url: str, production_url: str) -> list[str]:
     return errors
 
 
+def bounded_response_text(response) -> str:
+    data = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(data) > MAX_RESPONSE_BYTES:
+        raise URLError("Réponse HTTP hors limite de taille")
+    return data.decode("utf-8", errors="replace")
+
+
 def request(base_url: str, path: str) -> tuple[int, object, str]:
-    parsed_base = urlparse(base_url)
-    host = (parsed_base.hostname or "").lower()
-    local = host in {"127.0.0.1", "localhost"}
     url = urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
+    if http_origin(url) != http_origin(base_url):
+        raise URLError("Requête hors origine approuvée refusée")
     req = Request(
         url,
         headers={
@@ -212,14 +233,15 @@ def request(base_url: str, path: str) -> tuple[int, object, str]:
             "Pragma": "no-cache",
         },
     )
-    opener = build_opener(SameHostRedirectHandler(host, allow_http=local))
+    opener = build_opener(SameHostRedirectHandler(base_url))
     try:
         with opener.open(req, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read().decode("utf-8", errors="replace")
+            body = bounded_response_text(response)
             return response.status, response.headers, body
     except HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        return exc.code, exc.headers, body
+        with exc:
+            body = bounded_response_text(exc)
+            return exc.code, exc.headers, body
 
 
 def parse_csp(value: str) -> dict[str, list[str]]:
@@ -741,6 +763,37 @@ def self_test() -> None:
     run_fixture("preview-vercel")
     run_fixture("production-candidate")
     run_fixture("production")
+
+    # Direct handler tests: no remote network access.
+    origin = "https://example.invalid"
+    handler = SameHostRedirectHandler(origin)
+    initial = Request(origin + "/")
+    for target in (
+        "https://other.invalid/", "http://example.invalid/",
+        "https://example.invalid:8443/", "https://user@example.invalid/",
+        "https://example.invalid:bad/", "https://@example.invalid/",
+    ):
+        try:
+            handler.redirect_request(initial, None, 302, "", {}, target)
+        except URLError:
+            pass
+        else:
+            raise SystemExit("ERREUR auto-test HTTP: redirection hors origine acceptée.")
+    if handler.redirect_request(initial, None, 302, "", {}, origin + "/ok") is None:
+        raise SystemExit("ERREUR auto-test HTTP: redirection même origine refusée.")
+    if not validate_target_url("https://www.benoitcantin.com:bad", "production"):
+        raise SystemExit("ERREUR auto-test HTTP: port invalide accepté.")
+    if not validate_target_url("ftp://localhost", "preview"):
+        raise SystemExit("ERREUR auto-test HTTP: protocole local non HTTP accepté.")
+    from io import BytesIO
+    if bounded_response_text(BytesIO(b"ok")) != "ok":
+        raise SystemExit("ERREUR auto-test HTTP: réponse bornée altérée.")
+    try:
+        bounded_response_text(BytesIO(b"x" * (MAX_RESPONSE_BYTES + 1)))
+    except URLError:
+        pass
+    else:
+        raise SystemExit("ERREUR auto-test HTTP: réponse excessive acceptée.")
 
     compass = "/projets/projet-nova/boussole-electorale.html"
     broken_compass = validate_compass_asset(
