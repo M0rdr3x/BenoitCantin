@@ -51,13 +51,51 @@ where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
   and not (a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid)
     and a.privilege_type in ('TRUNCATE','REFERENCES','TRIGGER','MAINTAIN'));
 
-revoke truncate, references, trigger on table storage.objects,storage.buckets
-  from public,anon,authenticated restrict;
+-- REVOKE dépend du rôle qui a accordé le privilège. Inventorier les
+-- attributions directes et héritées sans afficher de données utilisateur.
+select diag('ACL Storage : propriétaire, grantor et bénéficiaire : ' || coalesce((
+  select string_agg(format('%s:%s:%s:%s:%s', c.relname,
+    c.relowner::regrole, a.grantor::regrole,
+    case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end,
+    a.privilege_type), ', ' order by c.relname,a.grantor,a.grantee,a.privilege_type)
+  from pg_class c
+  cross join lateral aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+  where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
+    and a.privilege_type in ('TRUNCATE','REFERENCES','TRIGGER','MAINTAIN')
+    and case when a.grantee=0 then true
+      else pg_has_role('anon',a.grantee,'USAGE')
+        or pg_has_role('authenticated',a.grantee,'USAGE') end
+),'aucune attribution correspondante'));
+
 do $storage_acl$
+declare
+  item record;
+  original_role name := current_user;
 begin
-  if current_setting('server_version_num')::int >= 170000 then
-    execute 'revoke maintain on table storage.objects,storage.buckets from public,anon,authenticated restrict';
-  end if;
+  -- Les seuls bénéficiaires modifiables sont PUBLIC, anon et authenticated.
+  -- Aucune appartenance, aucun attribut de rôle, aucun CASCADE ni nouveau grant.
+  for item in
+    select c.relname, a.grantor, g.rolname as grantor_name,
+      case when a.grantee=0 then 'PUBLIC'
+           else format('%I',a.grantee::regrole::text) end as grantee_sql,
+      a.privilege_type
+    from pg_class c
+    cross join lateral aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+    join pg_roles g on g.oid=a.grantor
+    where c.oid in ('storage.objects'::regclass,'storage.buckets'::regclass)
+      and a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid)
+      and a.privilege_type in ('TRUNCATE','REFERENCES','TRIGGER','MAINTAIN')
+    order by c.relname,a.grantor,a.grantee,a.privilege_type
+  loop
+    if item.grantor_name not in ('postgres','supabase_admin','supabase_storage_admin')
+       or not pg_has_role(session_user,item.grantor,'SET') then
+      raise exception 'STORAGE_ACL_GRANTOR_NOT_AUTHORIZED: %',item.grantor_name;
+    end if;
+    execute format('set local role %I',item.grantor_name);
+    execute format('revoke %s on table storage.%I from %s restrict',
+      item.privilege_type,item.relname,item.grantee_sql);
+    execute format('set local role %I',original_role);
+  end loop;
 end
 $storage_acl$;
 
