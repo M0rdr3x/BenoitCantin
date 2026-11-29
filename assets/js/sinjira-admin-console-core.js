@@ -358,18 +358,44 @@ async function loadDocs(){
       ()=>call('set_document_status',{document_id,status:nextStatus}),async()=>{await loadDocs();await dashboard();});
   }));
 }
+// Étapes confirmées séparément : aucun renvoi automatique ni journal de jetons.
+async function performDocumentUpload(prepare,transfer,finalize,announce){
+  announce('prepare');
+  const prep=await prepare();
+  if(!prep?.document?.id||prep?.upload?.bucket!=='sinjira-private-documents'||!prep.upload.path||!prep.upload.token)throw Error('UPLOAD_PREPARATION_UNCONFIRMED');
+  announce('transfer');
+  const result=await transfer(prep.upload);
+  if(!result||result.error!==null)throw Error('UPLOAD_TRANSFER_UNCONFIRMED');
+  announce('finalize');
+  await finalize(prep.document.id);
+  announce('confirmed');
+}
 function bindUpload(){
   const f=document.querySelector('[data-document-upload-form]');watchAdminDraft(f);
-  f.addEventListener('submit',async e=>{e.preventDefault();if(busyForms.has(f))return;const file=f.elements.file.files?.[0],project=projects.find(p=>p.id===f.elements.project_id.value);
-    if(!file||!project){setStatus(status,'Choisissez un projet et un fichier.','error');return}
+  const progress=f.querySelector('[data-document-upload-progress]'),submit=f.querySelector('button[type="submit"]');
+  const messages={prepare:'Étape 1 sur 3 — préparation du document.',transfer:'Étape 2 sur 3 — transfert du fichier. Ne fermez pas la page.',finalize:'Étape 3 sur 3 — confirmation du document.',confirmed:'Téléversement confirmé. Actualisation de la liste…'};
+  let blocked=false,stage='';
+  const announce=next=>{stage=next;progress.hidden=false;progress.textContent=messages[next];};
+  f.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(busyForms.has(f)||blocked)return;
+    const file=f.elements.file.files?.[0],project=projects.find(p=>String(p.id)===f.elements.project_id.value);
+    if(!file||!project){setStatus(status,'Choisissez un projet et un fichier.','error');return;}
+    if(!Number.isFinite(file.size)||file.size<=0){setStatus(status,'Le fichier est vide. Choisissez un fichier non vide.','error');f.elements.file.focus();return;}
+    if(!f.elements.title.value.trim()){setStatus(status,'Saisissez un titre de document.','error');f.elements.title.focus();return;}
     const publishStatus=f.elements.publish_status.value;
     await saveForm(f,async()=>{
-      setStatus(status,'Préparation du téléversement sécurisé…','info');
-      const prep=await call('prepare_document_upload',{document:{project_id:project.id,project_slug:project.slug,title:f.elements.title.value,description:f.elements.description.value,document_type:f.elements.document_type.value,version:f.elements.version.value,access_level:f.elements.access_level.value,sort_order:f.elements.sort_order.value,filename:file.name,mime_type:file.type||'application/octet-stream',file_size_bytes:file.size}});
-      const {error}=await getSupabase().storage.from(prep.upload.bucket).uploadToSignedUrl(prep.upload.path,prep.upload.token,file,{contentType:file.type||'application/octet-stream'});
-      if(error)throw error;
-      await call('finalize_document',{document_id:prep.document.id,status:publishStatus});
-    },async()=>{await loadDocs();await dashboard();},'Document téléversé.');
+      blocked=true;
+      await performDocumentUpload(
+        ()=>call('prepare_document_upload',{document:{project_id:project.id,project_slug:project.slug,title:f.elements.title.value,description:f.elements.description.value,document_type:f.elements.document_type.value,version:f.elements.version.value,access_level:f.elements.access_level.value,sort_order:f.elements.sort_order.value,filename:file.name,mime_type:file.type||'application/octet-stream',file_size_bytes:file.size}}),
+        upload=>getSupabase().storage.from(upload.bucket).uploadToSignedUrl(upload.path,upload.token,file,{contentType:file.type||'application/octet-stream'}),
+        document_id=>call('finalize_document',{document_id,status:publishStatus}),announce);
+    },async()=>{await loadDocs();await dashboard();blocked=false;progress.textContent='Document téléversé et liste actualisée.';},'Document téléversé.');
+    if(blocked){
+      submit.disabled=true;
+      progress.hidden=false;
+      progress.textContent=stage==='confirmed'?'Téléversement confirmé, mais liste non actualisée. Rechargez la page avant un nouveau téléversement.':(messages[stage]||'Téléversement')+' Résultat non confirmé. Une fiche ou un fichier peut déjà exister. Vérifiez la liste des documents après rechargement avant de recommencer. Votre saisie reste disponible dans cette page.';
+    }
   });
 }
 async function loadRequests(){

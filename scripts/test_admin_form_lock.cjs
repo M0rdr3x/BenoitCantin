@@ -68,6 +68,28 @@ const f={elements:[{disabled:false},{disabled:true}],setAttribute(k,v){this[k]=v
  await api.saveForm(upload,()=>{throw Error('écriture hors ligne');},async()=>{},'OK');assert.match(messages.at(-1).m,/hors connexion/);assert.equal(uploadFields[0].value,'Titre conservé');
  fixtureNavigator.onLine=true;await api.saveForm(upload,async()=>{throw Error('fixture');},async()=>{},'OK');assert.equal(uploadFields[0].value,'Titre conservé');assert.match(messages.at(-1).m,/saisie est conservée/);assert.equal(windowListeners.has('beforeunload'),true);
  await api.saveForm(upload,async()=>{},async()=>{},'OK');assert.equal(uploadFields[0].value,'');assert.equal(draftNotice.hidden,true);assert.equal(windowListeners.has('beforeunload'),false);
+ // Étapes de téléversement : contrat simulé, aucun fichier ni appel réel.
+ const uploadStart=source.indexOf('async function performDocumentUpload('),uploadEnd=source.indexOf('function bindUpload()',uploadStart);
+ assert.ok(uploadStart>=0&&uploadEnd>uploadStart);
+ const perform=vm.runInNewContext(source.slice(uploadStart,uploadEnd)+'\nperformDocumentUpload');
+ const steps=[],calls=[];
+ const prepared={document:{id:'fixture'},upload:{bucket:'sinjira-private-documents',path:'fixture',token:'fixture'}};
+ const prepare=async()=>{calls.push('prepare');return prepared;};
+ const transfer=async()=>{calls.push('transfer');return {error:null};};
+ const finalize=async id=>{assert.equal(id,'fixture');calls.push('finalize');};
+ await perform(prepare,transfer,finalize,s=>steps.push(s));
+ assert.deepEqual(steps,['prepare','transfer','finalize','confirmed']);assert.deepEqual(calls,['prepare','transfer','finalize']);
+ for(const result of [null,{}, {error:Error('fixture')}]){
+   steps.length=0;calls.length=0;
+   await assert.rejects(perform(prepare,async()=>result,finalize,s=>steps.push(s)),/UPLOAD_TRANSFER_UNCONFIRMED/);
+   assert.deepEqual(steps,['prepare','transfer']);assert.deepEqual(calls,['prepare']);
+ }
+ steps.length=0;calls.length=0;
+ await assert.rejects(perform(async()=>({document:{id:'fixture'}}),transfer,finalize,s=>steps.push(s)),/UPLOAD_PREPARATION_UNCONFIRMED/);
+ assert.deepEqual(steps,['prepare']);assert.deepEqual(calls,[]);
+ steps.length=0;
+ await assert.rejects(perform(prepare,transfer,async()=>{throw Error('fixture');},s=>steps.push(s)),/fixture/);
+ assert.deepEqual(steps,['prepare','transfer','finalize']);
  // Aucun accès réel : annulation, concurrence, échec et actualisation.
  const list=()=>{const controls=[{disabled:false},{disabled:true}];return {controls,querySelectorAll(){return controls;},setAttribute(k,v){this[k]=v;}};};
  const box=list();let mutations=0,refreshes=0,resolveAction;
