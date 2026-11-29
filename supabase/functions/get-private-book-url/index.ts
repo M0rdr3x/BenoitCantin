@@ -48,31 +48,32 @@ Deno.serve(async(req)=>{
       .eq('slug',PRODUCT_SLUG)
       .eq('active',true)
       .maybeSingle();
-    if(productError||!product){
+    if(productError!==null||!product||product.slug!==PRODUCT_SLUG||product.active!==true||
+       typeof product.id!=='string'||!product.id.trim()||product.id!==product.id.trim()){
       return privateJson({ok:false,error:'Livre indisponible.'},503);
     }
 
     const {data:entitlement,error:entitlementError}=await service
       .from('user_entitlements')
-      .select('product_id')
+      .select('user_id,product_id')
       .eq('user_id',user.id)
       .eq('product_id',product.id)
       .maybeSingle();
-    if(entitlementError){
+    if(entitlementError!==null){
       console.error('[get-private-book-url]',{code:'BOOK_ENTITLEMENT_CHECK_FAILED'});
       return privateJson({ok:false,error:'Impossible de vérifier votre droit d’accès.'},500);
     }
-    if(!entitlement){
+    if(!entitlement||entitlement.user_id!==user.id||entitlement.product_id!==product.id){
       return privateJson({ok:false,error:'Votre compte ne possède pas ce livre.'},403);
     }
 
     const {data:bucket,error:bucketError}=await service.storage.getBucket(storage.bucket);
-    if(bucketError||bucket?.id!==storage.bucket||bucket.public!==false)return privateJson({ok:false,error:'Stockage privé indisponible.'},503);
+    if(bucketError!==null||bucket?.id!==storage.bucket||bucket.public!==false)return privateJson({ok:false,error:'Stockage privé indisponible.'},503);
 
     const {data:signed,error:signedError}=await service.storage
       .from(storage.bucket)
       .createSignedUrl(storage.storagePath,SIGNED_URL_SECONDS,{download:'SINJIRA_Livre_01_La_Cendre_du_Jugement.pdf'});
-    if(signedError||!signed?.signedUrl){
+    if(signedError!==null||typeof signed?.signedUrl!=='string'||!signed.signedUrl.trim()){
       console.error('[get-private-book-url]',{code:'BOOK_SIGNED_URL_FAILED'});
       return privateJson({ok:false,error:'Impossible de préparer le téléchargement sécurisé.'},500);
     }

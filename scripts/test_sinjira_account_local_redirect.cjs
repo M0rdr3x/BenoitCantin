@@ -55,6 +55,25 @@ accepted('/app/?value=1&value=2#section');
   '\\\\attacker.example/', 'https:%2f%2fattacker.example/',
 ].forEach(value => rejected(value));
 
+// La forme retournée doit rester locale lorsqu'elle est interprétée à nouveau
+// par le navigateur. Cas synthétiques de normalisation de segments.
+for (const value of [
+  '/app/..//example.invalid/', '/app/%2e%2e//example.invalid/',
+  '/app/../..//example.invalid/', '/app/..///example.invalid/',
+  '/app/..//example.invalid/?q=1#section'
+]) {
+  rejected(value);
+  location.search = '?next=' + encodeURIComponent(value);
+  assert.equal(nextDestination(), HOME);
+  assertions++;
+  assert.equal(sessionUrl({game_slug:'another-game', projects:{public_path:value}}), '/compte/bibliotheque.html');
+  assertions++;
+}
+for (const value of ['/app/../compte/index.html', '/app/?tab=2#section']) {
+  assert.equal(new URL(safeLocalNavigation(value), origin).origin, origin);
+  assertions++;
+}
+
 location.search = '?next=%2Fcompte%2Findex.html%3Ftab%3D2';
 assert.equal(nextDestination(), '/compte/index.html?tab=2');
 assertions++;
