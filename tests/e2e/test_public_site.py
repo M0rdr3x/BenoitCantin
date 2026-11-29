@@ -145,6 +145,76 @@ def check_legal_navigation(browser):
             ctx.close()
 
 
+def check_community_reflow(browser):
+    """Public landing page: check actual geometry, not only document scrollWidth."""
+    for js in (False, True):
+        ctx = browser.new_context(java_script_enabled=js, locale="fr-CA",
+                                  reduced_motion="reduce", service_workers="block")
+        ctx.route("**/*", lambda route: route.continue_() if
+                  urlparse(route.request.url).netloc == urlparse(BASE_URL).netloc
+                  else route.abort())
+        try:
+            page = ctx.new_page()
+            for width, height, zoom in ((240, 420, 100), (320, 720, 100),
+                    (390, 360, 100), (640, 820, 100), (768, 360, 100),
+                    (920, 820, 100), (921, 820, 100), (1440, 900, 100),
+                    (320, 720, 200), (1440, 900, 200)):
+                page.set_viewport_size({"width": width, "height": height})
+                response = page.goto(urljoin(BASE_URL, "projets/sinjira/communaute/"),
+                                     wait_until="load", timeout=30_000)
+                label = f"{BROWSER_NAME} community {width}x{height} text={zoom}% JS={js}"
+                assert_true(response is not None and response.ok, label + ": HTTP")
+                if zoom != 100:
+                    page.evaluate("(zoom) => document.documentElement.style.fontSize = zoom + '%'", zoom)
+                hero = page.locator(".community-hero-copy")
+                actions = hero.locator(".hero-actions a")
+                assert_true(actions.count() == 2, label + ": actions missing")
+                assert_true(actions.nth(0).get_attribute("href") == "/compte/communaute.html",
+                            label + ": community destination")
+                assert_true(actions.nth(1).get_attribute("href") ==
+                            "/compte/connexion.html?next=/compte/communaute.html",
+                            label + ": login destination")
+                geometry = page.evaluate("""() => {
+                    const rect = e => e.getBoundingClientRect();
+                    const copy = rect(document.querySelector('.community-hero-copy'));
+                    const art = rect(document.querySelector('.community-hero-art'));
+                    const actions = [...document.querySelectorAll('.community-hero-copy .hero-actions a')];
+                    const panels = [...document.querySelectorAll('main .community-hero-copy, main .community-live-card, main .community-identity, main .community-section-head, main .community-safety-copy, main .community-safety-list, main .community-roadmap article, main .community-final-box')];
+                    const outside = panels.flatMap(panel => {
+                        const bounds = rect(panel);
+                        return [...panel.querySelectorAll('h1,h2,h3,p,a,.community-kicker,.community-status')].filter(e => {
+                            const b = rect(e);
+                            return b.width > 0 && (b.left < bounds.left - 2 || b.right > bounds.right + 2);
+                        }).map(e => e.tagName + ':' + e.textContent.trim().slice(0,50));
+                    });
+                    const clipped = panels.filter(e => e.scrollWidth > e.clientWidth + 2)
+                                          .map(e => e.className || e.tagName);
+                    return {copyBottom: copy.bottom, artTop: art.top,
+                        actionBottom: Math.max(...actions.map(e => rect(e).bottom)),
+                        actionHeights: actions.map(e => rect(e).height),
+                        outside, clipped,
+                        cards: document.querySelectorAll('.community-live-card').length,
+                        documentWidth: document.documentElement.scrollWidth};
+                }""")
+                assert_true(geometry["cards"] == 5, label + ": missing cards")
+                assert_true(not geometry["outside"] and not geometry["clipped"] and
+                            geometry["documentWidth"] <= width + 2,
+                            label + ": horizontal overflow " + str(geometry))
+                assert_true(min(geometry["actionHeights"]) >= 47.5, label + ": small action")
+                if width <= 920:
+                    assert_true(geometry["copyBottom"] <= geometry["artTop"] + 2 and
+                                geometry["actionBottom"] <= geometry["artTop"] + 2,
+                                label + ": illustration before actions")
+                actions.first.focus()
+                assert_true(actions.first.evaluate("(e) => document.activeElement === e"),
+                            label + ": keyboard focus lost")
+                page.keyboard.press("Tab")
+                assert_true(actions.last.evaluate("(e) => document.activeElement === e"),
+                            label + ": keyboard action order")
+        finally:
+            ctx.close()
+
+
 def check_conversation_isolation(browser):
     # Données entièrement fictives. Les modules officiels sont chargés sur
     # le serveur local; aucun compte ni trafic backend réel.
@@ -2120,6 +2190,7 @@ def run() -> None:
         if IS_LOCAL:
             check_legal_navigation(browser)
             check_skip_links(browser)
+            check_community_reflow(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
