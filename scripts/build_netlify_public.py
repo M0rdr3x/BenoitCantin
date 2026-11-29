@@ -1108,6 +1108,20 @@ def self_test_public_filesystem_boundary() -> list[str]:
     }:
         errors.append("Auto-test JSON: structure légitime altérée")
 
+    with tempfile.TemporaryDirectory(prefix="nova-public-json-") as tmp:
+        fixture_root = Path(tmp)
+        for rel in PROJECT_NOVA_PUBLIC_DATA_JSON:
+            target = fixture_root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('{"label":"public","score":1}', encoding="utf-8")
+        if public_data_json_errors(fixture_root):
+            errors.append("Auto-test JSON: jeu de données valide refusé")
+        target = fixture_root / sorted(PROJECT_NOVA_PUBLIC_DATA_JSON)[0]
+        target.write_text('{"label":"synthetic","label":"public"}', encoding="utf-8")
+        findings = public_data_json_errors(fixture_root)
+        if len(findings) != 1 or "synthetic" in findings[0]:
+            errors.append("Auto-test JSON: refus ou confidentialité du diagnostic incorrect")
+
     rejected = (
         # Les extensions Web légitimes ne rendent jamais un dotfile public.
         # Cette règle s'applique aussi à la racine du dépôt, où l'ancienne
