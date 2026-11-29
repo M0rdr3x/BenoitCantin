@@ -33,12 +33,20 @@ function configureProjectIdentifier(){
   if(nameField&&!nameField.querySelector('[data-project-identifier-help]')){
     const help=document.createElement('small');
     help.dataset.projectIdentifierHelp='';
+    help.id='admin-project-identifier-help';
+    const describedBy=new Set(String(name.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean));
+    describedBy.add(help.id);
+    name.setAttribute('aria-describedby',[...describedBy].join(' '));
     help.textContent='Nom lisible du projet. L’identifiant technique des URL est généré automatiquement et reste stable.';
     help.style.display='block';
     help.style.marginTop='6px';
     help.style.color='var(--muted)';
     nameField.appendChild(help);
   }
+  // Le champ technique doit rester dans FormData, mais ne doit pas bloquer
+  // la validation native avant que le gestionnaire submit puisse le générer.
+  slug.type='hidden';
+  slug.required=false;
   if(slugField)slugField.hidden=true;
 
   form.addEventListener('submit',()=>{
