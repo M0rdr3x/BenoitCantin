@@ -165,6 +165,30 @@ def assert_inline_feedback(context):
         checkbox.evaluate("(el) => { el.reportValidity(); el.disabled = true; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(checkbox.get_attribute("aria-invalid") is None, "erreur sur un champ désactivé")
+        summary=page.locator(".sinjira-validation-summary")
+        assert_ok(summary.get_attribute("role")=="status" and summary.get_attribute("aria-atomic")=="true",
+                  "résumé des erreurs non annoncé")
+        page.locator("form").evaluate("""form=>{
+            const field=form.querySelector('#email');
+            field.required=true;
+            const input=document.createElement('input');
+            input.id='second';input.required=true;
+            const label=document.createElement('label');
+            label.htmlFor='second';label.textContent='Second champ fictif';
+            form.append(label,input);
+            form.checkValidity();
+        }""")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('2 champs')")
+        assert_ok(error.count()==2,"messages individuels perdus")
+        field.fill("exemple@example.invalid")
+        page.wait_for_function("() => document.querySelector('.sinjira-validation-summary').textContent.includes('Un champ')")
+        second=page.locator("#second")
+        second.fill("exemple")
+        page.wait_for_function("() => !document.querySelector('.sinjira-validation-summary').textContent")
+        second.fill("")
+        second.evaluate("(e)=>{e.reportValidity();e.readOnly=true;}")
+        page.wait_for_function("() => !document.querySelector('.sinjira-field-error') && !document.querySelector('.sinjira-validation-summary').textContent")
+        assert_ok(summary.inner_text()=="","résumé obsolète après passage en lecture seule")
     finally:
         page.close()
 
@@ -205,7 +229,7 @@ def assert_processing_feedback(context):
           });
         }""")
         form=page.locator("form")
-        feedback=page.locator(".sinjira-form-processing")
+        feedback=page.locator("form + .sinjira-form-processing")
         assert_ok(feedback.get_attribute("role") == "status", "attente non accessible")
         assert_ok(feedback.inner_text() == "", "verrou initial présenté comme une requête")
         submit="el => el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))"
@@ -213,7 +237,7 @@ def assert_processing_feedback(context):
         assert_ok(page.evaluate("window.attempts") == 0, "envoi accepté pendant le verrou")
         form.evaluate("el => el.setAttribute('aria-busy','false')")
         form.evaluate(submit)
-        page.wait_for_function("() => document.querySelector('.sinjira-form-processing').textContent.includes('Traitement')")
+        page.wait_for_function("() => document.querySelector('form + .sinjira-form-processing').textContent.includes('Traitement')")
         form.evaluate(submit)
         assert_ok(page.evaluate("window.attempts") == 1, "soumission répétée non bloquée")
         page.evaluate("() => {window.fakeOnline=false;window.dispatchEvent(new Event('offline'));}")
@@ -224,12 +248,12 @@ def assert_processing_feedback(context):
         assert_ok(page.evaluate("window.attempts") == 1, "relance automatique interdite")
         assert_ok(form.get_attribute("aria-busy") == "true", "verrou levé par le réseau")
         form.evaluate("el => el.setAttribute('aria-busy','false')")
-        page.wait_for_function("() => !document.querySelector('.sinjira-form-processing').textContent")
+        page.wait_for_function("() => !document.querySelector('form + .sinjira-form-processing').textContent")
         form.evaluate(submit)
-        page.wait_for_function("() => document.querySelector('.sinjira-form-processing').textContent.includes('Traitement')")
+        page.wait_for_function("() => document.querySelector('form + .sinjira-form-processing').textContent.includes('Traitement')")
         assert_ok(page.evaluate("window.attempts") == 2, "nouvelle tentative légitime bloquée")
         page.locator("[data-account-status]").evaluate("el => {el.textContent='Terminé';el.hidden=false;}")
-        page.wait_for_function("() => !document.querySelector('.sinjira-form-processing').textContent")
+        page.wait_for_function("() => !document.querySelector('form + .sinjira-form-processing').textContent")
         assert_ok(form.get_attribute("aria-busy") == "true", "verrou Auth modifié par l'UX")
         assert_ok(page.evaluate("window.slowCallbacks.size") == 0, "temporisation résiduelle après résultat")
         page.evaluate("() => {window.fakeOnline=false;window.dispatchEvent(new Event('offline'));}")

@@ -6,6 +6,25 @@
     if(!form||form.hasAttribute('data-sinjira-feedback-ready'))return;
     form.setAttribute('data-sinjira-feedback-ready','');
     var active=new Map(),sequence=0;
+    // Regrouper les annonces des champs invalides sans déplacer le focus natif.
+    var summary=document.createElement('p');
+    summary.className='sinjira-form-processing sinjira-validation-summary';
+    summary.setAttribute('role','status');
+    summary.setAttribute('aria-atomic','true');
+    form.insertAdjacentElement('beforebegin',summary);
+    var summaryQueued=false;
+    function queueSummary(){
+      if(summaryQueued)return;
+      summaryQueued=true;
+      Promise.resolve().then(function(){
+        summaryQueued=false;
+        var count=active.size;
+        var text=count===0?'':count===1
+          ?'Un champ doit être corrigé. Consultez le message associé.'
+          :count+' champs doivent être corrigés. Consultez les messages associés.';
+        if(summary.textContent!==text)summary.textContent=text;
+      });
+    }
     // Une région distincte de la zone aria-busy annonce réellement l'attente.
     // Le module Auth reste seul responsable du verrouillage et des résultats.
     var processing=document.createElement('p');
@@ -82,6 +101,7 @@
       field.removeAttribute('data-sinjira-invalid');
       entry.note.remove();
       active.delete(field);
+      queueSummary();
     }
     function show(field){
       if(!eligible(field))return;
@@ -99,9 +119,11 @@
         var described=field.getAttribute('aria-describedby')||'';
         field.setAttribute('aria-describedby',(described+' '+id).trim());
       }
-      entry.note.textContent=message(field);
+      var text=message(field);
+      if(entry.note.textContent!==text)entry.note.textContent=text;
       field.setAttribute('aria-invalid','true');
       field.setAttribute('data-sinjira-invalid','');
+      queueSummary();
     }
     function refresh(event){
       var field=event.target;
@@ -118,8 +140,12 @@
     });
     if(typeof MutationObserver!=='undefined'){
       new MutationObserver(function(){
-        active.forEach(function(_,field){if(!form.contains(field)||!eligible(field)||field.validity.valid)clear(field);});
-      }).observe(form,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','required','type']});
+        active.forEach(function(_,field){
+          if(!form.contains(field)||!eligible(field)||field.validity.valid)clear(field);
+          else show(field);
+        });
+      }).observe(form,{subtree:true,childList:true,attributes:true,
+        attributeFilter:['disabled','required','type','pattern','min','max','step','minlength','maxlength','readonly','multiple']});
     }
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});
