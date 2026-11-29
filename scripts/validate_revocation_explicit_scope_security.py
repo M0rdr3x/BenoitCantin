@@ -34,9 +34,12 @@ REQUIRED = {
     "identité serveur": "p_user_id: user.id",
     "scope RPC exact": "p_session_id: revokeAll ? null : sessionId",
     "réponse non cacheable": "'Cache-Control':'private, no-store, max-age=0'",
+    "résultat explicite et entier": "error !== null || typeof data !== 'number' || !Number.isSafeInteger(data) || data < 0",
+    "compteur sans coercition": "removed: data, scope:",
     "erreur serveur expurgée": "console.error('[revoke-my-contributions]',{code:'REVOCATION_RPC_FAILED'});",
 }
 FORBIDDEN = (
+    "removed: data || 0",
     "if(revokeAll && sessionId)",
     "const revokeAll=Boolean(body.all)",
     "'all' in body",
