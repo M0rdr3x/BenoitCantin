@@ -226,7 +226,7 @@ def check_conversation_isolation(browser):
             moderation=source[source.index('<dialog class="message-moderation-dialog"'):source.index("</dialog>")+len("</dialog>")]
             ctx.route("**/messages-race-fixture.html*",lambda route: route.fulfill(
                 content_type="text/html",body=f"""<link rel="stylesheet" href="/assets/css/sinjira-message-moderation-v1.css"><input data-contact-search><div data-contact-list></div>
-                <header data-chat-title></header><div data-chat-log></div><p data-social-status></p>
+                <header data-chat-title tabindex="-1"></header><div data-chat-log tabindex="0"></div><p data-social-status></p>
                 <form data-chat-form hidden><textarea name="body"></textarea><button type="submit">Envoyer</button></form>
                 {moderation}<script type="module" src="/assets/js/sinjira-messages-{kind}.js"></script>"""))
             ctx.route("**/assets/js/sinjira-message-read-state.js*",lambda route: route.fulfill(
@@ -265,8 +265,10 @@ def check_conversation_isolation(browser):
             composer=page.locator('textarea[name="body"]')
             a.click()
             composer.fill("Brouillon A")
-            b.click()
+            b.focus()
+            b.press("Enter")
             assert_true(composer.input_value()=="","brouillon transféré au mauvais contact")
+            assert_true(b.evaluate("el=>document.activeElement===el"),"focus perdu à la sélection")
             assert_true("Chargement" in log.inner_text(),"ancien contenu non effacé")
             page.wait_for_function("window.requests.length===2")
             page.evaluate("window.resolveRead(1,'b')")
@@ -276,6 +278,7 @@ def check_conversation_isolation(browser):
             assert_true("Message b" in log.inner_text() and "Message a" not in log.inner_text() and "Hors conversation" not in log.inner_text(),"réponse périmée affichée")
             assert_true(page.evaluate("window.reads.length")==1,"ancienne conversation marquée lue")
             assert_true(page.evaluate("Object.values(window.reads[0].filters)[0]")==prefix+"b","marquage du mauvais contact")
+            assert_true(b.evaluate("el=>document.activeElement===el"),"focus perdu après marquage lu")
             report=log.locator("[data-report-message]")
             dialog=page.locator("[data-message-moderation]")
             for width,height,zoom in ((240,420,"100%"),(320,760,"200%"),(390,360,"100%"),(1440,760,"100%")):
@@ -338,6 +341,28 @@ def check_conversation_isolation(browser):
             assert_true(page.evaluate("window.sends.every(s=>s.payload.recipient_user_id==='a')"),"mauvais destinataire")
             b.click()
             assert_true(composer.input_value()=="Brouillon B","envoi A efface brouillon B")
+            page.wait_for_function("window.requests.length===7")
+            page.evaluate("window.resolveRead(6,'b')")
+            report.wait_for(state="visible")
+            report.focus()
+            # Relancer sans déplacer le focus comme lors d'une actualisation.
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===8")
+            page.evaluate("window.resolveRead(7,'b')")
+            page.wait_for_function("window.reads.length>=3&&document.activeElement===document.querySelector('[data-report-message]')")
+            assert_true(composer.input_value()=="Brouillon B","actualisation efface le brouillon")
+            composer.focus()
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===9")
+            page.evaluate("window.resolveRead(8,'b')")
+            page.wait_for_function("window.reads.length>=4")
+            assert_true(composer.evaluate("el=>document.activeElement===el"),"actualisation vole le focus de composition")
+            report.focus()
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===10")
+            page.evaluate("window.requests[9].resolve({data:[],error:null})")
+            page.wait_for_function("()=>document.activeElement===document.querySelector('[data-chat-log]')")
+            assert_true(page.evaluate("window.reports.length===1"),"actualisation déclenche un signalement")
         finally:
             ctx.close()
 

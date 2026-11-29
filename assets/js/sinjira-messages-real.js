@@ -3,7 +3,7 @@ import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js
 
 import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.0';
 
-const UI_VERSION='24.4.76';
+const UI_VERSION='24.4.77';
 const reporting=new Set();
 function syncReportControls(){
   for(const bubble of log.querySelectorAll('[data-message]')){
@@ -42,7 +42,18 @@ async function loadUnread(){
   unreadByUser=await unreadCounts('social_real_messages',user.id,'sender_user_id');
 }
 
+// Restaurer seulement un focus détruit par notre propre rendu.
+function restoreReplacedFocus(previous,replacement,fallback){
+  if(!previous||previous.isConnected)return;
+  const active=document.activeElement;
+  if(active&&active!==document.body&&active!==document.documentElement)return;
+  const target=replacement&&!replacement.disabled?replacement:fallback;
+  if(target?.isConnected&&!target.disabled)target.focus({preventScroll:true});
+}
 function renderContacts(){
+  const focused=document.activeElement;
+  const focusedContact=focused?.matches('[data-user]')&&contacts.contains(focused)?focused:null;
+  const focusedId=focusedContact?.dataset.user;
   const q=String(search?.value||'').trim().toLowerCase();
   contacts.innerHTML=all
     .filter(item=>String(item.pseudo||item.display_name||'').toLowerCase().includes(q))
@@ -55,6 +66,10 @@ function renderContacts(){
   contacts.querySelectorAll('[data-user]').forEach(button=>{
     button.addEventListener('click',()=>openPeer(button.dataset.user).catch(error=>fail(error,'Impossible d’ouvrir cette conversation.')));
   });
+  if(focusedContact){
+    const replacement=[...contacts.querySelectorAll('[data-user]')].find(button=>button.dataset.user===focusedId);
+    restoreReplacedFocus(focusedContact,replacement,search);
+  }
 }
 
 async function openPeer(id){
@@ -105,6 +120,9 @@ async function messages(){
     throw error;
   }
   const rows=(Array.isArray(data)?data:[]).filter(message=>((message.sender_user_id===user.id&&message.recipient_user_id===selected.user_id)||(message.sender_user_id===selected.user_id&&message.recipient_user_id===user.id)));
+  const focused=document.activeElement;
+  const focusedReport=focused?.matches('[data-report-message]')&&log.contains(focused)?focused:null;
+  const focusedMessageId=focusedReport?.closest('[data-message]')?.dataset.message;
   log.innerHTML=rows.map(message=>`<div class="v20-bubble ${message.sender_user_id===user.id?'mine':''}" data-message="${escapeHtml(message.id)}">${escapeHtml(message.body)}<time>${escapeHtml(formatDate(message.created_at))}</time>${message.sender_user_id!==user.id?'<button type="button" class="link-button" data-report-message>Signaler</button>':''}</div>`).join('')||'<p>Commencez la conversation.</p>';
   if(nearBottom)log.scrollTop=log.scrollHeight;
   else log.scrollTop=previousTop;
@@ -129,6 +147,10 @@ async function messages(){
       syncReportControls();
     }
   }));
+  if(focusedReport){
+    const bubble=[...log.querySelectorAll('[data-message]')].find(node=>node.dataset.message===focusedMessageId);
+    restoreReplacedFocus(focusedReport,bubble?.querySelector('[data-report-message]'),log);
+  }
   // Les commandes de signalement restent actives même si l’état lu échoue.
   if(rows.some(message=>message.recipient_user_id===user.id&&!message.read_at)){
     await markConversationRead('social_real_messages',user.id,{sender_user_id:selected.user_id});
