@@ -93,6 +93,10 @@ def main() -> int:
     for marker in ("@media(min-width:701px) and (max-width:1020px) and (pointer:coarse)", "@media(hover:none)", "transform:none;transition:none"):
         if marker not in css:
             errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
+    if home.count('data-site-personality="portal"') != 1 or 'aria-labelledby="bc-personality-portal-title"' not in home or 'id="bc-personality-portal-title"' not in home:
+        errors.append("Signature de conception native et accessible absente ou dupliquée.")
+    if not any("site-personality-v25.css" in href for href in parser.css) or "site-personality-v25.js" in home:
+        errors.append("La signature de l'accueil doit être disponible sans runtime JavaScript.")
     if "home-sinjira-only-v1.css?v=1.1.10" not in home:
         errors.append("Version CSS accueil non actualisée.")
     if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:

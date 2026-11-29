@@ -653,6 +653,53 @@ def test_touch_tablet_rendering(browser):
         context.close()
 
 
+def test_static_personality(browser):
+    """La signature de conception reste lisible sans runtime de présentation."""
+    for js_enabled in (False, True):
+        ctx = browser.new_context(java_script_enabled=js_enabled, locale="fr-CA",
+                                  reduced_motion="reduce", service_workers="block")
+        try:
+            requests = []
+            ctx.on("request", lambda req: requests.append(req.url))
+            ctx.route("**/*", lambda route: route.continue_()
+                      if urlparse(route.request.url).netloc == urlparse(BASE).netloc
+                      else route.abort())
+            page = ctx.new_page()
+            for width in (320, 390, 768, 1440):
+                page.set_viewport_size({"width": width, "height": 820})
+                response = page.goto(BASE, wait_until="load", timeout=30_000)
+                verify(response is not None and response.ok, "accueil indisponible")
+                signature = page.locator("main [data-site-personality=portal]")
+                verify(signature.count() == 1 and signature.is_visible(),
+                       f"signature absente ou dupliquée à {width}px, JS={js_enabled}")
+                title = signature.locator("h2")
+                verify(title.inner_text() == "Avoir la capacité d’agir, sans perdre l’humain.",
+                       "titre de signature modifié")
+                verify(signature.get_attribute("aria-labelledby") == title.get_attribute("id"),
+                       "nom accessible de la signature incorrect")
+                verify(signature.locator("li strong").all_text_contents() ==
+                       ["Autonomie", "Long terme", "Options ouvertes"],
+                       "principes incomplets ou modifiés")
+                verify(signature.locator(".bc-personality-principles").evaluate(
+                       "(e) => getComputedStyle(e).display === 'grid'"),
+                       "feuille de style de la signature absente")
+                for zoom in (100, 200):
+                    page.evaluate("(zoom) => document.documentElement.style.fontSize = zoom + '%'", zoom)
+                    overflow = signature.evaluate("""section => {
+                        const b = section.getBoundingClientRect();
+                        return [...section.querySelectorAll('h2,p,li,strong,span')].some(e => {
+                            const r=e.getBoundingClientRect();
+                            return r.left < b.left - 2 || r.right > b.right + 2 ||
+                                   e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline';
+                        });
+                    }""")
+                    verify(not overflow, f"signature débordante à {width}px, texte {zoom}%")
+            verify(not any("/assets/js/site-personality-v25.js" in url for url in requests),
+                   "runtime de présentation inutile chargé sur l'accueil")
+        finally:
+            ctx.close()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
@@ -674,6 +721,7 @@ def run():
             test_early_install_prompt(browser)
             test_responsive_images(browser)
             test_without_javascript(browser)
+            test_static_personality(browser)
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
             test_home_session_intent(browser)
