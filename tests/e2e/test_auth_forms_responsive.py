@@ -121,13 +121,15 @@ def assert_inline_feedback(context):
     # Validation native uniquement, sans accès aux services Auth.
     page = context.new_page()
     try:
-        page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
-        page.set_content("""<!doctype html><html lang="fr-CA"><body>
+        # Un document local neuf évite les timers et événements de l’accueil.
+        fixture = urljoin(BASE, "__auth-feedback-fixture.html")
+        page.route(fixture, lambda route: route.fulfill(status=200, content_type="text/html", body="""<!doctype html><html lang="fr-CA"><body>
           <form data-login-form>
             <label for="email">Courriel</label><input id="email" type="email" required aria-describedby="help">
             <small id="help">Votre courriel.</small>
             <button type="submit">Continuer</button>
-          </form></body></html>""")
+          </form></body></html>"""))
+        page.goto(fixture, wait_until="load", timeout=30_000)
         page.add_script_tag(url=urljoin(BASE, "assets/js/sinjira-form-feedback-v1.js"))
         field = page.locator("#email")
         page.locator('button[type=submit]').click()
@@ -135,6 +137,7 @@ def assert_inline_feedback(context):
         assert_ok(error.count() == 1 and error.is_visible(), "erreur native non persistante")
         assert_ok(field.get_attribute("aria-invalid") == "true", "champ invalide non annoncé")
         assert_ok("help" in field.get_attribute("aria-describedby").split(), "aide d'origine perdue")
+        page.keyboard.press("Escape")  # Fermer la bulle native, pas le message persistant.
         field.fill("invalide")
         assert_ok(error.is_visible(), "erreur effacée avant correction")
         field.fill("exemple@example.invalid")
@@ -143,12 +146,17 @@ def assert_inline_feedback(context):
         assert_ok(field.get_attribute("aria-describedby") == "help", "aide d'origine non restaurée")
         field.fill("")
         page.locator('button[type=submit]').click()
+        page.keyboard.press("Escape")
         page.locator("form").evaluate("(el) => el.reset()")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(field.get_attribute("aria-describedby") == "help", "aide non restaurée après reset")
-        field.evaluate("(el) => { el.required = true; el.reportValidity(); el.required = false; }")
+        field.evaluate("(el) => { el.required = true; el.checkValidity(); el.required = false; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(field.get_attribute("aria-invalid") is None, "erreur résiduelle après retrait de required")
+        # Nouveau document avant le scénario de consentement : aucune bulle
+        # native ni aucun état de focus du scénario de courriel ne subsiste.
+        page.reload(wait_until="load", timeout=30_000)
+        page.add_script_tag(url=urljoin(BASE, "assets/js/sinjira-form-feedback-v1.js"))
         page.locator("form").evaluate("""(form) => {
           const label = document.createElement('label');
           label.innerHTML = '<input id="consent" type="checkbox" required> Consentement fictif';
@@ -169,11 +177,14 @@ def assert_inline_feedback(context):
         checkbox.check()
         assert_ok(checkbox.is_checked() and error.count() == 0, "consentement non coché ou erreur non retirée")
         checkbox.uncheck()
+        page.locator("label").filter(has=checkbox).click()
+        assert_ok(checkbox.is_checked(), "libellé de consentement non cliquable")
+        checkbox.uncheck()
         checkbox.focus()
         checkbox.press("Space")
         assert_ok(checkbox.is_checked(), "consentement inaccessible au clavier")
         checkbox.uncheck()
-        checkbox.evaluate("(el) => { el.reportValidity(); el.disabled = true; }")
+        checkbox.evaluate("(el) => { el.checkValidity(); el.disabled = true; }")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
         assert_ok(checkbox.get_attribute("aria-invalid") is None, "erreur sur un champ désactivé")
         summary=page.locator(".sinjira-validation-summary")
@@ -197,7 +208,7 @@ def assert_inline_feedback(context):
         second.fill("exemple")
         page.wait_for_function("() => !document.querySelector('.sinjira-validation-summary').textContent")
         second.fill("")
-        second.evaluate("(e)=>{e.reportValidity();e.readOnly=true;}")
+        second.evaluate("(e)=>{e.checkValidity();e.readOnly=true;}")
         page.wait_for_function("() => !document.querySelector('.sinjira-field-error') && !document.querySelector('.sinjira-validation-summary').textContent")
         assert_ok(summary.inner_text()=="","résumé obsolète après passage en lecture seule")
     finally:
