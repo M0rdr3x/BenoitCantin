@@ -1,4 +1,4 @@
-import {fractureConfiguration,fractureScore} from './sinjira-fracture-score-v35.mjs';
+import {fractureConfiguration,fractureScore,fractureRound} from './sinjira-fracture-score-v35.mjs';
 
 /* Outil d'arbitrage local d'une partie PHYSIQUE. Aucune lecture/écriture
    Supabase, aucun stockage, aucune donnée de compte, aucun joueur identifié. */
@@ -33,6 +33,9 @@ function numericInput(round,camp,max){
 }
 function build(config){
   active=config;
+  restoreConfiguration();
+  $('fracture-correct').max=String(config.ballots);
+  $('fracture-incorrect').max=String(config.ballots);
   tbody.replaceChildren();
   for(let round=1;round<=config.rounds;round++){
     const row=node('tr');
@@ -62,39 +65,70 @@ function hasEnteredScores(){
   return [...tbody.querySelectorAll('input')].some(el=>el.value!=='')||
     $('fracture-correct').value!==''||$('fracture-incorrect').value!=='';
 }
+function restoreConfiguration(){
+  $('fracture-humans').value=String(active.humans);
+  $('fracture-express').checked=active.express;
+  $('fracture-express').disabled=active.humans<13;
+}
+function clearFieldErrors(){
+  for(const el of scoreForm.querySelectorAll('[aria-invalid="true"]')){
+    el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');
+  }
+}
+function flagFields(fields){
+  for(const el of fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','fracture-score-status');}
+}
+function clearFinal(){
+  for(const id of ['fracture-bonus-r','fracture-bonus-m','fracture-final-r','fracture-final-m'])$(id).textContent='—';
+}
+function clearRounds(){
+  $('fracture-progress').textContent='— / '+active.rounds+' rondes';
+  for(const id of ['fracture-total-r','fracture-total-m','fracture-wins-r','fracture-wins-m'])$(id).textContent='—';
+  clearFinal();
+}
 function collect(){
   return [...tbody.querySelectorAll('tr')].map(row=>{
     const [r,m]=row.querySelectorAll('input');
+    const number=row.querySelector('th').textContent;
+    if(r.validity.badInput||m.validity.badInput){flagFields([r,m]);throw new RangeError('Ronde '+number+' : saisissez des nombres entiers.');}
     if(r.value===''&&m.value==='')return null;
     if(r.value===''||m.value===''){
-      throw new RangeError('Complétez les deux scores de la ronde '+row.querySelector('th').textContent+'.');
+      flagFields([r,m].filter(el=>el.value===''));
+      throw new RangeError('Complétez les deux scores de la ronde '+number+'.');
     }
-    return {resistance:r.value,reseau:m.value};
+    const values={resistance:r.value,reseau:m.value};
+    try{fractureRound(active,values);}
+    catch(error){flagFields([r,m]);throw new RangeError('Ronde '+number+' : '+error.message);}
+    return values;
   });
 }
 function update(){
   if(!active)return;
+  clearFieldErrors();
+  clearFinal();
+  let roundsVerified=false;
   try{
     const rounds=collect();
     const ready=rounds.every(x=>x!==null);
     finalPanel.hidden=!ready;
+    const base=fractureScore({humans:active.humans,express:active.express,rounds});
+    roundsVerified=true;
+    $('fracture-progress').textContent=base.played+' / '+active.rounds+' rondes';
+    $('fracture-total-r').textContent=String(base.operation.resistance);
+    $('fracture-total-m').textContent=String(base.operation.reseau);
+    $('fracture-wins-r').textContent=String(base.roundWins.resistance);
+    $('fracture-wins-m').textContent=String(base.roundWins.reseau);
     const correct=$('fracture-correct').value;
     const incorrect=$('fracture-incorrect').value;
-    if((correct!==''||incorrect!=='')&&!ready){
-      throw new RangeError('Complétez les rondes avant de saisir les accusations finales.');
+    let result=base;
+    if(ready){
+      try{
+        if($('fracture-correct').validity.badInput||$('fracture-incorrect').validity.badInput)throw new RangeError('Saisissez les accusations en nombres entiers.');
+        if((correct==='')!==(incorrect===''))throw new RangeError('Saisissez les accusations correctes et erronées ensemble.');
+        result=fractureScore({humans:active.humans,express:active.express,rounds,
+          correct:correct===''?null:correct,incorrect:incorrect===''?null:incorrect});
+      }catch(error){flagFields([$('fracture-correct'),$('fracture-incorrect')]);throw error;}
     }
-    if((correct==='')!==(incorrect==='')){
-      throw new RangeError('Saisissez les accusations correctes et erronées ensemble.');
-    }
-    const result=fractureScore({
-      humans:active.humans,express:active.express,rounds,
-      correct:correct===''?null:correct,incorrect:incorrect===''?null:incorrect
-    });
-    $('fracture-progress').textContent=result.played+' / '+active.rounds+' rondes';
-    $('fracture-total-r').textContent=String(result.operation.resistance);
-    $('fracture-total-m').textContent=String(result.operation.reseau);
-    $('fracture-wins-r').textContent=String(result.roundWins.resistance);
-    $('fracture-wins-m').textContent=String(result.roundWins.reseau);
     $('fracture-bonus-r').textContent=result.bonus===null?'—':String(result.bonus.resistance);
     $('fracture-bonus-m').textContent=result.bonus===null?'—':String(result.bonus.reseau);
     $('fracture-final-r').textContent=result.totals===null?'—':String(result.totals.resistance);
@@ -113,8 +147,8 @@ function update(){
     say('Feuille calculée localement. Aucune donnée transmise ou sauvegardée.', 'success');
   }catch(error){
     $('fracture-conclusion').textContent='Corrigez les scores pour obtenir un résultat valide.';
-    $('fracture-final-r').textContent='—';
-    $('fracture-final-m').textContent='—';
+    if(!roundsVerified){clearRounds();finalPanel.hidden=true;}
+    else clearFinal();
     say(error?.message||'Données invalides.', 'warning');
   }
 }
@@ -124,7 +158,8 @@ configForm.addEventListener('submit',event=>{
     const humans=$('fracture-humans').value;
     const express=$('fracture-express').checked;
     const next=fractureConfiguration(humans,{express});
-    if(active&&hasEnteredScores()&&!window.confirm('Recréer la feuille effacera les scores de cette session. Continuer ?'))return;
+    if(active&&active.humans===next.humans&&active.express===next.express){say('La configuration est déjà active. Les scores sont conservés.');return;}
+    if(active&&hasEnteredScores()&&!window.confirm('Recréer la feuille effacera les scores de cette session. Continuer ?')){restoreConfiguration();say('Configuration inchangée. Les scores sont conservés.');return;}
     build(next);
   }catch(error){say(error.message,'warning')}
 });
@@ -142,3 +177,4 @@ $('fracture-humans').addEventListener('input',()=>{
   $('fracture-express').disabled=count<13||count>20||!Number.isInteger(count);
 });
 build(fractureConfiguration(3));
+for(const el of [configForm.querySelector('button[type="submit"]'),$('fracture-print'),$('fracture-reset')])el.disabled=false;

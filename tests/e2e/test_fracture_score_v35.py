@@ -89,6 +89,24 @@ def run():
             "() => !Object.keys(localStorage).some(k => k.startsWith('fracture-score'))"),
             "stockage de scores inattendu")
 
+        # Une ronde corrigée ne doit jamais laisser un ancien résultat.
+        first.locator("input[data-camp=resistance]").fill("1")
+        check(page.locator("#fracture-total-r").inner_text()=="—", "ancien total de ronde affiché")
+        check(page.locator("#fracture-bonus-r").inner_text()=="—", "ancien bonus affiché")
+        check(page.locator("#fracture-final-panel").is_hidden(), "accusations visibles avec ronde invalide")
+        check(first.locator("input[data-camp=resistance]").get_attribute("aria-invalid")=="true", "erreur non associée")
+        first.locator("input[data-camp=resistance]").fill("4")
+        check(page.locator("#fracture-final-r").inner_text()=="37", "scores précédents non restaurés")
+        page.locator("#fracture-incorrect").fill("2")
+        check(page.locator("#fracture-total-r").inner_text()=="31", "rondes valides effacées")
+        check(page.locator("#fracture-bonus-r").inner_text()=="—", "bonus invalide affiché")
+        page.locator("#fracture-incorrect").fill("1")
+        page.locator("#fracture-humans").fill("13")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.locator("#fracture-score-config button[type=submit]").click()
+        check(page.locator("#fracture-humans").input_value()=="3", "configuration annulée non restaurée")
+        check(page.locator("#fracture-final-r").inner_text()=="37", "scores perdus après annulation")
+
         # Le format Express ne peut être activé qu'à partir de 13 humains.
         page.locator("#fracture-humans").fill("13")
         check(page.locator("#fracture-express").is_enabled(), "Express inaccessible à 13")
@@ -122,6 +140,14 @@ def run():
             "débordement horizontal mobile")
         check(mobile_page.locator("#fracture-score-config").is_visible(),
               "contrôles mobile invisibles")
+        for width in (240,320,390,568,768,1024,1440):
+            mobile_page.set_viewport_size({"width":width,"height":780})
+            state=mobile_page.evaluate("""() => ({
+                overflow:document.documentElement.scrollWidth>innerWidth+2,
+                tables:[...document.querySelectorAll('.fracture-score-table-wrap')].every(e=>e.scrollWidth<=e.clientWidth+2),
+                controls:[...document.querySelectorAll('#fracture-rounds-body input,.fracture-score-jump a')].every(e=>e.getBoundingClientRect().height>=47.5)
+            })""")
+            check(not state["overflow"] and state["tables"] and state["controls"],f"ergonomie à {width}px : {state}")
         check(not mobile_errors, f"erreurs JavaScript mobile : {mobile_errors[:3]}")
         mobile.close()
         check_rules_layout(browser)
