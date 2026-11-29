@@ -36,10 +36,15 @@ jobs:
         with:
           version: 2.111.0
       - name: Démarrer Supabase local complet
+        id: local_stack
         run: supabase start
       - name: Tester les politiques Storage avec deux identités synthétiques
+        id: storage_sql
         run: supabase test db supabase/tests/storage_private_owner_isolation.test.sql --local
+      # Les ACL SQL restent bloquantes. Exécuter aussi le contrôle HTTP sur
+      # une pile locale démarrée pour ne pas perdre la preuve fonctionnelle.
       - name: Vérifier les URL signées et les suppressions via Storage
+        if: ${{ !cancelled() && steps.local_stack.outcome == 'success' && (steps.storage_sql.outcome == 'success' || steps.storage_sql.outcome == 'failure') }}
         shell: bash
         run: |
           set -euo pipefail
