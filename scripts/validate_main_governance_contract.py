@@ -14,6 +14,12 @@ RUNNER = 'ubuntu-24.04'
 PYTHON_VERSION = '3.12.14'
 TIMEOUT_MINUTES = 5
 
+# The two small security workflows are an exact reviewed contract. Any
+# structural change (including YAML flow syntax, conditions or extra steps)
+# requires explicit review of the corresponding baseline, not just markers.
+EXPECTED_GOVERNANCE = "name: Gouvernance main SINJIRA\n\non:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n  pull-requests: read\n\njobs:\n  require-associated-pr:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - name: Vérifier que le commit main provient d’une PR\n        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd\n        with:\n          script: |\n            const { owner, repo } = context.repo;\n            const sha = context.sha;\n            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha });\n            const mergedToMain = pulls.some(pr => pr.merged_at && pr.base?.ref === 'main');\n            if (!mergedToMain) {\n              core.setFailed(`Le commit ${sha} est arrivé sur main sans Pull Request fusionnée associée. Examiner immédiatement ce changement.`);\n              return;\n            }\n            core.info(`Commit ${sha} associé à une PR fusionnée vers main.`);\n\n            const protectedRef = process.env.GITHUB_REF_PROTECTED === 'true';\n            if (!protectedRef) {\n              core.setFailed('La branche main n’est pas protégée par une branch protection ou un ruleset. Cette alerte ne remplace pas la configuration GitHub Settings > Branches/Rulesets.');\n            } else {\n              core.info('La branche main est protégée par une branch protection ou un ruleset.');\n            }\n"
+EXPECTED_CONTRACT = "name: Contrat gouvernance main SINJIRA\n\non:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\njobs:\n  governance-contract:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - name: Checkout\n        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803\n        with:\n          persist-credentials: false\n\n      - name: Configurer Python\n        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1\n        with:\n          python-version: '3.12.14'\n\n      - name: Auto-tester les invariants de gouvernance\n        run: python3 scripts/validate_main_governance_contract.py --self-test\n\n      - name: Vérifier le contrat de gouvernance main\n        run: python3 scripts/validate_main_governance_contract.py\n"
+
 
 def require(errors, condition, message):
     if not condition:
@@ -50,6 +56,7 @@ def validate_common_local_ci(errors, text, label):
 
 def validate_governance_text(text):
     errors = []
+    require(errors, text == EXPECTED_GOVERNANCE, 'workflow gouvernance différent du contrat canonique revu')
     lower = text.lower()
 
     require(errors, 'name: gouvernance main sinjira' in lower, 'nom canonique du workflow absent')
@@ -127,18 +134,14 @@ def validate_project_principles(text):
 
 def validate_contract_workflow(text):
     errors = []
+    require(errors, text == EXPECTED_CONTRACT, 'workflow contrat différent du contrat canonique revu')
     lower = text.lower()
     require(errors, 'name: contrat gouvernance main sinjira' in lower, 'nom du workflow contrat absent')
     require(errors, re.search(r'(?m)^\s{2}pull_request:\s*$', text) is not None, 'le contrat doit tourner sur les PR vers main')
     require(errors, re.search(r'(?m)^\s{2}push:\s*$', text) is not None, 'le contrat doit aussi tourner après push sur main')
     require(errors, lower.count('branches: [main]') >= 2, 'PR et push doivent tous deux cibler main')
-    for path in (
-        'README.md',
-        '.github/workflows/main-governance.yml',
-        '.github/workflows/main-governance-contract.yml',
-        'scripts/validate_main_governance_contract.py',
-    ):
-        require(errors, text.count(f"      - '{path}'") >= 2, f'workflow contrat: {path} doit déclencher PR et push main')
+    for forbidden in ('paths:', 'paths-ignore:', 'branches-ignore:'):
+        require(errors, forbidden not in lower, f'workflow contrat: filtre interdit: {forbidden}')
 
     require(errors, f'runs-on: {RUNNER}' in text, f'workflow contrat: runner doit rester {RUNNER}')
     require(
@@ -174,7 +177,14 @@ def assert_mutation_changed(label, original, mutated):
 
 
 def run_self_tests(governance, readme, contract):
+    if validate_governance_text(governance) or validate_contract_workflow(contract):
+        raise SystemExit('ERREUR auto-test: les workflows canoniques doivent passer')
     governance_cases = {
+        'permission job en flow mapping': governance.replace('    steps:\n', '    permissions: {contents: write}\n    steps:\n', 1),
+        'job désactivé': governance.replace('    steps:\n', '    if: false\n    steps:\n', 1),
+        'échec masqué par expression': governance.replace('    steps:\n', '    continue-on-error: ${{ true }}\n    steps:\n', 1),
+        'étape shell ajoutée': governance + '      - run: echo injected-step\n',
+        'condition script désactivée': governance.replace('        with:\n', '        if: false\n        with:\n', 1),
         'sans push main': governance.replace('  push:\n    branches: [main]\n', ''),
         'avec filtre paths': governance.replace('    branches: [main]\n', '    branches: [main]\n    paths: ["scripts/**"]\n', 1),
         'runner mobile': governance.replace(f'runs-on: {RUNNER}', 'runs-on: ubuntu-latest', 1),
@@ -209,6 +219,12 @@ def run_self_tests(governance, readme, contract):
             raise SystemExit(f'ERREUR auto-test principes obligatoires: mutation non détectée: {name}')
 
     contract_cases = {
+        'filtre PR ajouté': contract.replace('    branches: [main]\n', '    branches: [main]\n    paths: ["README.md"]\n', 1),
+        'permission job en flow mapping': contract.replace('    steps:\n', '    permissions: {contents: write}\n    steps:\n', 1),
+        'job désactivé': contract.replace('    steps:\n', '    if: false\n    steps:\n', 1),
+        'échec masqué par expression': contract.replace('    steps:\n', '    continue-on-error: ${{ true }}\n    steps:\n', 1),
+        'étape shell ajoutée': contract + '      - run: echo injected-step\n',
+        'validation conditionnelle': contract.replace('      - name: Vérifier le contrat de gouvernance main\n', '      - name: Vérifier le contrat de gouvernance main\n        if: false\n', 1),
         'runner mobile contrat': contract.replace(f'runs-on: {RUNNER}', 'runs-on: ubuntu-latest', 1),
         'timeout contrat retiré': contract.replace(f'    timeout-minutes: {TIMEOUT_MINUTES}\n', '', 1),
         'checkout mobile': contract.replace(f'actions/checkout@{CHECKOUT_SHA}', 'actions/checkout@v6', 1),
