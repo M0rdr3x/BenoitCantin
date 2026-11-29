@@ -16,6 +16,39 @@ def check(condition, message):
         raise AssertionError(f"{BROWSER}: {message}")
 
 
+def check_rules_layout(browser):
+    context=browser.new_context(locale="fr-CA",java_script_enabled=False,
+                                service_workers="block",reduced_motion="reduce")
+    try:
+        page=context.new_page()
+        page.goto(urljoin(BASE_URL,"projets/sinjira/jeux/fracture-du-reseau-mere/regles.html"),wait_until="domcontentloaded")
+        check(page.locator('[data-fracture-print]').is_hidden(),"impression inactive affichée sans JS")
+        check(page.locator('.fracture-rule-table.compact tbody tr').count()==18,"18 configurations attendues")
+        for width in (240,320,390,768,1024,1440):
+            page.set_viewport_size({"width":width,"height":780})
+            state=page.evaluate("""() => ({
+                overflow:document.documentElement.scrollWidth>innerWidth+2,
+                tables:[...document.querySelectorAll('.fracture-rule-table')].every(e=>e.scrollWidth<=e.clientWidth+2),
+                links:[...document.querySelectorAll('.fracture-rule-nav a')].every(e=>e.getBoundingClientRect().height>=47.5),
+                sections:[...document.querySelectorAll('.fracture-rule-nav a')].every(a=>document.querySelector(a.hash)?.tabIndex===-1)
+            })""")
+            check(not state["overflow"] and state["tables"] and state["links"] and state["sections"],f"manuel à {width}px: {state}")
+        page.locator('.fracture-rule-nav a[href="#identites"]').focus()
+        page.keyboard.press("Enter")
+        check(page.locator('#identites').evaluate("(e)=>document.activeElement===e"),"ancre des identités non focalisée")
+    finally:
+        context.close()
+    context=browser.new_context(service_workers="block")
+    try:
+        page=context.new_page()
+        page.add_init_script("window.print=()=>{window.__manualPrinted=true;};")
+        page.goto(urljoin(BASE_URL,"projets/sinjira/jeux/fracture-du-reseau-mere/regles.html"),wait_until="domcontentloaded")
+        page.locator('[data-fracture-print]').click()
+        check(page.evaluate("window.__manualPrinted===true"),"commande d'impression non fonctionnelle")
+    finally:
+        context.close()
+
+
 def run():
     check(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     with sync_playwright() as playwright:
@@ -91,6 +124,7 @@ def run():
               "contrôles mobile invisibles")
         check(not mobile_errors, f"erreurs JavaScript mobile : {mobile_errors[:3]}")
         mobile.close()
+        check_rules_layout(browser)
         browser.close()
         print(f"OK score Fracture {BROWSER}: 3 joueurs, 13 Express, bonus, mobilité, confidentialité.")
 
