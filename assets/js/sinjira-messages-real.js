@@ -3,7 +3,7 @@ import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js
 
 import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.0';
 
-const UI_VERSION='24.4.75';
+const UI_VERSION='24.4.76';
 const reporting=new Set();
 function syncReportControls(){
   for(const bubble of log.querySelectorAll('[data-message]')){
@@ -82,8 +82,6 @@ async function messages(){
   if(!peer)return;
   const version=conversationVersion,request=++requestVersion;
   const selected=peer;
-  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
-  const previousTop=log.scrollTop;
   let result;
   try{
   result=await getSupabase().from('social_real_messages')
@@ -97,6 +95,9 @@ async function messages(){
     throw error;
   }
   if(version!==conversationVersion||request!==requestVersion)return;
+  // Mesurer la position réelle après la réponse, pas avant l'attente réseau.
+  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
+  const previousTop=log.scrollTop;
   log.setAttribute('aria-busy','false');
   const {data,error}=result;
   if(error){
@@ -172,9 +173,11 @@ async function blockPeer(button,target){
       const draft=form.querySelector('textarea');
       if(draft)draft.readOnly=true;
       form.setAttribute('aria-busy','true');
+      socialStatus(status,'Envoi en cours… Votre brouillon reste disponible jusqu’à confirmation.','info');
       try{
-        const {error}=await getSupabase().from('social_real_messages').insert({sender_user_id:user.id,recipient_user_id:peer.user_id,body});
-        if(error)return fail(error,'Impossible d’envoyer ce message.');
+        const result=await getSupabase().from('social_real_messages').insert({sender_user_id:user.id,recipient_user_id:peer.user_id,body});
+        // Une réponse incomplète ne confirme pas la mutation. Ne jamais effacer le brouillon.
+        if(!result||result.error!==null)throw result?.error||Error('SEND_UNCONFIRMED');
         drafts.delete(peer.user_id);
         form.reset();
         try{await messages();socialStatus(status,'Message envoyé.','success');}catch(error){socialStatus(status,'Message envoyé, mais actualisation impossible.','error');}

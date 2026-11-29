@@ -64,8 +64,10 @@ function row(body,recipient){return {data:[{id:'fixture',sender_user_id:'me',rec
     f.requests[3].resolve(row('Historique restauré','a'));
     await retry;
     assert.match(f.log.innerHTML,/Historique restauré/);
-    f.log.scrollTop=20;
+    f.log.scrollTop=450;
     const refresh=f.api.messages();
+    // L'utilisateur remonte pendant que le réseau répond.
+    f.log.scrollTop=20;
     f.requests[4].resolve(row('Actualisé','a'));
     await refresh;
     assert.equal(f.log.scrollTop,20,'lecture ancienne interrompue');
