@@ -226,13 +226,15 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
-                # Les quinze pages actualisées : lien d'évitement et texte agrandi.
+                # Les vingt pages actualisées : lien d'évitement et texte agrandi.
                 for path in ("compte/index.html", "compte/mes-lectures.html",
                              "compte/messages.html", "compte/parametres.html", "compte/securite.html",
                              "compte/bibliotheque.html", "compte/notifications.html",
                              "compte/licences.html", "compte/mes-achats.html", "compte/profil.html",
                              "compte/communaute.html", "compte/mon-personnage.html",
-                             "compte/relations.html", "compte/rencontres.html", "compte/moderation.html"):
+                             "compte/relations.html", "compte/rencontres.html", "compte/moderation.html",
+                             "compte/messages-reels.html", "compte/messages-personnage.html",
+                             "compte/blocages.html", "compte/reseau-personnage.html", "compte/regles-communaute.html"):
                     page.set_viewport_size({"width":390,"height":760})
                     page.goto(urljoin(BASE,path),wait_until="load",timeout=30_000)
                     page.locator(".sinjira-account-nav-frame").wait_for()
@@ -292,6 +294,30 @@ def run():
                     page.goto(urljoin(BASE,path),wait_until="load")
                     check(page.locator(selector+'[role="status"][aria-atomic="true"]').count()==1,
                           f"annonce accessible absente : {path}")
+                # Messageries : raccourcis natifs, sans choisir ni envoyer à un contact.
+                page.set_viewport_size({"width":390,"height":760})
+                for path in ("compte/messages-reels.html","compte/messages-personnage.html"):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    link=page.locator('.message-navigation a[href="#conversation-active"]')
+                    check(link.evaluate("el=>el.getBoundingClientRect().height>=47.5"),f"raccourci tactile : {path}")
+                    link.focus()
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("()=>document.activeElement===document.getElementById('conversation-active')")
+                    check(page.locator('.message-navigation a[href="messages.html"]').count()==1,
+                          f"retour au choix d’identité absent : {path}")
+                    check(page.locator("[data-chat-form]").is_hidden(),f"composition exposée : {path}")
+                for path,selector in (
+                    ("compte/blocages.html","[data-social-status]"),
+                    ("compte/reseau-personnage.html","[data-social-status]"),
+                    ("compte/regles-communaute.html","[data-rules-status]"),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    check(page.locator(selector+'[role="status"][aria-atomic="true"]').count()==1,
+                          f"annonce accessible absente : {path}")
+                    if path.endswith("reseau-personnage.html"):
+                        form=page.locator("[data-character-post-form]")
+                        check(form.is_hidden() and form.get_attribute("method")=="post",
+                              "publication disponible avant vérification")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})
@@ -306,6 +332,9 @@ def run():
                       return !!el && el.scrollWidth>el.clientWidth &&
                         document.documentElement.scrollWidth <= innerWidth + 2;
                     }"""), "navigation sans JavaScript non défilable")
+                    fallback.goto(urljoin(BASE,"compte/reseau-personnage.html"),wait_until="load")
+                    check(fallback.locator("[data-character-post-form]").is_hidden(),
+                          "publication en personnage exposée sans JavaScript")
                 finally:
                     nojs.close()
             finally:

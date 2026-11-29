@@ -318,3 +318,28 @@ body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-
   body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a:focus-visible,
   body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-feed,#family-form,#family-list,#guardian-tools):focus-visible{outline-color:Highlight}
 }
+
+/* Messageries : les raccourcis restent de simples liens natifs.
+ * Le lien vers la conversation appartient au panneau déjà autorisé. */
+body.account-page[data-v20-page="messages"] .message-navigation{
+  display:flex;flex-wrap:wrap;gap:8px;margin-block:10px;min-width:0;
+}
+body.account-page[data-v20-page="messages"] .message-navigation a{
+  display:inline-flex;align-items:center;box-sizing:border-box;min-height:48px;
+  max-width:100%;min-width:0;padding:8px 12px;white-space:normal;overflow-wrap:anywhere;
+  border:1px solid currentColor;border-radius:10px;
+}
+body.account-page[data-v20-page="messages"] :is(.message-navigation a,#conversation-active):focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+body.account-page[data-v20-page="messages"] :is(.v20-contact,.v20-chat-form button){
+  min-height:48px;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;
+}
+body.account-page[data-v20-page="character-network"] [data-character-post-form][hidden]{display:none!important}
+@media(max-width:540px){
+  body.account-page[data-v20-page="messages"] .message-navigation a{width:100%}
+}
+@media(forced-colors:active){
+  body.account-page[data-v20-page="messages"] :is(.message-navigation a,#conversation-active):focus-visible{outline-color:Highlight}
+  body.account-page[data-v20-page="messages"] .v20-contact[aria-current="true"]{border:2px solid currentColor}
+}

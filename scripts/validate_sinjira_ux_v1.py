@@ -197,15 +197,18 @@ def check():
                               "mes-achats.html", "profil.html"}
         social_account_pages = {"communaute.html", "mon-personnage.html", "relations.html",
                                 "rencontres.html", "moderation.html"}
+        messaging_account_pages = {"messages-reels.html", "messages-personnage.html",
+                                   "blocages.html", "reseau-personnage.html", "regles-communaute.html"}
         for account_page in sorted((ROOT / "compte").glob("*.html")):
             page = account_page.read_text("utf-8")
             if "account-nav-scroll" not in page or 'data-sinjira-ux="v1"' not in page:
                 continue
             account_nav_pages += 1
-            if account_page.name in (updated_account_pages | next_account_pages | social_account_pages) and not re.search(
+            if account_page.name in (updated_account_pages | next_account_pages | social_account_pages | messaging_account_pages) and not re.search(
                     r'<main\b[^>]*\bid="contenu"[^>]*\btabindex="-1"', page):
                 problems.append(f"{account_page.relative_to(ROOT)}: cible du lien d’évitement non focalisable")
-            css_version = ("1.0.6" if account_page.name in social_account_pages else
+            css_version = ("1.0.7" if account_page.name in messaging_account_pages else
+                           "1.0.6" if account_page.name in social_account_pages else
                            "1.0.5" if account_page.name in next_account_pages else
                            "1.0.4" if account_page.name in updated_account_pages else "1.0.2")
             for version in (
@@ -238,6 +241,24 @@ def check():
             for anchor in anchors:
                 if not re.search(r'<(?:form|h2|article)\b[^>]*\bid="' + anchor + r'"[^>]*\btabindex="-1"', page):
                     problems.append(f"{name}: cible d’ancrage non focalisable : {anchor}")
+        for name in ("messages-reels.html", "messages-personnage.html"):
+            page = (ROOT / "compte" / name).read_text("utf-8")
+            for marker in ('href="messages.html">Revenir au choix de l’identité', 'href="#conversation-active"',
+                           'id="conversation-active" data-chat-title="" tabindex="-1"'):
+                if marker not in page:
+                    problems.append(f"{name}: navigation de conversation absente : {marker}")
+        for name, marker in (
+            ("blocages.html", 'data-social-status="" role="status" aria-live="polite" aria-atomic="true"'),
+            ("reseau-personnage.html", 'data-social-status="" role="status" aria-live="polite" aria-atomic="true"'),
+            ("regles-communaute.html", 'data-rules-status="" role="status" aria-live="polite" aria-atomic="true"'),
+        ):
+            if marker not in (ROOT / "compte" / name).read_text("utf-8"):
+                problems.append(f"{name}: annonce accessible de statut absente")
+        character = (ROOT / "compte/reseau-personnage.html").read_text("utf-8")
+        if 'data-character-post-form="" method="post" hidden' not in character:
+            problems.append("Réseau personnage: publication exposée avant vérification")
+        if '[data-character-post-form][hidden]{display:none!important}' not in css:
+            problems.append("Réseau personnage: formulaire masqué sans protection CSS")
         if account_nav_pages < 33:
             problems.append(f"Compte: couverture des menus suspecte ({account_nav_pages}/33)")
         if "data-sinjira-nav-ready" not in js:
