@@ -93,8 +93,14 @@ def main() -> int:
     for marker in ("@media(min-width:701px) and (max-width:1020px) and (pointer:coarse)", "@media(hover:none)", "transform:none;transition:none"):
         if marker not in css:
             errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
-    if "home-sinjira-only-v1.css?v=1.1.9" not in home:
+    if "home-sinjira-only-v1.css?v=1.1.10" not in home:
         errors.append("Version CSS accueil non actualisée.")
+    if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:
+        errors.append("Lien d'évitement de l'accueil : cible non focalisable.")
+    if '<link rel="apple-touch-icon" href="/android-chrome-192x192.png">' not in home:
+        errors.append("Icône Apple déclarée statiquement absente.")
+    if ".home-page.home-sinjira-only::after{content:none}" not in css:
+        errors.append("Allègement du halo tactile absent.")
     if ".home-sinjira-only" not in css:
         errors.append("CSS global non isolé sous home-sinjira-only.")
 

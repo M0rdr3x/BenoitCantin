@@ -133,7 +133,11 @@ def test_home(page):
     verify(page.locator(".home-cosmos a.sinjira-orbit").get_attribute("href")
            == "/projets/sinjira/", "destination officielle SINJIRA incorrecte")
     check_direct_access(page)
-
+    skip=page.locator(".skip-link")
+    skip.focus()
+    skip.press("Enter")
+    verify(page.locator("#contenu").evaluate("(e)=>document.activeElement===e"),
+           "lien d'évitement : focus non transféré au contenu")
 
 
 def check_direct_access(page):
@@ -596,6 +600,8 @@ def test_home_session_visibility(browser):
         page.goto(BASE,wait_until="load",timeout=30_000)
         verify(page.evaluate("() => typeof window.__sessionVisibility?.pending === 'function'"),"instrumentation de visibilité non initialisée")
         verify(not page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie active dans un onglet masqué")
+        verify(page.locator("script[data-sinjira-pwa-install]").count()==0,
+               "chargement PWA lancé dans un onglet masqué")
         page.evaluate("() => window.__sessionVisibility.set('visible')")
         verify(page.evaluate("() => window.__sessionVisibility.pending()"),"minuterie absente au retour")
         page.evaluate("() => window.__sessionVisibility.set('hidden')")
@@ -635,6 +641,9 @@ def test_touch_tablet_rendering(browser):
                 for selector in (".site-header",".manifesto-panel",".feature-panel"):
                     verify(page.locator(selector).evaluate("(e)=>{const s=getComputedStyle(e);return (s.backdropFilter||s.webkitBackdropFilter||'none')==='none'}"),
                            f"flou tactile {selector} à {width}px")
+            if page.evaluate("() => matchMedia('(pointer:coarse)').matches"):
+                verify(page.evaluate("() => getComputedStyle(document.body,'::after').content==='none'"),
+                       f"halo fixe encore composé à {width}px")
             orbit=page.locator(".sinjira-orbit")
             orbit.focus()
             verify(orbit.evaluate("(e)=>getComputedStyle(e).transform==='none'"),

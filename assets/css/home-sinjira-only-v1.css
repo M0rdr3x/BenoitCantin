@@ -231,3 +231,13 @@
   .home-page.home-sinjira-only .sinjira-orbit:hover,
   .home-page.home-sinjira-only .sinjira-orbit:focus-visible{transform:none;transition:none}
 }
+
+/* Le halo fixe de fond est purement décoratif : ne pas recomposer cette
+ * surface pendant chaque défilement sur un appareil tactile. */
+@media(max-width:700px), (max-width:1020px) and (pointer:coarse){
+  .home-page.home-sinjira-only::after{content:none}
+}
+.home-page.home-sinjira-only #contenu:focus-visible{
+  outline:3px solid #ffbba6;outline-offset:-3px
+}
+.home-page.home-sinjira-only #contenu{scroll-margin-top:100px}
