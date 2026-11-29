@@ -203,15 +203,32 @@
     frame.appendChild(accountScroll);
     frame.appendChild(forward);
 
+    function focusAccountControl(element) {
+      if (!element) return;
+      try { element.focus({preventScroll:true}); } catch (_) { element.focus(); }
+    }
     function scrollLimits() {
+      var focused = doc.activeElement;
       var max = Math.max(0, accountScroll.scrollWidth - accountScroll.clientWidth);
       var mobile = window.matchMedia('(max-width: 1020px)').matches;
       var show = mobile && max > 2;
       frame.classList.toggle('is-scrollable', show);
+      max = Math.max(0, accountScroll.scrollWidth - accountScroll.clientWidth);
+      var atStart = accountScroll.scrollLeft <= 2;
+      var atEnd = accountScroll.scrollLeft >= max - 2;
+      if (focused === back && (!show || atStart)) {
+        if (show && !atEnd) {
+          forward.hidden = false; forward.disabled = false; focusAccountControl(forward);
+        } else focusAccountControl(accountNav.querySelector('a[aria-current="page"]') || accountNav.querySelector('a:not([hidden])'));
+      } else if (focused === forward && (!show || atEnd)) {
+        if (show && !atStart) {
+          back.hidden = false; back.disabled = false; focusAccountControl(back);
+        } else focusAccountControl(accountNav.querySelector('a[aria-current="page"]') || accountNav.querySelector('a:not([hidden])'));
+      }
       back.hidden = !show;
       forward.hidden = !show;
-      back.disabled = !show || accountScroll.scrollLeft <= 2;
-      forward.disabled = !show || accountScroll.scrollLeft >= max - 2;
+      back.disabled = !show || atStart;
+      forward.disabled = !show || atEnd;
     }
     function slideAccount(direction) {
       var distance = Math.max(160, Math.round(accountScroll.clientWidth * .7));
@@ -237,10 +254,8 @@
     forward.addEventListener('click', function () { slideAccount(1); });
     // Le passage bureau -> mobile doit également replacer la rubrique
     // active dans la zone visible (elle pouvait rester hors écran).
-    function revealCurrentTab() {
-      if (!window.matchMedia('(max-width: 1020px)').matches) return;
-      var currentTab = accountNav.querySelector('a[aria-current="page"]');
-      if (!currentTab) return;
+    function revealAccountTab(currentTab) {
+      if (!window.matchMedia('(max-width: 1020px)').matches || !currentTab) return;
       var activeRect = currentTab.getBoundingClientRect();
       var viewportRect = accountScroll.getBoundingClientRect();
       if (activeRect.left >= viewportRect.left + 2 &&
@@ -248,6 +263,15 @@
       accountScroll.scrollLeft += activeRect.left - viewportRect.left -
         Math.max(0, Math.round((accountScroll.clientWidth - activeRect.width) / 2));
     }
+    function revealCurrentTab() {
+      var focused = doc.activeElement;
+      revealAccountTab(accountNav.contains(focused) && focused.matches('a,button') ?
+        focused : accountNav.querySelector('a[aria-current="page"]'));
+    }
+    accountNav.addEventListener('focusin', function(event) {
+      var tab = event.target.closest('a,button');
+      if (tab) revealAccountTab(tab);
+    });
     accountScroll.addEventListener('scroll', scrollLimits, { passive: true });
     function alignCurrentAfterLayout() {
       scrollLimits();

@@ -56,8 +56,8 @@ def validate() -> list[str]:
         "sinjira-comments-responsive-v2.css?v=2.0.3",
         "sinjira-account-v18.js?v=24.1.5",
         # Les flèches du compte sont apportées par la PR UX #1160.
-        "site-ux-sinjira-v1.css?v=1.0.1",
-        "site.js?v=24.4.104",
+        "site-ux-sinjira-v1.css?v=1.0.2",
+        "site.js?v=24.4.106",
         'data-v18-page="comments"',
         'data-my-comments',
         'aria-busy="true"',
