@@ -13,15 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 NOVA = ROOT / "projets" / "projet-nova"
 errors: list[str] = []
 
-# Portail principal : Projet Nova doit utiliser l'asset optimisé pour le portail.
+# Depuis le 20 novembre 2026, le portail principal met uniquement SINJIRA en avant.
+# Les pages Nova restent accessibles sur leur propre route; leurs contrats ci-dessous restent inchangés.
 portal_home = ROOT / "index.html"
 portal_home_css = ROOT / "assets" / "css" / "home-v24-4-12.css"
 if portal_home.is_file():
     portal_home_text = portal_home.read_text(encoding="utf-8", errors="replace")
-    if portal_home_text.count("/assets/media/nova-logo.webp") < 3:
-        errors.append("accueil: le logo Nova optimisé doit être utilisé dans la porte, l’aperçu central et la carte Projet Nova")
-    if "/projets/projet-nova/assets/logo-nova.webp" in portal_home_text:
-        errors.append("accueil: le logo Nova interne ne doit plus être utilisé dans les cartes du portail")
+    if 'class="home-page home-sinjira-only"' not in portal_home_text:
+        errors.append("accueil: architecture SINJIRA seule absente")
+    for forbidden in ("/assets/media/nova-logo.webp", "/projets/projet-nova/assets/logo-nova.webp", 'href="/projets/projet-nova/"'):
+        if forbidden in portal_home_text:
+            errors.append("accueil: ancienne porte Nova réintroduite: " + forbidden)
 else:
     errors.append("accueil: index.html absent")
 if portal_home_css.is_file():
