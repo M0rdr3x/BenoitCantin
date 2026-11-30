@@ -5,20 +5,20 @@ const s = getSupabase();
 const initialized = new WeakSet();
 
 function money(cents, currency = 'CAD') {
-  if (cents === null || cents === undefined || !Number.isFinite(Number(cents))) return null;
+  if (!Number.isSafeInteger(cents) || cents < 0 || typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return null;
   try { return new Intl.NumberFormat('fr-CA', { style: 'currency', currency }).format(Number(cents) / 100); }
   catch { return `${(Number(cents) / 100).toFixed(2)} ${currency}`; }
 }
 
 function range(min, max, currency) {
   const a = money(min, currency); const b = money(max, currency);
-  if (!a || !b) return null;
+  if (!a || !b || max < min) return null;
   return Number(min) === Number(max) ? a : `${a} à ${b}`;
 }
 
 async function rpc(name, args = {}) {
   const { data, error } = await s.rpc(name, args);
-  if (error) throw error;
+  if (error !== null || data === undefined) throw error || Error('RESPONSE_UNCONFIRMED');
   return data;
 }
 
@@ -30,7 +30,7 @@ function addUi(summary) {
 
   const taxControl = document.createElement('label');
   taxControl.dataset.ptaxPublicWrap = 'true';
-  taxControl.innerHTML = `Zone fiscale indicative<select data-ptax-public><option value="">Aucune estimation fiscale publiée</option></select><small>Choisissez explicitement un profil publié correspondant à votre situation. SINJIRA ne sélectionne jamais une zone fiscale à votre place.</small>`;
+  taxControl.innerHTML = `Zone fiscale indicative<select data-ptax-public disabled><option value="">Aucune estimation fiscale publiée</option></select><small>Choisissez explicitement un profil publié correspondant à votre situation. SINJIRA ne sélectionne jamais une zone fiscale à votre place.</small>`;
   controls.appendChild(taxControl);
 
   const taxCard = document.createElement('div');
@@ -58,7 +58,7 @@ function addUi(summary) {
 function currentControls(summary) {
   return {
     format: String(summary.querySelector('[data-pcs-format]')?.value || 'undecided'),
-    quantity: Math.max(1, Math.min(5, Number(summary.querySelector('[data-pcs-quantity]')?.value || 1))),
+    quantity: Number(summary.querySelector('[data-pcs-quantity]')?.value),
     method: String(summary.querySelector('[data-pcs-method]')?.value || 'undecided'),
     zone: String(summary.querySelector('[data-pcs-zone]')?.value || '')
   };
@@ -110,7 +110,13 @@ async function init(summary) {
     const id = ++calculation;
     const taxCode = String(n.select.value || '');
     const c = currentControls(summary);
+    resetUi(n);
+    if (navigator.onLine === false) { resetUi(n, 'Estimation fiscale indisponible hors connexion'); return; }
+    if (!Number.isInteger(c.quantity) || c.quantity < 1 || c.quantity > 5 ||
+        !['paper','digital','both','undecided'].includes(c.format) ||
+        !['shipping','pickup','undecided'].includes(c.method)) { resetUi(n, 'Vérifiez les choix actuels'); return; }
     if (!taxCode) { resetUi(n, profiles.length ? 'Choisissez une zone fiscale' : 'Aucune estimation fiscale publiée'); return; }
+    if (!profiles.some(profile => profile.tax_code === taxCode)) { resetUi(n, 'Choisissez un profil fiscal publié'); return; }
     if (c.format === 'undecided') { resetUi(n, 'Choisissez d’abord un format'); return; }
     if ((c.format === 'paper' || c.format === 'both') && c.method === 'undecided') { resetUi(n, 'Choisissez livraison ou ramassage'); return; }
     if ((c.format === 'paper' || c.format === 'both') && c.method === 'shipping' && !c.zone) { resetUi(n, 'Choisissez une zone de livraison'); return; }
@@ -126,9 +132,10 @@ async function init(summary) {
         p_fulfillment_method: c.method,
         p_shipping_zone_code: c.zone || null
       });
-      if (id !== calculation) return;
+      if (id !== calculation || taxCode !== n.select.value ||
+          JSON.stringify(c) !== JSON.stringify(currentControls(summary))) return;
       const row = Array.isArray(data) ? data[0] : data;
-      if (!row || row.estimate_nonbinding !== true || row.billing_authoritative !== false || row.external_tax_api_enabled !== false || row.final_tax_confirmation_required !== true) {
+      if (!row || row.tax_code !== taxCode || row.estimate_nonbinding !== true || row.billing_authoritative !== false || row.external_tax_api_enabled !== false || row.final_tax_confirmation_required !== true) {
         resetUi(n, 'Estimation fiscale incomplète');
         return;
       }
@@ -136,6 +143,12 @@ async function init(summary) {
         resetUi(n, 'Estimation fiscale incomplète');
         n.taxNote.textContent = 'Un prix, un taux fiscal ou une estimation de livraison vérifiée manque pour ce choix.';
         return;
+      }
+      const subtotalRange = range(row.subtotal_min_cents, row.subtotal_max_cents, row.currency);
+      if (!subtotalRange ||
+          row.estimated_total_min_cents !== row.subtotal_min_cents + row.estimated_tax_min_cents ||
+          row.estimated_total_max_cents !== row.subtotal_max_cents + row.estimated_tax_max_cents) {
+        resetUi(n, 'Estimation fiscale incohérente'); return;
       }
       const taxRange = range(row.estimated_tax_min_cents, row.estimated_tax_max_cents, row.currency);
       const totalRange = range(row.estimated_total_min_cents, row.estimated_total_max_cents, row.currency);
@@ -147,11 +160,13 @@ async function init(summary) {
       if (row.estimate_note) n.totalNote.textContent += ` ${row.estimate_note}`;
     } catch (error) {
       if (id !== calculation) return;
-      console.error('[SINJIRA tax estimate]', error);
       resetUi(n, 'Estimation fiscale temporairement indisponible');
     }
   }
 
+  n.select.disabled = profiles.length === 0;
+  summary.addEventListener('sinjira:recalculate-cost', calculate);
+  window.addEventListener('offline', calculate);
   n.select.addEventListener('change', calculate);
   summary.querySelectorAll('[data-pcs-format],[data-pcs-quantity],[data-pcs-method],[data-pcs-zone]').forEach(el => el.addEventListener('change', calculate));
   await calculate();

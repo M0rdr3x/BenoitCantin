@@ -59,7 +59,7 @@ def check_fulfillment_recovery(browser):
     try:
         ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).netloc==urlparse(BASE).netloc else r.abort())
         for asset in ("sinjira-preorder-cost-summary-v24-5-25.js","sinjira-preorder-tax-estimate-v24-5-27.js"):
-            ctx.route("**/"+asset,lambda r:r.fulfill(content_type="text/javascript",body=""))
+            ctx.route("**/"+asset+"*",lambda r:r.fulfill(content_type="text/javascript",body=""))
         ctx.route("**/fulfillment-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<div data-preorder-fulfillment><div data-pf-estimator hidden><select data-pf-zone></select><select data-pf-quantity><option>1</option><option>2</option></select><button data-pf-estimate>Estimer</button></div><div data-pf-estimator-empty></div><div data-pf-estimate-result hidden></div><div data-pf-pickup-list hidden></div><div data-pf-pickup-empty></div><div data-pf-preference-auth hidden></div><div data-pf-no-preorder hidden></div><div data-pf-preference-panel hidden><select data-pf-method><option value="undecided">Plus tard</option><option value="shipping">Livraison</option><option value="pickup">Ramassage</option></select><label data-pf-pickup-select-wrap hidden><select data-pf-pickup-select></select></label><button data-pf-save-preference>Enregistrer</button></div><p data-pf-preference-status hidden></p></div><script type="module" src="/assets/js/sinjira-preorder-fulfillment-v24-5-6.js"></script>"""))
         ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.estimates=[];window.saves=[];window.readFail=false;
           export const escapeHtml=x=>String(x??'');export const getCurrentUser=async()=>({id:'fixture'});export const isSinjiraBackendConfigured=()=>true;
@@ -106,6 +106,74 @@ def check_fulfillment_recovery(browser):
         expect(status).to_contain_text("Impossible de vérifier")
         expect(save).to_be_disabled()
         expect(page.locator("[data-pf-no-preorder]")).to_be_hidden()
+    finally:
+        ctx.close()
+
+
+def check_cost_estimates(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).netloc==urlparse(BASE).netloc else r.abort())
+        ctx.route("**/cost-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<main data-preorder-fulfillment><div class="sinjira-fulfillment-grid"></div></main><script type="module" src="/assets/js/sinjira-preorder-cost-summary-v24-5-25.js?v=24.5.46"></script><script type="module" src="/assets/js/sinjira-preorder-tax-estimate-v24-5-27.js?v=24.5.46"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.shipping=[];window.taxes=[];
+          export const escapeHtml=x=>String(x??'');export const isSinjiraBackendConfigured=()=>true;
+          const guards={estimate_nonbinding:true,billing_authoritative:false,external_tax_api_enabled:false,final_tax_confirmation_required:true};
+          export const getSupabase=()=>({rpc(name,args){
+            if(name==='product_preorder_commercial_info')return Promise.resolve({data:{currency:'CAD',paper_price_cents:2000,digital_price_cents:1000,sales_enabled:false,checkout_enabled:false,payment_enabled:false,external_fulfillment_enabled:false,auto_conversion_allowed:false},error:null});
+            if(name==='product_preorder_fulfillment_options')return Promise.resolve({data:{shipping_estimates_enabled:true,shipping_zones:[{zone_code:'a',label:'A'}]},error:null});
+            if(name==='product_preorder_tax_options')return Promise.resolve({data:{...guards,tax_profiles:[{tax_code:'fixture',label:'Zone fictive'}]},error:null});
+            if(name==='product_preorder_shipping_estimate')return new Promise(resolve=>window.shipping.push({args,resolve}));
+            if(name==='product_preorder_tax_estimate')return new Promise(resolve=>window.taxes.push({args,resolve}));
+            throw Error('RPC inattendue');
+          }});
+          window.ship=(i,min,max)=>window.shipping[i].resolve({data:[{zone_code:'a',zone_label:'A',currency:'CAD',estimate_min_cents:min,estimate_max_cents:max,shipping_customer_pays:true,estimate_nonbinding:true}],error:null});
+          window.tax=(i,total)=>window.taxes[i].resolve({data:[{...guards,tax_code:'fixture',currency:'CAD',estimate_complete:true,subtotal_min_cents:1000,subtotal_max_cents:1000,estimated_tax_min_cents:100,estimated_tax_max_cents:100,estimated_total_min_cents:total,estimated_total_max_cents:total}],error:null});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE,"cost-fixture.html"))
+        fmt=page.locator("[data-pcs-format]"); method=page.locator("[data-pcs-method]")
+        zone=page.locator("[data-pcs-zone]"); qty=page.locator("[data-pcs-quantity]")
+        total=page.locator("[data-pcs-total]"); tax=page.locator("[data-ptax-public]")
+        tax_total=page.locator("[data-ptax-total]"); recalc=page.locator("[data-pcs-refresh]")
+        expect(fmt).to_be_enabled()
+        fmt.select_option("paper");method.select_option("shipping")
+        expect(zone).to_have_value("")
+        assert page.evaluate("window.shipping.length")==0
+        zone.select_option("a")
+        page.wait_for_function("window.shipping.length===1")
+        page.evaluate("window.ship(0,100,200)")
+        expect(total).not_to_contain_text("indisponible")
+        qty.select_option("2")
+        expect(total).to_contain_text("indisponible")
+        page.wait_for_function("window.shipping.length===2")
+        qty.select_option("3")
+        page.wait_for_function("window.shipping.length===3")
+        page.evaluate("window.ship(1,100,200);window.ship(2,500,200)")
+        expect(page.locator("[data-pcs-shipping]")).to_contain_text("pas encore disponible")
+        expect(total).to_contain_text("indisponible")
+        fmt.select_option("digital");qty.select_option("1")
+        expect(tax).to_be_enabled()
+        tax.select_option("fixture")
+        page.wait_for_function("window.taxes.length===1")
+        page.evaluate("window.tax(0,999)")
+        expect(page.locator("[data-ptax-tax]")).to_contain_text("incohérente")
+        recalc.click()
+        page.wait_for_function("window.taxes.length===2")
+        page.evaluate("window.tax(1,1100)")
+        expect(tax_total).not_to_contain_text("Indisponible")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false});window.dispatchEvent(new Event('offline'))")
+        expect(total).to_contain_text("indisponible")
+        expect(tax_total).to_contain_text("Indisponible")
+        recalc.click()
+        assert page.evaluate("window.taxes.length")==2
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true});window.dispatchEvent(new Event('online'))")
+        assert page.evaluate("window.taxes.length")==2
+        recalc.click()
+        page.wait_for_function("window.taxes.length===3")
+        page.evaluate("window.tax(2,1100)")
+        expect(tax_total).not_to_contain_text("Indisponible")
+        for width in (240,390,1440):
+            page.set_viewport_size({"width":width,"height":760})
+            assert recalc.bounding_box()["height"]>=47.5
     finally:
         ctx.close()
 
@@ -169,6 +237,7 @@ def run():
             ctx.close()
             check_reservation_lock(browser)
             check_fulfillment_recovery(browser)
+            check_cost_estimates(browser)
         finally:
             browser.close()
     print(f"OK achats responsive: {ENGINE}")

@@ -9,7 +9,7 @@ function ensureStyle() {
   if (styleLoaded || document.querySelector('link[data-preorder-cost-summary-style]')) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = new URL('../css/sinjira-preorder-cost-summary-v24-5-25.css?v=24.5.25', import.meta.url).href;
+  link.href = new URL('../css/sinjira-preorder-cost-summary-v24-5-25.css?v=24.5.46', import.meta.url).href;
   link.dataset.preorderCostSummaryStyle = 'true';
   document.head.appendChild(link);
   styleLoaded = true;
@@ -17,8 +17,7 @@ function ensureStyle() {
 
 function centsValue(value) {
   if (value === null || value === undefined || value === '') return null;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 function money(cents, currency) {
@@ -32,7 +31,7 @@ function money(cents, currency) {
 }
 
 function safeCommercial(info) {
-  if (!info) return null;
+  if (!info || typeof info.currency !== 'string' || !/^[A-Z]{3}$/.test(info.currency)) return null;
   if (info.sales_enabled !== false || info.checkout_enabled !== false || info.payment_enabled !== false
       || info.external_fulfillment_enabled !== false || info.auto_conversion_allowed !== false) return null;
   return info;
@@ -51,6 +50,7 @@ function markup() {
       <label>Réception<select data-pcs-method><option value="undecided">Je déciderai plus tard</option><option value="shipping">Livraison — frais à ma charge</option><option value="pickup">Ramassage sur place — 0 $ de frais de livraison</option></select></label>
       <label data-pcs-zone-wrap hidden>Zone de livraison<select data-pcs-zone><option value="">Choisir une zone</option></select></label>
     </div>
+    <button class="btn btn-secondary" type="button" data-pcs-refresh disabled>Recalculer les estimations</button>
     <div class="sinjira-cost-summary-grid" aria-live="polite">
       <div><span>Prix du livre</span><strong data-pcs-book>Prix pas encore annoncé</strong><small data-pcs-book-note>Seul un prix officiellement publié peut être utilisé.</small></div>
       <div><span>Livraison</span><strong data-pcs-shipping>Estimation pas encore disponible</strong><small data-pcs-shipping-note>Le coût final devra être confirmé avant toute future commande.</small></div>
@@ -67,6 +67,7 @@ function ui(summary) {
     method: summary.querySelector('[data-pcs-method]'),
     zoneWrap: summary.querySelector('[data-pcs-zone-wrap]'),
     zone: summary.querySelector('[data-pcs-zone]'),
+    refresh: summary.querySelector('[data-pcs-refresh]'),
     book: summary.querySelector('[data-pcs-book]'),
     bookNote: summary.querySelector('[data-pcs-book-note]'),
     shipping: summary.querySelector('[data-pcs-shipping]'),
@@ -78,7 +79,7 @@ function ui(summary) {
 
 async function rpc(name, args = {}) {
   const { data, error } = await s.rpc(name, args);
-  if (error) throw error;
+  if (error !== null || data === undefined) throw error || Error('RESPONSE_UNCONFIRMED');
   return data;
 }
 
@@ -114,6 +115,8 @@ async function init(root) {
   if (grid) root.insertBefore(summary, grid);
   else root.appendChild(summary);
   const n = ui(summary);
+  const controls = [n.format, n.quantity, n.method, n.zone, n.refresh];
+  controls.forEach(control => { control.disabled = true; });
 
   if (!isSinjiraBackendConfigured()) {
     n.book.textContent = 'Prix pas encore annoncé';
@@ -131,8 +134,9 @@ async function init(root) {
     ]);
     commercial = commercialRow(commercialData);
     options = fulfillmentData || {};
-  } catch (error) {
-    console.error('[SINJIRA preorder cost summary]', error);
+  } catch {
+    n.bookNote.textContent = 'Impossible de vérifier les prix publiés. Rechargez la page pour réessayer.';
+    return;
   }
   const zones = renderZones(n, options);
   let calculationId = 0;
@@ -140,15 +144,34 @@ async function init(root) {
   async function calculate() {
     const thisCalculation = ++calculationId;
     const format = String(n.format.value || 'undecided');
-    const quantity = Math.max(1, Math.min(5, Number(n.quantity.value || 1)));
+    const quantity = Number(n.quantity.value);
     const method = String(n.method.value || 'undecided');
+    n.total.textContent = 'Total estimatif indisponible pour le moment';
+    n.totalNote.textContent = 'Calcul en cours ou données manquantes pour les choix actuels.';
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 5 ||
+        !['paper','digital','both','undecided'].includes(format) ||
+        !['shipping','pickup','undecided'].includes(method)) {
+      n.book.textContent = 'Choix à vérifier';
+      n.bookNote.textContent = 'Choisissez un format et une quantité de 1 à 5.';
+      n.shipping.textContent = 'Estimation indisponible';
+      n.shippingNote.textContent = 'Vérifiez les choix actuels.';
+      return;
+    }
     const includesPhysical = format === 'paper' || format === 'both';
     const digitalOnly = format === 'digital';
     const subtotal = bookSubtotal(commercial, format, quantity);
     const currency = commercial?.currency || null;
 
     n.zoneWrap.hidden = !(includesPhysical && method === 'shipping' && zones.length > 0);
-    if (!n.zoneWrap.hidden && !n.zone.value && zones.length === 1) n.zone.value = zones[0].zone_code;
+    // Même une zone unique doit être choisie explicitement.
+    if (navigator.onLine === false) {
+      n.book.textContent = 'Prix à vérifier';
+      n.bookNote.textContent = 'Connexion Internet indisponible. Vos choix sont conservés.';
+      n.shipping.textContent = 'Estimation hors connexion indisponible';
+      n.shippingNote.textContent = 'Recalculez après reconnexion.';
+      n.totalNote.textContent = 'Aucun montant actuel ne peut être confirmé hors connexion.';
+      return;
+    }
 
     if (subtotal === null) {
       n.book.textContent = commercial ? 'Prix non disponible pour ce choix' : 'Prix pas encore annoncé';
@@ -186,20 +209,24 @@ async function init(root) {
         n.shipping.textContent = 'Choisissez une zone';
         n.shippingNote.textContent = 'Aucune adresse exacte n’est demandée : la zone publiée suffit pour l’estimation.';
       } else {
+        const selectedZone = n.zone.value;
         n.shipping.textContent = 'Calcul de l’estimation…';
+        n.shippingNote.textContent = 'Vérification de la zone et de la quantité sélectionnées.';
         try {
           const data = await rpc('product_preorder_shipping_estimate', {
             p_product_slug: PRODUCT_SLUG,
-            p_zone_code: n.zone.value,
+            p_zone_code: selectedZone,
             p_quantity: quantity
           });
-          if (thisCalculation !== calculationId) return;
+          if (thisCalculation !== calculationId || selectedZone !== n.zone.value ||
+              quantity !== Number(n.quantity.value) || format !== n.format.value || method !== n.method.value) return;
           const row = Array.isArray(data) ? data[0] : data;
-          if (row && row.shipping_customer_pays === true && row.estimate_nonbinding === true) {
+          if (row && row.zone_code === selectedZone && row.shipping_customer_pays === true && row.estimate_nonbinding === true &&
+              typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency)) {
             shippingMin = centsValue(row.estimate_min_cents);
             shippingMax = centsValue(row.estimate_max_cents);
-            shippingCurrency = row.currency || currency;
-            if (shippingMin !== null && shippingMax !== null) {
+            shippingCurrency = row.currency;
+            if (shippingMin !== null && shippingMax !== null && shippingMax >= shippingMin) {
               fulfillmentComplete = true;
               n.shipping.textContent = `${money(shippingMin, shippingCurrency)} à ${money(shippingMax, shippingCurrency)}`;
               n.shippingNote.textContent = `Estimation non contractuelle — ${row.zone_label || 'zone publiée'}. Coût final à confirmer avant achat.`;
@@ -221,7 +248,8 @@ async function init(root) {
     }
 
     const sameCurrency = !shippingCurrency || !currency || shippingCurrency === currency;
-    if (subtotal !== null && fulfillmentComplete && sameCurrency && shippingMin !== null && shippingMax !== null) {
+    if (centsValue(subtotal) !== null && fulfillmentComplete && sameCurrency && shippingMin !== null && shippingMax !== null &&
+        centsValue(subtotal + shippingMin) !== null && centsValue(subtotal + shippingMax) !== null) {
       const totalMin = subtotal + shippingMin;
       const totalMax = subtotal + shippingMax;
       n.total.textContent = totalMin === totalMax
@@ -237,6 +265,10 @@ async function init(root) {
   }
 
   [n.format, n.quantity, n.method, n.zone].forEach(control => control?.addEventListener('change', calculate));
+  summary.addEventListener('sinjira:recalculate-cost', calculate);
+  n.refresh.addEventListener('click', () => summary.dispatchEvent(new Event('sinjira:recalculate-cost')));
+  window.addEventListener('offline', calculate);
+  controls.forEach(control => { control.disabled = false; });
   await calculate();
 }
 
