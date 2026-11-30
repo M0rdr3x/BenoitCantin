@@ -27,6 +27,14 @@ jobs:
         with:
           python-version: '3.12.14'
 
+      - name: Préparer Node.js épinglé
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.2'
+
+      - name: Tester le comportement de la remise privée
+        run: node --test scripts/test_life_story_delivery_receipt.mjs
+
       - name: Auto-tester le contrat CI Histoire de vie
         run: python scripts/validate_life_story_delivery_workflow_security.py --self-test
 

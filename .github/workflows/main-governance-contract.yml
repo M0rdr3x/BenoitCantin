@@ -3,18 +3,8 @@ name: Contrat gouvernance main SINJIRA
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'README.md'
-      - '.github/workflows/main-governance.yml'
-      - '.github/workflows/main-governance-contract.yml'
-      - 'scripts/validate_main_governance_contract.py'
   push:
     branches: [main]
-    paths:
-      - 'README.md'
-      - '.github/workflows/main-governance.yml'
-      - '.github/workflows/main-governance-contract.yml'
-      - 'scripts/validate_main_governance_contract.py'
   workflow_dispatch:
 
 permissions:
@@ -40,3 +30,8 @@ jobs:
 
       - name: Vérifier le contrat de gouvernance main
         run: python3 scripts/validate_main_governance_contract.py
+
+      - name: Auto-tester le prévol de protection native
+        run: |
+          python3 scripts/validate_native_main_preflight.py --self-test
+          python3 -O scripts/validate_native_main_preflight.py --self-test
