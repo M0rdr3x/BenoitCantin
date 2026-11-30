@@ -77,6 +77,8 @@ def main()->int:
     for runtime,name in [(public_js,'public'),(admin_js,'admin')]:
         if 'fetch(' in runtime or '.functions.invoke(' in runtime:errors.append(f'Runtime {name} appelle un transport externe au lieu des RPC Supabase.')
 
+    for marker in ['estimateversion', 'preferenceuncertain', 'function lockpreference', 'navigator.online === false', 'ok !== true', 'error !== null', 'current === null', 'row.estimate_nonbinding !== true']:
+        if marker not in public_js:errors.append(f'Garde UX réception absente: {marker}')
     runtime_pattern=r'sinjira-preorder-fulfillment-v24-5-6\.js\?v=[0-9]+\.[0-9]+\.[0-9]+'
     for html,name in [(public,'Page publique'),(account,'Compte')]:
         if 'frais de livraison seront à la charge du client' not in html and 'frais de livraison seront à votre charge' not in html:errors.append(f'{name}: avertissement frais de livraison absent.')

@@ -54,6 +54,62 @@ def check_reservation_lock(browser):
         ctx.close()
 
 
+def check_fulfillment_recovery(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).netloc==urlparse(BASE).netloc else r.abort())
+        for asset in ("sinjira-preorder-cost-summary-v24-5-25.js","sinjira-preorder-tax-estimate-v24-5-27.js"):
+            ctx.route("**/"+asset,lambda r:r.fulfill(content_type="text/javascript",body=""))
+        ctx.route("**/fulfillment-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<div data-preorder-fulfillment><div data-pf-estimator hidden><select data-pf-zone></select><select data-pf-quantity><option>1</option><option>2</option></select><button data-pf-estimate>Estimer</button></div><div data-pf-estimator-empty></div><div data-pf-estimate-result hidden></div><div data-pf-pickup-list hidden></div><div data-pf-pickup-empty></div><div data-pf-preference-auth hidden></div><div data-pf-no-preorder hidden></div><div data-pf-preference-panel hidden><select data-pf-method><option value="undecided">Plus tard</option><option value="shipping">Livraison</option><option value="pickup">Ramassage</option></select><label data-pf-pickup-select-wrap hidden><select data-pf-pickup-select></select></label><button data-pf-save-preference>Enregistrer</button></div><p data-pf-preference-status hidden></p></div><script type="module" src="/assets/js/sinjira-preorder-fulfillment-v24-5-6.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.estimates=[];window.saves=[];window.readFail=false;
+          export const escapeHtml=x=>String(x??'');export const getCurrentUser=async()=>({id:'fixture'});export const isSinjiraBackendConfigured=()=>true;
+          export const getSupabase=()=>({rpc(name,args){
+            if(name==='product_preorder_fulfillment_options')return Promise.resolve({data:{shipping_estimates_enabled:true,shipping_zones:[{zone_code:'a',label:'A'},{zone_code:'b',label:'B'}]},error:null});
+            if(name==='product_preorder_fulfillment_status')return Promise.resolve(window.readFail?{error:Error('fixture')}:{data:{fulfillment_preference:'undecided'},error:null});
+            if(name==='product_preorder_shipping_estimate')return new Promise(resolve=>window.estimates.push({args,resolve}));
+            if(name==='product_preorder_set_fulfillment_preference')return new Promise(resolve=>window.saves.push({args,resolve}));
+            throw Error('RPC inattendue');
+          }});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE,"fulfillment-fixture.html"))
+        zone=page.locator("[data-pf-zone]"); qty=page.locator("[data-pf-quantity]")
+        estimate=page.locator("[data-pf-estimate]"); result=page.locator("[data-pf-estimate-result]")
+        method=page.locator("[data-pf-method]"); save=page.locator("[data-pf-save-preference]")
+        status=page.locator("[data-pf-preference-status]")
+        expect(save).to_be_enabled()
+        zone.select_option("a"); estimate.click()
+        qty.select_option("2"); zone.select_option("b")
+        page.evaluate("window.estimates[0].resolve({data:[{zone_code:'a',zone_label:'A',currency:'CAD',estimate_min_cents:100,estimate_max_cents:200,shipping_customer_pays:true,estimate_nonbinding:true}],error:null})")
+        expect(estimate).to_be_enabled()
+        expect(result).to_contain_text("Choix modifié")
+        estimate.click()
+        page.evaluate("window.estimates[1].resolve({data:[{zone_code:'b',zone_label:'B',currency:'CAD',estimate_min_cents:300,estimate_max_cents:400,shipping_customer_pays:true,estimate_nonbinding:true}],error:null})")
+        expect(result).to_contain_text("pour 2 exemplaire(s)")
+        method.select_option("shipping")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+        save.click()
+        expect(status).to_contain_text("non lancé")
+        assert page.evaluate("window.saves.length")==0
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true})")
+        save.click()
+        expect(method).to_be_disabled()
+        page.evaluate("document.querySelector('[data-pf-save-preference]').dispatchEvent(new MouseEvent('click'))")
+        assert page.evaluate("window.saves.length")==1
+        page.evaluate("window.saves[0].resolve({data:'true',error:null})")
+        expect(status).to_contain_text("non confirmé")
+        expect(method).to_have_value("shipping")
+        expect(save).to_be_disabled()
+        # Une lecture échouée ne doit jamais être assimilée à l’absence de réservation.
+        page.goto(urljoin(BASE,"fulfillment-fixture.html"))
+        expect(save).to_be_enabled()
+        page.evaluate("window.readFail=true;window.dispatchEvent(new CustomEvent('sinjira:preorder-updated'))")
+        expect(status).to_contain_text("Impossible de vérifier")
+        expect(save).to_be_disabled()
+        expect(page.locator("[data-pf-no-preorder]")).to_be_hidden()
+    finally:
+        ctx.close()
+
+
 def run():
     assert urlparse(BASE).hostname in {"127.0.0.1","localhost"}
     assert ENGINE in {"chromium","firefox","webkit"}
@@ -112,6 +168,7 @@ def run():
             assert page.locator("[data-preorder-disclosure]").is_checked() is False
             ctx.close()
             check_reservation_lock(browser)
+            check_fulfillment_recovery(browser)
         finally:
             browser.close()
     print(f"OK achats responsive: {ENGINE}")
