@@ -1,8 +1,8 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.79';
 import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.98';
-import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
+import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.99';
 
-const UI_VERSION='24.4.98';
+const UI_VERSION='24.4.99';
 const feed=document.querySelector('[data-character-feed]');
 const form=document.querySelector('[data-character-post-form]');
 const status=document.querySelector('[data-social-status]');
@@ -45,6 +45,9 @@ function syncPostingControls(){
   }
   for(const button of feed.querySelectorAll('[data-like],[data-edit],[data-delete],[data-edit-comment],[data-delete-comment]')){
     button.disabled=posting||reacting||editingContent||refreshRequired||!composerReady;
+  }
+  for(const button of feed.querySelectorAll('[data-report],[data-report-comment]')){
+    button.disabled=posting||reacting||editingContent||!composerReady;
   }
 }
 function submissionFeedback(target,message,type='info'){
@@ -242,11 +245,23 @@ async function load(){
   }
 }
 
-function reportTarget({targetType,targetId,label}){
-  openSocialReport({
-    network:'character',targetType,targetId,label,statusNode:status,
-    onDone:async({blocked})=>{if(blocked)await load();}
-  });
+async function reportTarget({button,targetType,targetId,label}){
+  if(posting||reacting||editingContent||!composerReady||!button?.isConnected)return;
+  editingContent=true;syncPostingControls();
+  try{
+    const result=await openSocialReport({
+      network:'character',targetType,targetId,label,statusNode:status,
+      canProceed:()=>button.isConnected,
+      onDone:async({blocked})=>{if(blocked)await load();}
+    });
+    if(result?.uncertain)refreshRequired=true;
+  }finally{
+    editingContent=false;syncPostingControls();
+    if(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===button){
+      const next=button.isConnected&&!button.disabled?button:form.querySelector('[name="body"]');
+      if(next?.isConnected&&!next.disabled)next.focus({preventScroll:true});
+    }
+  }
 }
 
 function bind(posts,comments){
@@ -264,8 +279,8 @@ function bind(posts,comments){
       return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_character_posts',id,current:post.body,label:'cette publication de votre personnage',canProceed}));
     });
 
-    card.querySelector('[data-report]')?.addEventListener('click',()=>{
-      if(post)reportTarget({targetType:'post',targetId:id,label:'cette publication en personnage'});
+    card.querySelector('[data-report]')?.addEventListener('click',event=>{
+      if(post)reportTarget({button:event.currentTarget,targetType:'post',targetId:id,label:'cette publication en personnage'});
     });
 
     card.querySelector('[data-like]')?.addEventListener('click',event=>{
@@ -287,8 +302,8 @@ function bind(posts,comments){
         if(!comment)return;
         return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_character_comments',id:comment.id,current:comment.body,label:'ce commentaire de votre personnage',canProceed}));
       });
-      commentCard.querySelector('[data-report-comment]')?.addEventListener('click',()=>{
-        if(comment)reportTarget({targetType:'comment',targetId:comment.id,label:'ce commentaire en personnage'});
+      commentCard.querySelector('[data-report-comment]')?.addEventListener('click',event=>{
+        if(comment)reportTarget({button:event.currentTarget,targetType:'comment',targetId:comment.id,label:'ce commentaire en personnage'});
       });
     });
 

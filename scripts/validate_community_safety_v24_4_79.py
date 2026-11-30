@@ -71,7 +71,7 @@ def main():
     if not runtime or int(runtime.group(1))<79:
         raise AssertionError('helper social commun: runtime antérieur à V24.4.79 ou absent')
     forbid(common,[".from('social_reports').insert",'.from("social_reports").insert'],'helper social commun')
-    require(safety,['Sécurité communautaire','snapshot utilisé comme preuve',"rpc('social_report_content'",'p_block:block'],'dialogue signalement')
+    require(safety,['Sécurité communautaire','snapshot utilisé comme preuve',"rpc('social_report_content'",'p_block:block','active.busy','data?.ok!==true','data.blocked!==block','navigator.onLine===false','data-social-report-feedback','if(!current.canProceed())'],'dialogue signalement')
     require(real,['data-report-comment','openSocialReport'],'Communauté réelle')
     ui_version_at_least(real,'UI_VERSION',79,'Communauté réelle')
     require(char,['data-report-comment','openSocialReport'],'Réseau personnage')

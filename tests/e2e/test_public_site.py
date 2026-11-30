@@ -215,6 +215,54 @@ def check_community_reflow(browser):
             ctx.close()
 
 
+def check_report_dialog(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE_URL) else r.abort())
+        ctx.route("**/report-dialog-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<link rel="stylesheet" href="/assets/css/sinjira-social-safety-v24-4-79.css"><button id="open">Signaler</button><p id="status"></p><script type="module">
+        import {openSocialReport} from '/assets/js/sinjira-social-safety-v24-4-79.js';
+        window.results=[];document.querySelector('#open').onclick=()=>openSocialReport({network:'real',targetType:'post',targetId:'fixture',statusNode:document.querySelector('#status')}).then(x=>window.results.push(x));
+        </script>"""))
+        ctx.route("**/assets/js/sinjira-social-common.js*",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];
+          export const escapeHtml=x=>String(x);export const socialStatus=(node,msg)=>node.textContent=msg;export const socialErrorStatus=socialStatus;
+          export const getSupabase=()=>({rpc(name,args){window.calls.push(args);return new Promise(resolve=>window.pending.push(resolve));}});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE_URL,"report-dialog-fixture.html"))
+        opener=page.locator("#open"); opener.click()
+        dialog=page.locator(".social-report-dialog")
+        reason=dialog.locator('[name="reason"]'); details=dialog.locator('[name="details"]')
+        send=dialog.locator('[data-social-report-submit]')
+        feedback=dialog.locator('[data-social-report-feedback]')
+        dialog.wait_for(state="visible")
+        assert_true(reason.evaluate("el=>document.activeElement===el"),"motif sans focus")
+        reason.select_option("harassment");details.fill("Précision fictive")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+        send.click()
+        assert_true("indisponible" in feedback.inner_text() and page.evaluate("window.calls.length===0"),"signalement hors ligne")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true})")
+        send.click()
+        page.keyboard.press("Escape")
+        assert_true(dialog.is_visible() and send.is_disabled(),"dialogue fermé pendant transmission")
+        send.evaluate("el=>el.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+        assert_true(page.evaluate("window.calls.length===1"),"signalement concurrent")
+        page.evaluate("window.pending.shift()({data:null,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-report-feedback]').textContent.includes('non confirmée')")
+        assert_true(details.input_value()=="Précision fictive" and send.is_disabled(),"précisions perdues ou renvoi ambigu")
+        for width,height in ((240,420),(390,360),(1440,900)):
+            page.set_viewport_size({"width":width,"height":height})
+            assert_true(dialog.evaluate("e=>e.scrollWidth<=e.clientWidth+2"),"débordement du dialogue")
+        dialog.locator('[data-social-report-cancel]').click()
+        page.wait_for_function("window.results.length===1&&window.results[0].uncertain")
+        opener.click()
+        reason.select_option("spam");send.click()
+        page.wait_for_function("window.calls.length===2")
+        page.evaluate("window.pending.shift()({data:{ok:true,report_id:'fixture',blocked:false},error:null})")
+        page.wait_for_function("window.results.length===2&&window.results[1].confirmed")
+        assert_true(dialog.is_hidden(),"dialogue confirmé non fermé")
+    finally:
+        ctx.close()
+
+
 def check_conversation_isolation(browser):
     # Données entièrement fictives. Les modules officiels sont chargés sur
     # le serveur local; aucun compte ni trafic backend réel.
@@ -2317,6 +2365,7 @@ def run() -> None:
             check_legal_navigation(browser)
             check_skip_links(browser)
             check_community_reflow(browser)
+            check_report_dialog(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
