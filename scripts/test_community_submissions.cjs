@@ -8,11 +8,11 @@ function fixture(helper){
  const form={querySelector(s){return s==='[name="body"]'?input:s==='[type="submit"]'?button:local;},closest(){return null;},reset(){input.value='';},setAttribute(){}};
  const state={loads:0,rejectRefresh:false};
  const navigator={onLine:true};
- const reaction={isConnected:true,pressed:'false',getAttribute(){return this.pressed},setAttribute(){},removeAttribute(){},focus(){document.activeElement=this}};
+ const reaction={isConnected:true,pressed:'false',getAttribute(){return this.pressed},setAttribute(){},removeAttribute(){},closest(s){return s==='[data-post]'?card:null},focus(){document.activeElement=this}};
  const card={dataset:{post:'fixture'},querySelector(){return reaction}};
  const document={activeElement:reaction,body:{},documentElement:{}};
- const ctx={navigator,document,form,feed:{querySelectorAll(s){return s==='[data-like]'?[reaction]:s==='[data-post]'?[card]:[]}},status,load:async()=>{state.loads++;if(state.rejectRefresh)throw Error('refresh')},socialStatus(n,m,t){n.textContent=m;n.dataset.statusType=t},fail(){status.textContent='Refus serveur'}};
- const api=vm.runInNewContext('let posting=false,reacting=false,refreshRequired=false,composerReady=true;'+helper+';({submitText,toggleReaction})',ctx);
+ const ctx={navigator,document,form,feed:{querySelectorAll(s){return s.startsWith('[data-like]')?[reaction]:s==='[data-post]'?[card]:[]}},status,load:async()=>{state.loads++;if(state.rejectRefresh)throw Error('refresh')},socialStatus(n,m,t){n.textContent=m;n.dataset.statusType=t},fail(){status.textContent='Refus serveur'}};
+ const api=vm.runInNewContext('let posting=false,reacting=false,editingContent=false,refreshRequired=false,composerReady=true;'+helper+';({submitText,toggleReaction,runContentAction})',ctx);
  return {api,form,input,button,status,state,navigator,reaction,document};
 }
 async function verify(helper){
@@ -61,6 +61,19 @@ async function verify(helper){
  const o=fixture(helper);o.state.rejectRefresh=true;
  await o.api.toggleReaction(o.reaction,'fixture',async()=>({data:null,error:null}),async()=>({error:null}));
  assert.equal(o.reaction.disabled,true);assert.match(o.status.textContent,/enregistrée, mais/);
+ const p=fixture(helper);let releaseEdit,actions=0;
+ const pendingEdit=p.api.runContentAction(p.reaction,'edit',guard=>{assert.equal(guard(),true);actions++;return new Promise(r=>releaseEdit=r)});
+ assert.equal(p.button.disabled,true);assert.equal(p.reaction.disabled,true);
+ await p.api.runContentAction(p.reaction,'delete',()=>{actions++});
+ await p.api.submitText(p.form,()=>{throw Error('concurrent')});
+ assert.equal(actions,1);releaseEdit(false);await pendingEdit;
+ assert.equal(p.button.disabled,false);assert.equal(p.state.loads,0);
+ const q=fixture(helper);await q.api.runContentAction(q.reaction,'delete',async()=>true);
+ assert.equal(q.state.loads,1);assert.match(q.status.textContent,/Suppression confirmée/);
+ const r=fixture(helper);await r.api.runContentAction(r.reaction,'edit',async()=>{throw Error('CONTENT_CHANGE_UNCONFIRMED')});
+ assert.equal(r.button.disabled,true);assert.match(r.status.textContent,/non confirmée/);
+ const s=fixture(helper);await s.api.runContentAction(s.reaction,'edit',async()=>{throw Error('CONTENT_DIALOG_UNAVAILABLE')});
+ assert.equal(s.button.disabled,false);assert.match(s.status.textContent,/Aucune modification lancée/);
 }
 (async()=>{
  const helpers=['real','character'].map(network=>{
@@ -69,5 +82,11 @@ async function verify(helper){
  });
  assert.equal(helpers[0],helpers[1],'contrats de soumission divergents');
  for(const helper of helpers)await verify(helper);
+ const source=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-social-self-content.js'),'utf8');
+ const check=vm.runInNewContext(source.slice(source.indexOf('function requireChangedRow'),source.indexOf('function requestContentAction'))+';requireChangedRow');
+ check({data:[{id:'fixture'}],error:null},'fixture');
+ for(const result of [{},{data:[],error:null},{data:[{id:'other'}],error:null},{data:[{id:'fixture'},{id:'other'}],error:null},{data:[{id:'fixture'}],error:{code:'42501'}}]){
+   assert.throws(()=>check(result,'fixture'),/CONTENT_CHANGE_UNCONFIRMED/);
+ }
  console.log('OK communauté réelle et personnage: soumissions et réactions, doublons, brouillons, hors connexion, état obsolète et réponses incertaines.');
 })().catch(e=>{console.error(e);process.exitCode=1});

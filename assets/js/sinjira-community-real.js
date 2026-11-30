@@ -1,8 +1,8 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.79';
-import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.72';
+import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.98';
 import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
 
-const UI_VERSION='24.4.97';
+const UI_VERSION='24.4.98';
 const feed=document.querySelector('[data-real-feed]');
 const form=document.querySelector('[data-real-post-form]');
 const status=document.querySelector('[data-social-status]');
@@ -10,6 +10,7 @@ const identity=document.querySelector('[data-real-identity]');
 let user,me;
 let posting=false;
 let reacting=false;
+let editingContent=false;
 let refreshRequired=false;
 let composerReady=false;
 let loadGeneration=0;
@@ -28,13 +29,13 @@ async function profileMap(ids){
 
 function syncPostingControls(){
   for(const target of [form,...feed.querySelectorAll('[data-comment-form]')]){
-    const locked=posting||reacting||refreshRequired||!composerReady;
+    const locked=posting||reacting||editingContent||refreshRequired||!composerReady;
     target.querySelector('[name="body"]').disabled=!composerReady;
     target.querySelector('[name="body"]').readOnly=locked;
     target.querySelector('[type="submit"]').disabled=locked;
   }
-  for(const button of feed.querySelectorAll('[data-like]')){
-    button.disabled=posting||reacting||refreshRequired||!composerReady;
+  for(const button of feed.querySelectorAll('[data-like],[data-edit],[data-delete],[data-edit-comment],[data-delete-comment]')){
+    button.disabled=posting||reacting||editingContent||refreshRequired||!composerReady;
   }
 }
 function submissionFeedback(target,message,type='info'){
@@ -44,7 +45,7 @@ function submissionFeedback(target,message,type='info'){
 }
 async function submitText(target,write){
   if(posting||refreshRequired||!composerReady)return;
-  if(reacting||target.isConnected===false)return;
+  if(reacting||editingContent||target.isConnected===false)return;
   const input=target.querySelector('[name="body"]');
   const body=String(input.value||'').trim();
   if(!body)return;
@@ -86,7 +87,7 @@ async function submitText(target,write){
   }
 }
 async function toggleReaction(button,id,read,write){
-  if(posting||reacting||refreshRequired||!composerReady||!button?.isConnected)return;
+  if(posting||reacting||editingContent||refreshRequired||!composerReady||!button?.isConnected)return;
   if(navigator.onLine===false){
     socialStatus(status,'Réaction non modifiée : connexion Internet indisponible.','info');return;
   }
@@ -130,6 +131,39 @@ async function toggleReaction(button,id,read,write){
       const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===id);
       const next=card?.querySelector('[data-like]');
       if(next?.isConnected&&!next.disabled)next.focus({preventScroll:true});
+    }
+  }
+}
+async function runContentAction(button,action,perform){
+  if(posting||reacting||editingContent||refreshRequired||!composerReady||!button?.isConnected)return;
+  const postId=button.closest('[data-post]')?.dataset.post;
+  const commentId=button.closest('[data-comment]')?.dataset.comment;
+  const selector=commentId?(action==='edit'?'[data-edit-comment]':'[data-delete-comment]'):
+    (action==='edit'?'[data-edit]':'[data-delete]');
+  editingContent=true;syncPostingControls();
+  let confirmed=false;
+  try{
+    confirmed=await perform(()=>button.isConnected);
+    if(!confirmed)return;
+    await load();
+    socialStatus(status,action==='edit'?'Modification enregistrée.':'Suppression confirmée.','success');
+  }catch(error){
+    if(error?.message==='CONTENT_DIALOG_UNAVAILABLE'){
+      socialStatus(status,'Fenêtre de confirmation indisponible dans ce navigateur. Aucune modification lancée.','error');
+    }else{
+      refreshRequired=true;
+      socialStatus(status,confirmed?'Opération confirmée, mais actualisation impossible. Rechargez la page.':
+        'Opération non confirmée. Vérifiez le fil après actualisation avant toute nouvelle tentative.','error');
+    }
+  }finally{
+    editingContent=false;syncPostingControls();
+    if(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===button){
+      const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===postId);
+      const scope=commentId?[...(card?.querySelectorAll('[data-comment]')||[])].find(node=>node.dataset.comment===commentId):card;
+      const next=scope?.querySelector(selector);
+      const fallback=card?.querySelector('[data-comment-form] input')||form.querySelector('[name="body"]');
+      const target=next?.isConnected&&!next.disabled?next:fallback;
+      if(target?.isConnected&&!target.disabled)target.focus({preventScroll:true});
     }
   }
 }
@@ -211,20 +245,14 @@ function bind(posts,comments){
     const id=card.dataset.post;
     const post=posts.find(row=>row.id===id);
 
-    card.querySelector('[data-edit]')?.addEventListener('click',async()=>{
+    card.querySelector('[data-edit]')?.addEventListener('click',event=>{
       if(!post)return;
-      try{
-        if(await editOwnContent({table:'social_real_posts',id,current:post.body,max:3000,label:'cette publication'})){
-          await load();
-          socialStatus(status,`Publication modifiée · interface ${UI_VERSION}.`,'success');
-        }
-      }catch(error){fail(error,'Modification impossible pour le moment.');}
+      return runContentAction(event.currentTarget,'edit',canProceed=>editOwnContent({table:'social_real_posts',id,current:post.body,max:3000,label:'cette publication',canProceed}));
     });
 
-    card.querySelector('[data-delete]')?.addEventListener('click',async()=>{
-      try{
-        if(await deleteOwnContent({table:'social_real_posts',id,label:'cette publication'}))await load();
-      }catch(error){fail(error,'Suppression impossible pour le moment.');}
+    card.querySelector('[data-delete]')?.addEventListener('click',event=>{
+      if(!post)return;
+      return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_real_posts',id,current:post.body,label:'cette publication',canProceed}));
     });
 
     card.querySelector('[data-report]')?.addEventListener('click',()=>{
@@ -242,17 +270,13 @@ function bind(posts,comments){
 
     card.querySelectorAll('[data-comment]').forEach(commentCard=>{
       const comment=comments.find(row=>row.id===commentCard.dataset.comment);
-      commentCard.querySelector('[data-edit-comment]')?.addEventListener('click',async()=>{
+      commentCard.querySelector('[data-edit-comment]')?.addEventListener('click',event=>{
         if(!comment)return;
-        try{
-          if(await editOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,max:1000,label:'ce commentaire'}))await load();
-        }catch(error){fail(error,'Modification du commentaire impossible.');}
+        return runContentAction(event.currentTarget,'edit',canProceed=>editOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,max:1000,label:'ce commentaire',canProceed}));
       });
-      commentCard.querySelector('[data-delete-comment]')?.addEventListener('click',async()=>{
+      commentCard.querySelector('[data-delete-comment]')?.addEventListener('click',event=>{
         if(!comment)return;
-        try{
-          if(await deleteOwnContent({table:'social_real_comments',id:comment.id,label:'ce commentaire'}))await load();
-        }catch(error){fail(error,'Suppression du commentaire impossible.');}
+        return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,label:'ce commentaire',canProceed}));
       });
       commentCard.querySelector('[data-report-comment]')?.addEventListener('click',()=>{
         if(comment)reportTarget({targetType:'comment',targetId:comment.id,label:'ce commentaire'});

@@ -73,7 +73,9 @@ def main():
         'export async function deleteOwnContent',
         ".update({body}).eq('id',id)",
         ".delete().eq('id',id)",
-        'editedSuffix'
+        'editedSuffix', 'function requireChangedRow', 'result.data.length!==1',
+        ".eq('body',current).select('id')", 'dialog.showModal()', 'if(!canProceed())',
+        'navigator.onLine===false', 'input.readOnly=true', 'Copiez votre texte avant de fermer'
     ],'helper social')
     forbid(helper,['.update({user_id', '.update({character_id', '.update({post_id'], 'helper social')
 
@@ -82,11 +84,11 @@ def main():
         (char,'réseau personnage','social_character_posts','social_character_comments'),
     ):
         require(text,[
-            'sinjira-social-self-content.js?v=24.4.72',
+            'sinjira-social-self-content.js?v=24.4.98',
             'data-edit', 'data-delete', 'data-edit-comment', 'data-delete-comment',
             f"table:'{post_table}'",
             f"table:'{comment_table}'",
-            'editedSuffix('
+            'editedSuffix(', 'async function runContentAction', 'editingContent=true', 'canProceed=>deleteOwnContent'
         ],label)
         require_runtime_at_least(text,r"const UI_VERSION='([0-9]+(?:\.[0-9]+)+)'",'24.4.72',label)
 
