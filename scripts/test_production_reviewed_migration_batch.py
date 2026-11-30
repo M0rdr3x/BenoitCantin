@@ -16,6 +16,40 @@ def git_blob_sha1(data: bytes) -> str:
     return hashlib.sha1(header + data).hexdigest()
 
 
+class HistoricalMigrationGuardTests(unittest.TestCase):
+    def test_nul_diff_rejects_historical_changes_and_ambiguous_paths(self):
+        from validate_production_migration_ledger import historical_diff_errors
+        future = b'supabase/migrations/20990101000000_future.sql'
+        old = b'supabase/migrations/20260101000000_baseline.sql'
+        self.assertEqual(historical_diff_errors(b''), [])
+        self.assertEqual(historical_diff_errors(b'A\0' + future + b'\0'), [])
+        for raw in (
+            b'M\0' + old + b'\0',
+            b'D\0' + old + b'\0A\0' + future + b'\0',
+            b'T\0' + old + b'\0',
+            b'M\0' + future,
+            b'M\0',
+            b'R100\0' + old + b'\0' + future + b'\0',
+            b'M\0supabase/migrations/20990101000000_bad\tname.sql\0',
+            b'M\0supabase/migrations/20990101000000_bad\nname.sql\0',
+            b'M\0supabase/migrations/20990101000000_\xff.sql\0',
+            b'M\0supabase/migrations/20990101000000_nested/name.sql\0',
+        ):
+            with self.subTest(raw=raw):
+                self.assertTrue(historical_diff_errors(raw))
+
+    def test_ledger_parser_rejects_ambiguous_physical_lines(self):
+        from validate_production_migration_ledger import parse_ledger_text
+        self.assertEqual(parse_ledger_text('# note\n20260101000000 baseline\n', 'test'),
+                         [('20260101000000', 'baseline')])
+        for raw in ('20260101000000 baseline\r\n', '20260101000000 bad/name',
+                    '20260101000000 bad name', '٢٠٢٦٠١٠١٠٠٠٠٠٠ baseline',
+                    '20260101000000\u00a0baseline', '# note\u2028\n20260101000000 baseline'):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    parse_ledger_text(raw, 'test')
+
+
 class ReviewedProductionMigrationBatchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='sinjira-reviewed-batch-test-')
