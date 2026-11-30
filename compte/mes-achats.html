@@ -17,7 +17,7 @@
 <link href="../assets/css/sinjira-preorders-v24-5-3.css?v=24.5.44" rel="stylesheet"/>
 <link href="../assets/css/sinjira-preorder-commercial-v24-5-5.css?v=24.5.44" rel="stylesheet"/>
 <link href="../assets/css/sinjira-preorder-fulfillment-v24-5-6.css?v=24.5.44" rel="stylesheet"/>
-<link rel="stylesheet" href="/assets/css/site-ux-sinjira-v1.css?v=1.0.2">
+<link rel="stylesheet" href="/assets/css/site-ux-sinjira-v1.css?v=1.0.5">
 <link rel="stylesheet" href="/assets/css/sinjira-purchases-ux-v1.css?v=1.0.4">
 </head>
 <body class="account-page" data-v20-page="purchases" data-sinjira-ux="v1">
@@ -26,14 +26,14 @@
 <div class="account-shell account-nav-scroll"><nav aria-label="Navigation du compte" class="account-nav"><a href="index.html">Mon espace</a><a href="bibliotheque.html">Bibliothèque</a><a href="licences.html">Licences</a><a href="mes-lectures.html">Lectures</a><a aria-current="page" href="mes-achats.html">Achats</a><a href="notifications.html">Notifications</a><a href="mon-personnage.html">Personnage</a><a href="communaute.html">Communauté</a><a href="messages.html">Messages</a><a href="profil.html">Profil</a><a href="securite.html">Sécurité</a><a href="parametres.html">Paramètres</a><a data-admin-nav hidden href="/admin/sinjira/">Administration</a><button data-logout type="button">Déconnexion</button></nav></div>
 <main id="contenu" tabindex="-1">
 <section class="account-hero"><div class="account-shell"><span class="eyebrow">Boutique et réservations SINJIRA™</span><h1>Mes achats et précommandes</h1><p>Les achats payants restent désactivés. Cette page peut toutefois enregistrer vos réservations de précommande sans demander de carte bancaire ni effectuer de transaction. Pour un livre physique expédié, les frais de livraison seront à votre charge; le ramassage sur place pourra être choisi lorsqu’un lieu public de retrait sera disponible.</p><nav class="purchases-jump-nav" aria-label="Sections des achats"><a href="#precommandes">Ma réservation</a><a href="#reception">Livraison et ramassage</a><a href="#achats-payants">Achats payants</a></nav></div></section>
-<section class="section section-tight" id="precommandes" aria-labelledby="reservation-title"><div class="account-shell">
+<section class="section section-tight" id="precommandes" aria-labelledby="reservation-title" tabindex="-1"><div class="account-shell">
 <article class="v20-purchase-card sinjira-preorder-account-card" data-preorder-root>
 <span class="eyebrow">Livre I · Réservation sans paiement</span>
 <h2 id="reservation-title">Précommande — La Cendre du Jugement</h2>
 <p>Réservez votre intérêt pour le premier roman de SINJIRA™. Vous pourrez modifier ou annuler votre réservation. Votre compte affiche aussi une référence de réservation indépendante de vos identifiants techniques, ainsi que la date et la version des conditions réellement confirmées.</p>
 <div class="sinjira-preorder-auth" data-preorder-auth hidden><strong>Connexion requise.</strong><span>Connectez-vous pour gérer cette réservation.</span><a class="btn btn-primary" data-preorder-login href="connexion.html">Se connecter</a></div>
 <div class="sinjira-preorder-state" data-preorder-state hidden></div>
-<form class="sinjira-preorder-panel" data-preorder-form hidden>
+<p class="account-status" data-preorder-coordination role="status" aria-live="polite" aria-atomic="true" hidden></p><form class="sinjira-preorder-panel" data-preorder-form method="post" hidden>
 <div class="sinjira-preorder-grid">
 <div class="sinjira-preorder-field"><label for="preorder-format-account">Format souhaité</label><select data-preorder-format id="preorder-format-account" name="preferred_format"><option value="undecided">Je déciderai plus tard</option><option value="paper">Papier</option><option value="digital">Numérique</option><option value="both">Papier + numérique</option></select></div>
 <div class="sinjira-preorder-field"><label for="preorder-quantity-account">Quantité souhaitée</label><select data-preorder-quantity id="preorder-quantity-account" name="quantity"><option value="1">1 exemplaire</option><option value="2">2 exemplaires</option><option value="3">3 exemplaires</option><option value="4">4 exemplaires</option><option value="5">5 exemplaires</option></select></div>
@@ -53,7 +53,7 @@
 </article>
 </div></section>
 
-<section class="section section-tight" id="reception" aria-labelledby="reception-title"><div class="account-shell"><article class="v20-purchase-card sinjira-fulfillment-card" data-preorder-fulfillment>
+<section class="section section-tight" id="reception" aria-labelledby="reception-title" tabindex="-1"><div class="account-shell"><article class="v20-purchase-card sinjira-fulfillment-card" data-preorder-fulfillment>
 <span class="eyebrow">V24.5.6 · réception du Livre I</span><h2 id="reception-title">Livraison ou ramassage sur place</h2>
 <div class="sinjira-shipping-warning"><strong>Les frais de livraison seront à la charge du client.</strong><span>Ils ne sont pas compris dans la réservation. Une estimation peut être affichée avant l’achat et le montant final devra être présenté avant tout paiement. Si vous choisissez le ramassage sur place, aucun frais de livraison ne sera ajouté.</span></div>
 <div class="sinjira-fulfillment-grid">
@@ -67,13 +67,13 @@
 <p class="sinjira-fulfillment-fineprint">Cette préférence n’est pas une commande. Le choix final, l’adresse d’expédition éventuelle et le coût réel devront être confirmés dans un futur parcours d’achat distinct.</p>
 </article></div></section>
 
-<section class="section section-tight" id="achats-payants" aria-labelledby="purchases-title"><div class="account-shell"><article class="v20-purchase-card"><span class="eyebrow">Achats payants</span><h2 id="purchases-title">Aucun achat payant associé pour le moment</h2><p><strong>La boutique n’est pas encore ouverte.</strong> La boutique transactionnelle et les paiements restent désactivés. Lorsque la vente en ligne sera explicitement activée, les commandes réellement payées, téléchargements et reçus pourront apparaître ici séparément des réservations de précommande.</p></article></div></section>
+<section class="section section-tight" id="achats-payants" aria-labelledby="purchases-title" tabindex="-1"><div class="account-shell"><article class="v20-purchase-card"><span class="eyebrow">Achats payants</span><h2 id="purchases-title">Aucun achat payant associé pour le moment</h2><p><strong>La boutique n’est pas encore ouverte.</strong> La boutique transactionnelle et les paiements restent désactivés. Lorsque la vente en ligne sera explicitement activée, les commandes réellement payées, téléchargements et reçus pourront apparaître ici séparément des réservations de précommande.</p></article></div></section>
 </main>
 <footer class="site-footer"><div class="container"><div class="footer-bottom"><span>© <span data-year></span> Benoit Cantin.</span><span>Compte SINJIRA™ — paiements désactivés.</span></div></div></footer>
 <script defer src="../assets/js/site.js?v=24.4.106"></script>
 <script src="../assets/js/sinjira-account.js?v=19.0" type="module"></script>
-<script src="../assets/js/sinjira-preorders-v24-5-3.js?v=24.5.44" type="module"></script>
+<script src="../assets/js/sinjira-preorders-v24-5-3.js?v=24.5.48" type="module"></script>
 <script src="../assets/js/sinjira-preorder-commercial-v24-5-5.js?v=24.5.44" type="module"></script>
-<script src="../assets/js/sinjira-preorder-fulfillment-v24-5-6.js?v=24.5.44" type="module"></script>
+<script src="../assets/js/sinjira-preorder-fulfillment-v24-5-6.js?v=24.5.48" type="module"></script>
 </body>
 </html>

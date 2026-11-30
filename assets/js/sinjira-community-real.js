@@ -1,14 +1,16 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.79';
-import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.72';
-import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
+import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.98';
+import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.101';
 
-const UI_VERSION='24.4.95';
+const UI_VERSION='24.4.101';
 const feed=document.querySelector('[data-real-feed]');
 const form=document.querySelector('[data-real-post-form]');
 const status=document.querySelector('[data-social-status]');
 const identity=document.querySelector('[data-real-identity]');
 let user,me;
 let posting=false;
+let reacting=false;
+let editingContent=false;
 let refreshRequired=false;
 let composerReady=false;
 let loadGeneration=0;
@@ -27,10 +29,16 @@ async function profileMap(ids){
 
 function syncPostingControls(){
   for(const target of [form,...feed.querySelectorAll('[data-comment-form]')]){
-    const locked=posting||refreshRequired||!composerReady;
+    const locked=posting||reacting||editingContent||refreshRequired||!composerReady;
     target.querySelector('[name="body"]').disabled=!composerReady;
     target.querySelector('[name="body"]').readOnly=locked;
     target.querySelector('[type="submit"]').disabled=locked;
+  }
+  for(const button of feed.querySelectorAll('[data-like],[data-edit],[data-delete],[data-edit-comment],[data-delete-comment]')){
+    button.disabled=posting||reacting||editingContent||refreshRequired||!composerReady;
+  }
+  for(const button of feed.querySelectorAll('[data-report],[data-report-comment]')){
+    button.disabled=posting||reacting||editingContent||!composerReady;
   }
 }
 function submissionFeedback(target,message,type='info'){
@@ -40,21 +48,29 @@ function submissionFeedback(target,message,type='info'){
 }
 async function submitText(target,write){
   if(posting||refreshRequired||!composerReady)return;
+  if(reacting||editingContent||target.isConnected===false)return;
   const input=target.querySelector('[name="body"]');
   const body=String(input.value||'').trim();
   if(!body)return;
+  if(navigator.onLine===false){
+    submissionFeedback(target,'Envoi non lancé : connexion Internet indisponible. Votre texte reste dans cet onglet.','info');return;
+  }
   const postId=target.closest('[data-post]')?.dataset.post;
   posting=true;syncPostingControls();
   target.setAttribute('aria-busy','true');
   submissionFeedback(target,'Envoi en cours…');
   let confirmed=false;
   try{
-    const {error}=await write(body);
-    if(error){
+    const result=await write(body);
+    const error=result?.error;
+    // Seuls les refus explicites de validation/autorisation autorisent
+    // une nouvelle tentative sans vérification préalable du fil.
+    if(error&&['42501','23514','22023','23502'].includes(error.code)){
       fail(error,'Impossible de publier. Votre texte est conservé.');
       submissionFeedback(target,status?.textContent||'Envoi refusé. Votre texte est conservé.','error');
       return;
     }
+    if(error!==null)throw Error('PUBLICATION_UNCONFIRMED');
     confirmed=true;
     // Si le fil a été reconstruit pendant la requête, effacer également
     // la copie du brouillon correspondant, jamais les autres commentaires.
@@ -73,27 +89,112 @@ async function submitText(target,write){
     posting=false;target.setAttribute('aria-busy','false');syncPostingControls();
   }
 }
+async function toggleReaction(button,id,read,write){
+  if(posting||reacting||editingContent||refreshRequired||!composerReady||!button?.isConnected)return;
+  if(navigator.onLine===false){
+    socialStatus(status,'Réaction non modifiée : connexion Internet indisponible.','info');return;
+  }
+  const displayed=button.getAttribute('aria-pressed');
+  if(displayed!=='true'&&displayed!=='false')return;
+  const restoreFocus=document.activeElement===button;
+  reacting=true;syncPostingControls();
+  button.setAttribute('aria-busy','true');
+  socialStatus(status,'Vérification de votre réaction…','info');
+  let attempted=false,confirmed=false;
+  try{
+    const result=await read();
+    if(result?.error!==null||(result.data!==null&&result.data?.post_id!==id)){
+      throw Error('REACTION_READ_UNCONFIRMED');
+    }
+    const liked=result.data!==null;
+    // Un état modifié ailleurs ne doit pas inverser l'intention affichée.
+    if(liked!==(displayed==='true')||!button.isConnected){
+      await load();
+      socialStatus(status,'Réaction actualisée. Vérifiez son état avant de réessayer.','info');return;
+    }
+    if(navigator.onLine===false){
+      socialStatus(status,'Réaction non modifiée : connexion Internet indisponible.','info');return;
+    }
+    attempted=true;
+    const mutation=await write(liked);
+    if(mutation?.error!==null)throw Error('REACTION_UNCONFIRMED');
+    confirmed=true;
+    await load();
+    socialStatus(status,liked?'Réaction retirée.':'Réaction enregistrée.','success');
+  }catch{
+    // Une lecture échouée ne transmet aucune mutation. Une écriture
+    // ambiguë ou une relecture échouée exige une vérification préalable.
+    if(attempted)refreshRequired=true;
+    socialStatus(status,confirmed?'Réaction enregistrée, mais actualisation impossible. Rechargez la page.':
+      attempted?'Réaction non confirmée. Rechargez la page pour vérifier son état avant de réessayer.':
+      'Impossible de vérifier votre réaction. Aucune modification lancée.','error');
+  }finally{
+    reacting=false;button.removeAttribute('aria-busy');syncPostingControls();
+    if(restoreFocus&&(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===button)){
+      const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===id);
+      const next=card?.querySelector('[data-like]');
+      if(next?.isConnected&&!next.disabled)next.focus({preventScroll:true});
+    }
+  }
+}
+async function runContentAction(button,action,perform){
+  if(posting||reacting||editingContent||refreshRequired||!composerReady||!button?.isConnected)return;
+  const postId=button.closest('[data-post]')?.dataset.post;
+  const commentId=button.closest('[data-comment]')?.dataset.comment;
+  const selector=commentId?(action==='edit'?'[data-edit-comment]':'[data-delete-comment]'):
+    (action==='edit'?'[data-edit]':'[data-delete]');
+  editingContent=true;syncPostingControls();
+  let confirmed=false;
+  try{
+    confirmed=await perform(()=>button.isConnected);
+    if(!confirmed)return;
+    await load();
+    socialStatus(status,action==='edit'?'Modification enregistrée.':'Suppression confirmée.','success');
+  }catch(error){
+    if(error?.message==='CONTENT_DIALOG_UNAVAILABLE'){
+      socialStatus(status,'Fenêtre de confirmation indisponible dans ce navigateur. Aucune modification lancée.','error');
+    }else{
+      refreshRequired=true;
+      socialStatus(status,confirmed?'Opération confirmée, mais actualisation impossible. Rechargez la page.':
+        'Opération non confirmée. Vérifiez le fil après actualisation avant toute nouvelle tentative.','error');
+    }
+  }finally{
+    editingContent=false;syncPostingControls();
+    if(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===button){
+      const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===postId);
+      const scope=commentId?[...(card?.querySelectorAll('[data-comment]')||[])].find(node=>node.dataset.comment===commentId):card;
+      const next=scope?.querySelector(selector);
+      const fallback=card?.querySelector('[data-comment-form] input')||form.querySelector('[name="body"]');
+      const target=next?.isConnected&&!next.disabled?next:fallback;
+      if(target?.isConnected&&!target.disabled)target.focus({preventScroll:true});
+    }
+  }
+}
 async function load(){
   const generation=++loadGeneration;
   const s=getSupabase();
   const {data:postData,error}=await s.from('social_real_posts').select('*').order('created_at',{ascending:false}).limit(60);
-  if(error)throw error;
-  const posts=Array.isArray(postData)?postData:[];
+  if(error!==null||!Array.isArray(postData))throw error||Error('FEED_READ_UNCONFIRMED');
+  const posts=postData;
   const postIds=posts.map(row=>row.id);
   const userIds=posts.map(row=>row.user_id);
   const [commentsResult,likesResult]=await Promise.all([
     postIds.length?s.from('social_real_comments').select('*').in('post_id',postIds).order('created_at'):Promise.resolve({data:[],error:null}),
     postIds.length?s.from('social_real_likes').select('*').in('post_id',postIds):Promise.resolve({data:[],error:null})
   ]);
-  if(commentsResult.error)throw commentsResult.error;
-  if(likesResult.error)throw likesResult.error;
-  const comments=Array.isArray(commentsResult.data)?commentsResult.data:[];
-  const likes=Array.isArray(likesResult.data)?likesResult.data:[];
+  if(commentsResult.error!==null||!Array.isArray(commentsResult.data))throw commentsResult.error||Error('COMMENTS_READ_UNCONFIRMED');
+  if(likesResult.error!==null||!Array.isArray(likesResult.data))throw likesResult.error||Error('REACTIONS_READ_UNCONFIRMED');
+  const comments=commentsResult.data;
+  const likes=likesResult.data;
   userIds.push(...comments.map(row=>row.user_id));
   const profiles=await profileMap(userIds);
 
   if(generation!==loadGeneration)return;
   const drafts=new Map([...feed.querySelectorAll('[data-post]')].map(card=>[card.dataset.post,card.querySelector('[data-comment-form] input')?.value||'']));
+  const focused=document.activeElement;
+  const focusedInput=focused?.matches('[data-comment-form] input')&&feed.contains(focused)?focused:null;
+  const focusedId=focusedInput?.closest('[data-post]')?.dataset.post;
+  const selection=focusedInput?[focusedInput.selectionStart,focusedInput.selectionEnd,focusedInput.selectionDirection]:null;
   feed.innerHTML=posts.map(post=>{
     const profile=profiles.get(post.user_id)||{};
     const postComments=comments.filter(row=>row.post_id===post.id);
@@ -125,13 +226,33 @@ async function load(){
   }
   bind(posts,comments);
   syncPostingControls();
+  if(focusedInput&&!focusedInput.isConnected&&(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement)){
+    const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===focusedId);
+    const next=card?.querySelector('[data-comment-form] input');
+    if(next&&!next.disabled){
+      next.focus({preventScroll:true});
+      if(selection?.[0]!==null&&selection?.[1]!==null)next.setSelectionRange(...selection);
+    }
+  }
 }
 
-function reportTarget({network='real',targetType,targetId,label}){
-  openSocialReport({
-    network,targetType,targetId,label,statusNode:status,
-    onDone:async({blocked})=>{if(blocked)await load();}
-  });
+async function reportTarget({button,targetType,targetId,label}){
+  if(posting||reacting||editingContent||!composerReady||!button?.isConnected)return;
+  editingContent=true;syncPostingControls();
+  try{
+    const result=await openSocialReport({
+      network:'real',targetType,targetId,label,statusNode:status,
+      canProceed:()=>button.isConnected,
+      onDone:async({blocked})=>{if(blocked)await load();}
+    });
+    if(result?.uncertain)refreshRequired=true;
+  }finally{
+    editingContent=false;syncPostingControls();
+    if(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement||document.activeElement===button){
+      const next=button.isConnected&&!button.disabled?button:form.querySelector('[name="body"]');
+      if(next?.isConnected&&!next.disabled)next.focus({preventScroll:true});
+    }
+  }
 }
 
 function bind(posts,comments){
@@ -139,53 +260,41 @@ function bind(posts,comments){
     const id=card.dataset.post;
     const post=posts.find(row=>row.id===id);
 
-    card.querySelector('[data-edit]')?.addEventListener('click',async()=>{
+    card.querySelector('[data-edit]')?.addEventListener('click',event=>{
       if(!post)return;
-      try{
-        if(await editOwnContent({table:'social_real_posts',id,current:post.body,max:3000,label:'cette publication'})){
-          await load();
-          socialStatus(status,`Publication modifiée · interface ${UI_VERSION}.`,'success');
-        }
-      }catch(error){fail(error,'Modification impossible pour le moment.');}
+      return runContentAction(event.currentTarget,'edit',canProceed=>editOwnContent({table:'social_real_posts',id,current:post.body,max:3000,label:'cette publication',canProceed}));
     });
 
-    card.querySelector('[data-delete]')?.addEventListener('click',async()=>{
-      try{
-        if(await deleteOwnContent({table:'social_real_posts',id,label:'cette publication'}))await load();
-      }catch(error){fail(error,'Suppression impossible pour le moment.');}
+    card.querySelector('[data-delete]')?.addEventListener('click',event=>{
+      if(!post)return;
+      return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_real_posts',id,current:post.body,label:'cette publication',canProceed}));
     });
 
-    card.querySelector('[data-report]')?.addEventListener('click',()=>{
-      if(post)reportTarget({targetType:'post',targetId:id,label:'cette publication'});
+    card.querySelector('[data-report]')?.addEventListener('click',event=>{
+      if(post)reportTarget({button:event.currentTarget,targetType:'post',targetId:id,label:'cette publication'});
     });
 
-    card.querySelector('[data-like]')?.addEventListener('click',async()=>{
+    card.querySelector('[data-like]')?.addEventListener('click',event=>{
       const s=getSupabase();
-      const {data,error:readError}=await s.from('social_real_likes').select('post_id').eq('post_id',id).eq('user_id',user.id).maybeSingle();
-      if(readError)return fail(readError,'Impossible de vérifier votre réaction.');
-      const result=data
-        ?await s.from('social_real_likes').delete().eq('post_id',id).eq('user_id',user.id)
-        :await s.from('social_real_likes').insert({post_id:id,user_id:user.id});
-      if(result.error)return fail(result.error,'Impossible d’enregistrer votre réaction.');
-      await load();
+      return toggleReaction(event.currentTarget,id,
+        ()=>s.from('social_real_likes').select('post_id').eq('post_id',id).eq('user_id',user.id).maybeSingle(),
+        liked=>liked
+          ?s.from('social_real_likes').delete().eq('post_id',id).eq('user_id',user.id)
+          :s.from('social_real_likes').insert({post_id:id,user_id:user.id}));
     });
 
     card.querySelectorAll('[data-comment]').forEach(commentCard=>{
       const comment=comments.find(row=>row.id===commentCard.dataset.comment);
-      commentCard.querySelector('[data-edit-comment]')?.addEventListener('click',async()=>{
+      commentCard.querySelector('[data-edit-comment]')?.addEventListener('click',event=>{
         if(!comment)return;
-        try{
-          if(await editOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,max:1000,label:'ce commentaire'}))await load();
-        }catch(error){fail(error,'Modification du commentaire impossible.');}
+        return runContentAction(event.currentTarget,'edit',canProceed=>editOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,max:1000,label:'ce commentaire',canProceed}));
       });
-      commentCard.querySelector('[data-delete-comment]')?.addEventListener('click',async()=>{
+      commentCard.querySelector('[data-delete-comment]')?.addEventListener('click',event=>{
         if(!comment)return;
-        try{
-          if(await deleteOwnContent({table:'social_real_comments',id:comment.id,label:'ce commentaire'}))await load();
-        }catch(error){fail(error,'Suppression du commentaire impossible.');}
+        return runContentAction(event.currentTarget,'delete',canProceed=>deleteOwnContent({table:'social_real_comments',id:comment.id,current:comment.body,label:'ce commentaire',canProceed}));
       });
-      commentCard.querySelector('[data-report-comment]')?.addEventListener('click',()=>{
-        if(comment)reportTarget({targetType:'comment',targetId:comment.id,label:'ce commentaire'});
+      commentCard.querySelector('[data-report-comment]')?.addEventListener('click',event=>{
+        if(comment)reportTarget({button:event.currentTarget,targetType:'comment',targetId:comment.id,label:'ce commentaire'});
       });
     });
 

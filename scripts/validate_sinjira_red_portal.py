@@ -3,8 +3,10 @@
 from pathlib import Path
 import re
 import sys
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
+HOME_ASSETS = json.loads((ROOT / 'scripts/home_asset_versions.json').read_text('utf-8'))
 HTML = ROOT / "index.html"
 CSS = ROOT / "assets/css/home-sinjira-only-v1.css"
 
@@ -39,7 +41,7 @@ def check():
                 "rgba(134,80,178", "rgba(120,61,82", "#c4bbd8"):
         if old in css:
             err.append("Ancien halo mauve encore présent : " + old)
-    if 'home-sinjira-only-v1.css?v=1.1.10' not in html:
+    if html.count('href="' + HOME_ASSETS["style"] + '"') != 1:
         err.append("Cache CSS pas invalidé")
     if 'src="/assets/icons/sinjira-officiel-20261120.png"' not in html or "sinjira.svg" in html:
         err.append("Image officielle absente ou ancienne cible encore présente")

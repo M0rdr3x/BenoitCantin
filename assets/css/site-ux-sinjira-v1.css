@@ -229,3 +229,117 @@ body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:focus-visible
   body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .account-nav-scroll{grid-column:1/-1;grid-row:1}
   body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-frame.is-scrollable .sinjira-account-nav-arrow{grid-row:2;width:100%;margin-top:0;min-height:48px}
 }
+
+/* Navigation commune V1 : les liens ne doivent ni rétrécir dans le menu
+ * compact ni perdre leur contour lorsque la zone défile. */
+@media(max-width:1020px){
+  body[data-sinjira-ux="v1"] .main-nav{
+    box-sizing:border-box;min-width:0;max-width:100%;flex-wrap:nowrap;
+  }
+  body[data-sinjira-ux="v1"] .main-nav a{
+    box-sizing:border-box;min-width:0;max-width:100%;flex:0 0 auto;
+    white-space:normal;overflow-wrap:anywhere;
+  }
+  html[data-sinjira-nav-ready] body[data-sinjira-ux="v1"] .main-nav.open{
+    scroll-padding-block:8px;
+  }
+  body[data-sinjira-ux="v1"] .main-nav a:focus-visible{outline-offset:-3px}
+}
+/* Le lien courant doit rester reconnaissable lorsque le système remplace
+ * les couleurs et supprime les ombres. */
+@media(forced-colors:active){
+  body[data-sinjira-ux="v1"] .main-nav a[aria-current="page"],
+  body[data-sinjira-ux="v1"] .account-nav a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body[data-sinjira-ux="v1"] :is(.main-nav,.account-nav) a:focus-visible{
+    outline:3px solid Highlight;
+  }
+}
+
+/* Ruban privé : les intitulés agrandis restent lisibles et les commandes
+ * ne dépassent pas la largeur utile de leur zone de défilement. */
+@media(max-width:1020px){
+  body.account-page[data-sinjira-ux="v1"] .account-nav :is(a,button){
+    box-sizing:border-box;min-height:48px;min-width:44px;
+    max-inline-size:min(24rem,calc(100vw - 160px));
+    white-space:normal;overflow-wrap:anywhere;
+  }
+}
+@media(max-width:340px){
+  body.account-page[data-sinjira-ux="v1"] .account-nav :is(a,button){
+    max-inline-size:calc(100vw - 48px);
+  }
+}
+body.account-page[data-sinjira-ux="v1"] main#contenu:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] main#contenu:focus-visible{outline-color:Highlight}
+  body.account-page[data-sinjira-ux="v1"] .sinjira-account-nav-arrow:disabled{
+    color:GrayText;border-color:GrayText;opacity:1;
+  }
+}
+
+/* Sous-navigation du compte : repères utilisables sans dépendre du fond
+ * coloré et cibles d'ancrage visibles après activation clavier. */
+body.account-page[data-sinjira-ux="v1"] :is(.sinjira-library-tabs,.purchases-jump-nav) a:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+body.account-page[data-sinjira-ux="v1"] .purchases-jump-nav a{
+  box-sizing:border-box;min-height:48px;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;
+}
+body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] .sinjira-library-tabs a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body.account-page[data-sinjira-ux="v1"] :is(.sinjira-library-tabs,.purchases-jump-nav) a:focus-visible,
+  body.account-page[data-v20-page="purchases"] main section[tabindex="-1"]:focus-visible{outline-color:Highlight}
+}
+
+/* Raccourcis sociaux : cibles tactiles, texte repliable et focus explicite.
+ * Aucune règle ne révèle les outils privés masqués par les autorisations. */
+body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a{
+  box-sizing:border-box;min-height:48px;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;
+}
+body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a:focus-visible,
+body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-feed,#family-form,#family-list,#guardian-tools):focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+@media(forced-colors:active){
+  body.account-page[data-sinjira-ux="v1"] .v25-social-nav a[aria-current="page"]{
+    text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;
+  }
+  body.account-page[data-sinjira-ux="v1"] :is(.v25-community-jump,.v25-social-nav,.relations-jump) a:focus-visible,
+  body.account-page[data-sinjira-ux="v1"] main :is(#community-composer,#community-feed,#family-form,#family-list,#guardian-tools):focus-visible{outline-color:Highlight}
+}
+
+/* Messageries : les raccourcis restent de simples liens natifs.
+ * Le lien vers la conversation appartient au panneau déjà autorisé. */
+body.account-page[data-v20-page="messages"] .message-navigation{
+  display:flex;flex-wrap:wrap;gap:8px;margin-block:10px;min-width:0;
+}
+body.account-page[data-v20-page="messages"] .message-navigation a{
+  display:inline-flex;align-items:center;box-sizing:border-box;min-height:48px;
+  max-width:100%;min-width:0;padding:8px 12px;white-space:normal;overflow-wrap:anywhere;
+  border:1px solid currentColor;border-radius:10px;
+}
+body.account-page[data-v20-page="messages"] :is(.message-navigation a,#conversation-active):focus-visible{
+  outline:3px solid var(--ux-focus);outline-offset:-3px;
+}
+body.account-page[data-v20-page="messages"] :is(.v20-contact,.v20-chat-form button){
+  min-height:48px;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;
+}
+body.account-page[data-v20-page="character-network"] [data-character-post-form][hidden]{display:none!important}
+@media(max-width:540px){
+  body.account-page[data-v20-page="messages"] .message-navigation a{width:100%}
+}
+@media(forced-colors:active){
+  body.account-page[data-v20-page="messages"] :is(.message-navigation a,#conversation-active):focus-visible{outline-color:Highlight}
+  body.account-page[data-v20-page="messages"] .v20-contact[aria-current="true"]{border:2px solid currentColor}
+}

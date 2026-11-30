@@ -10,3 +10,37 @@
 .social-report-status.open{background:rgba(232,170,84,.09)}.social-report-status.resolved{background:rgba(110,196,146,.09)}.social-report-status.dismissed{background:rgba(255,255,255,.05)}
 @media(max-width:760px){.social-safety-grid{grid-template-columns:1fr}.social-report-head,.social-safety-row{align-items:stretch;display:grid}}
 @media(prefers-reduced-motion:reduce){.social-report-dialog::backdrop{backdrop-filter:none}}
+
+/* Dialogues communautaires : clavier virtuel, zoom et écrans étroits. */
+.social-report-dialog{box-sizing:border-box;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overscroll-behavior:contain;scroll-padding-block:12px}
+.social-report-card,.social-report-card label,.social-report-head>*{min-width:0;overflow-wrap:anywhere}
+.social-report-card select,.social-report-card textarea,.social-report-card .btn{box-sizing:border-box;max-width:100%;min-width:0;font-size:1rem}
+.social-report-card .btn{min-height:48px!important;white-space:normal;overflow-wrap:anywhere}
+.social-report-card select{min-height:48px}
+.social-report-card .social-report-block{min-height:48px;cursor:pointer}
+.social-report-card :is(button,select,textarea,input):focus-visible{outline:3px solid var(--ux-focus,#fff);outline-offset:2px}
+.social-report-card [data-social-report-feedback]:empty{display:none}
+@media(max-width:480px){.social-report-card{padding:.75rem;gap:.75rem}.social-report-card .hero-actions{display:grid;grid-template-columns:minmax(0,1fr)}.social-report-card .btn{width:100%}}
+@media(forced-colors:active){.social-report-card :is(button,select,textarea,input):focus-visible{outline-color:Highlight}}
+
+/* WebKit: les options longues d'un select ne doivent pas imposer la largeur de la grille. */
+.social-report-card{box-sizing:border-box;width:100%;grid-template-columns:minmax(0,1fr)}
+.social-report-card>*{min-width:0;max-width:100%;box-sizing:border-box}
+.social-report-card label{grid-template-columns:minmax(0,1fr)}
+.social-report-card .social-report-block{grid-template-columns:auto minmax(0,1fr)!important}
+.social-report-card :is(select,textarea){display:block;width:100%;inline-size:100%;min-inline-size:0;max-inline-size:100%;margin-inline:0}
+.social-report-card .hero-actions,.social-report-head{min-width:0;max-width:100%;flex-wrap:wrap}
+@media(max-width:760px){.social-report-head,.social-safety-row{grid-template-columns:minmax(0,1fr)}}
+.social-safety-grid>article,.social-safety-row>*{min-width:0;overflow-wrap:anywhere}
+.social-safety-row .btn,[data-social-safety-refresh], [data-social-report-filter]{min-height:48px!important;max-width:100%;box-sizing:border-box;white-space:normal}
+.social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline:3px solid var(--ux-focus,#fff);outline-offset:2px}
+@media(forced-colors:active){.social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline-color:Highlight}}
+
+/* Motifs natifs multilignes : pas de largeur intrinsèque d'option select WebKit. */
+.social-report-reasons{box-sizing:border-box;min-inline-size:0;max-inline-size:100%;margin:0;padding:.5rem;border:1px solid currentColor;border-radius:12px}
+.social-report-reasons legend{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+.social-report-card .social-report-reason,.social-report-card .social-report-block{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1.25rem) minmax(0,1fr)!important;align-items:center!important;gap:.5rem!important;min-height:48px;padding:.35rem;cursor:pointer}
+.social-report-reason span,.social-report-block span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.social-report-reason input,.social-report-block input{margin:0;max-width:100%;width:1rem;height:1rem}
+.social-report-reason:focus-within,.social-report-block:focus-within{outline:2px solid currentColor;outline-offset:-2px}
+.social-report-card .social-report-reasons{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem}

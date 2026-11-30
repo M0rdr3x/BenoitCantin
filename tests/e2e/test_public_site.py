@@ -145,6 +145,175 @@ def check_legal_navigation(browser):
             ctx.close()
 
 
+def check_community_reflow(browser):
+    """Public landing page: check actual geometry, not only document scrollWidth."""
+    for js in (False, True):
+        ctx = browser.new_context(java_script_enabled=js, locale="fr-CA",
+                                  reduced_motion="reduce", service_workers="block")
+        ctx.route("**/*", lambda route: route.continue_() if
+                  urlparse(route.request.url).netloc == urlparse(BASE_URL).netloc
+                  else route.abort())
+        try:
+            page = ctx.new_page()
+            for width, height, zoom in ((240, 420, 100), (320, 720, 100),
+                    (390, 360, 100), (640, 820, 100), (768, 360, 100),
+                    (920, 820, 100), (921, 820, 100), (1440, 900, 100),
+                    (320, 720, 200), (1440, 900, 200)):
+                page.set_viewport_size({"width": width, "height": height})
+                response = page.goto(urljoin(BASE_URL, "projets/sinjira/communaute/"),
+                                     wait_until="load", timeout=30_000)
+                label = f"{BROWSER_NAME} community {width}x{height} text={zoom}% JS={js}"
+                assert_true(response is not None and response.ok, label + ": HTTP")
+                if zoom != 100:
+                    page.evaluate("(zoom) => document.documentElement.style.fontSize = zoom + '%'", zoom)
+                hero = page.locator(".community-hero-copy")
+                actions = hero.locator(".hero-actions a")
+                assert_true(actions.count() == 2, label + ": actions missing")
+                assert_true(actions.nth(0).get_attribute("href") == "/compte/communaute.html",
+                            label + ": community destination")
+                assert_true(actions.nth(1).get_attribute("href") ==
+                            "/compte/connexion.html?next=/compte/communaute.html",
+                            label + ": login destination")
+                geometry = page.evaluate("""() => {
+                    const rect = e => e.getBoundingClientRect();
+                    const copy = rect(document.querySelector('.community-hero-copy'));
+                    const art = rect(document.querySelector('.community-hero-art'));
+                    const actions = [...document.querySelectorAll('.community-hero-copy .hero-actions a')];
+                    const panels = [...document.querySelectorAll('main .community-hero-copy, main .community-live-card, main .community-identity, main .community-section-head, main .community-safety-copy, main .community-safety-list, main .community-roadmap article, main .community-final-box')];
+                    const outside = panels.flatMap(panel => {
+                        const bounds = rect(panel);
+                        return [...panel.querySelectorAll('h1,h2,h3,p,a,.community-kicker,.community-status')].filter(e => {
+                            const b = rect(e);
+                            return b.width > 0 && (b.left < bounds.left - 2 || b.right > bounds.right + 2);
+                        }).map(e => e.tagName + ':' + e.textContent.trim().slice(0,50));
+                    });
+                    const clipped = panels.filter(e => e.scrollWidth > e.clientWidth + 2)
+                                          .map(e => e.className || e.tagName);
+                    return {copyBottom: copy.bottom, artTop: art.top,
+                        actionBottom: Math.max(...actions.map(e => rect(e).bottom)),
+                        actionHeights: actions.map(e => rect(e).height),
+                        outside, clipped,
+                        cards: document.querySelectorAll('.community-live-card').length,
+                        documentWidth: document.documentElement.scrollWidth};
+                }""")
+                assert_true(geometry["cards"] == 5, label + ": missing cards")
+                assert_true(not geometry["outside"] and not geometry["clipped"] and
+                            geometry["documentWidth"] <= width + 2,
+                            label + ": horizontal overflow " + str(geometry))
+                assert_true(min(geometry["actionHeights"]) >= 47.5, label + ": small action")
+                if width <= 920:
+                    assert_true(geometry["copyBottom"] <= geometry["artTop"] + 2 and
+                                geometry["actionBottom"] <= geometry["artTop"] + 2,
+                                label + ": illustration before actions")
+                actions.first.focus()
+                assert_true(actions.first.evaluate("(e) => document.activeElement === e"),
+                            label + ": keyboard focus lost")
+                page.keyboard.press("Tab")
+                assert_true(actions.last.evaluate("(e) => document.activeElement === e"),
+                            label + ": keyboard action order")
+        finally:
+            ctx.close()
+
+
+def check_report_dialog(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE_URL) else r.abort())
+        ctx.route("**/report-dialog-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<link rel="stylesheet" href="/assets/css/sinjira-social-safety-v24-4-79.css"><button id="open">Signaler</button><p id="status"></p><script type="module">
+        import {openSocialReport} from '/assets/js/sinjira-social-safety-v24-4-79.js';
+        window.results=[];document.querySelector('#open').onclick=()=>openSocialReport({network:'real',targetType:'post',targetId:'fixture',statusNode:document.querySelector('#status')}).then(x=>window.results.push(x));
+        </script>"""))
+        ctx.route("**/assets/js/sinjira-social-common.js*",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];
+          export const escapeHtml=x=>String(x);export const socialStatus=(node,msg)=>node.textContent=msg;export const socialErrorStatus=socialStatus;
+          export const getSupabase=()=>({rpc(name,args){window.calls.push(args);return new Promise(resolve=>window.pending.push(resolve));}});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE_URL,"report-dialog-fixture.html"))
+        opener=page.locator("#open"); opener.click()
+        dialog=page.locator(".social-report-dialog")
+        reason=dialog.locator('[name="reason"]'); details=dialog.locator('[name="details"]')
+        send=dialog.locator('[data-social-report-submit]')
+        feedback=dialog.locator('[data-social-report-feedback]')
+        dialog.wait_for(state="visible")
+        assert_true(reason.count()==16 and reason.first.evaluate("el=>document.activeElement===el"),"motifs absents ou sans focus")
+        assert_true(not dialog.locator('[name="reason"]:checked').count(),"motif présélectionné")
+        dialog.locator('[name="reason"][value="harassment"]').check();details.fill("Précision fictive")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+        send.click()
+        assert_true("indisponible" in feedback.inner_text() and page.evaluate("window.calls.length===0"),"signalement hors ligne")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true})")
+        send.click()
+        page.keyboard.press("Escape")
+        assert_true(dialog.is_visible() and send.is_disabled(),"dialogue fermé pendant transmission")
+        send.evaluate("el=>el.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+        assert_true(page.evaluate("window.calls.length===1"),"signalement concurrent")
+        page.evaluate("window.pending.shift()({data:null,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-report-feedback]').textContent.includes('non confirmée')")
+        assert_true(details.input_value()=="Précision fictive" and send.is_disabled(),"précisions perdues ou renvoi ambigu")
+        for width,height in ((240,420),(390,360),(1440,900)):
+            page.set_viewport_size({"width":width,"height":height})
+            geometry=dialog.evaluate("""e=>({width:e.clientWidth,scroll:e.scrollWidth,children:[...e.querySelectorAll('form,fieldset,legend,label,span,textarea,button,p,input')].filter(n=>n.getBoundingClientRect().right>e.getBoundingClientRect().right+2||n.scrollWidth>n.clientWidth+2&&n.tagName!=='INPUT'&&n.tagName!=='TEXTAREA'&&getComputedStyle(n).display!=='inline').map(n=>({tag:n.tagName,width:n.clientWidth,scroll:n.scrollWidth}))})""")
+            assert_true(geometry["scroll"]<=geometry["width"]+2 and not geometry["children"],f"débordement du dialogue {BROWSER_NAME} {width}x{height}: {geometry}")
+        dialog.locator('[data-social-report-cancel]').click()
+        page.wait_for_function("window.results.length===1&&window.results[0].uncertain")
+        opener.click()
+        dialog.locator('[name="reason"][value="spam"]').check();send.click()
+        page.wait_for_function("window.calls.length===2")
+        assert_true(page.evaluate("window.calls[0].p_reason==='harassment'&&window.calls[1].p_reason==='spam'"),"motifs RPC altérés")
+        page.evaluate("window.pending.shift()({data:{ok:true,report_id:'fixture',blocked:false},error:null})")
+        page.wait_for_function("window.results.length===2&&window.results[1].confirmed")
+        assert_true(dialog.is_hidden(),"dialogue confirmé non fermé")
+    finally:
+        ctx.close()
+
+
+def check_safety_center(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":320,"height":640})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE_URL) else r.abort())
+        ctx.route("**/safety-center-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<link rel="stylesheet" href="/assets/css/sinjira-social-safety-v24-4-79.css"><div data-social-blocks></div><select data-social-report-filter disabled><option value="all">Tous</option><option value="resolved">Traités</option></select><div data-social-reports></div><button data-social-safety-refresh disabled>Actualiser</button><p data-social-safety-status></p><script type="module" src="/assets/js/sinjira-social-safety-center-v24-4-79.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.writes=[];window.pending=[];window.blocked=true;window.readFail=false;
+        export const requireUser=async()=>({id:'fixture'});export const escapeHtml=x=>String(x??'');export const formatDate=()=> 'date fictive';
+        export const getSupabase=()=>({rpc(name,args){
+          if(name==='social_my_blocks')return Promise.resolve(window.readFail?{data:null,error:{message:'fixture'}}:{data:window.blocked?[{blocked_user_id:'fixture',display_label:'Membre fictif'}]:[],error:null});
+          if(name==='social_my_reports')return Promise.resolve({data:[{source:'real',reason:'spam',status:'open'},{source:'real',reason:'harassment',status:'resolved'}],error:null});
+          window.writes.push(args);return new Promise(resolve=>window.pending.push(resolve));
+        }});"""))
+        page=ctx.new_page();page.goto(urljoin(BASE_URL,"safety-center-fixture.html"))
+        button=page.locator("[data-unblock]");refresh=page.locator("[data-social-safety-refresh]")
+        status=page.locator("[data-social-safety-status]");dialog=page.locator("dialog")
+        button.wait_for(state="visible")
+        page.locator("[data-social-report-filter]").select_option("resolved")
+        assert_true(page.locator("[data-social-reports] .social-safety-row").count()==1,"filtre de signalement")
+        button.click();dialog.locator('[value="cancel"]').click()
+        page.wait_for_function("!document.querySelector('[data-unblock]').disabled")
+        assert_true(page.evaluate("window.writes.length===0"),"annulation a transmis une mutation")
+        button.click();dialog.locator('[value="confirm"]').click()
+        page.wait_for_function("window.writes.length===1")
+        assert_true(button.is_disabled() and refresh.is_disabled(),"déblocages concurrents")
+        page.evaluate("window.pending.shift()({data:false,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-safety-status]').textContent.includes('non confirmé')")
+        assert_true(button.is_disabled(),"fausse confirmation de déblocage")
+        refresh.click()
+        page.wait_for_function("!document.querySelector('[data-unblock]').disabled")
+        button.click();dialog.locator('[value="confirm"]').click()
+        page.wait_for_function("window.writes.length===2")
+        page.evaluate("window.blocked=false;window.pending.shift()({data:true,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-safety-status]').textContent.includes('Membre débloqué')")
+        assert_true(button.count()==0,"membre encore affiché après lecture confirmée")
+        page.evaluate("window.readFail=true");refresh.click()
+        page.wait_for_function("document.querySelector('[data-social-blocks]').textContent.includes('non confirmée')")
+        assert_true("Aucun membre" not in page.locator("[data-social-blocks]").inner_text(),"fausse liste vide")
+        ctx.route("**/legacy-blocks-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<button data-social-safety-refresh disabled>Actualiser</button><div data-social-blocks></div><p data-social-status data-social-safety-status></p><script type="module" src="/assets/js/sinjira-social-blocks.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-social-common.js*",lambda r:r.fulfill(content_type="text/javascript",body="""export const requireCommunityUser=async()=>{window.communityChecked=true;return {id:'fixture'}};export const socialErrorStatus=(node,error,msg)=>node.textContent=msg;"""))
+        page.goto(urljoin(BASE_URL,"legacy-blocks-fixture.html"))
+        page.wait_for_function("window.communityChecked&&document.querySelector('[data-unblock]')&&!document.querySelector('[data-unblock]').disabled")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+        page.locator('[data-unblock]').click()
+        assert_true(page.evaluate("window.writes.length===0") and "non lancé" in page.locator('[data-social-safety-status]').inner_text(),"ancien raccourci : garde hors ligne")
+    finally:
+        ctx.close()
+
+
 def check_conversation_isolation(browser):
     # Données entièrement fictives. Les modules officiels sont chargés sur
     # le serveur local; aucun compte ni trafic backend réel.
@@ -152,11 +321,13 @@ def check_conversation_isolation(browser):
         ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":844})
         try:
             ctx.route("**/*",lambda route: route.continue_() if route.request.url.startswith(BASE_URL) else route.abort())
+            source=(Path(__file__).resolve().parents[2]/("compte/messages-reels.html" if kind=="real" else "compte/messages-personnage.html")).read_text("utf-8")
+            moderation=source[source.index('<dialog class="message-moderation-dialog"'):source.index("</dialog>")+len("</dialog>")]
             ctx.route("**/messages-race-fixture.html*",lambda route: route.fulfill(
-                content_type="text/html",body=f"""<input data-contact-search><div data-contact-list></div>
-                <header data-chat-title></header><div data-chat-log></div><p data-social-status></p>
+                content_type="text/html",body=f"""<link rel="stylesheet" href="/assets/css/sinjira-message-moderation-v1.css"><input data-contact-search><div data-contact-list></div>
+                <header data-chat-title tabindex="-1"></header><div data-chat-log tabindex="0"></div><p data-social-status></p><p data-message-connection role="status" hidden></p><button type="button" data-message-refresh hidden>Actualiser la conversation</button>
                 <form data-chat-form hidden><textarea name="body"></textarea><button type="submit">Envoyer</button></form>
-                <script type="module" src="/assets/js/sinjira-messages-{kind}.js"></script>"""))
+                {moderation}<script type="module" src="/assets/js/sinjira-messages-{kind}.js"></script>"""))
             ctx.route("**/assets/js/sinjira-message-read-state.js*",lambda route: route.fulfill(
                 content_type="text/javascript",body="""export async function unreadCounts(){return new Map()}
                 export async function markConversationRead(table,user,filters){window.reads.push({table,user,filters})}"""))
@@ -193,8 +364,10 @@ def check_conversation_isolation(browser):
             composer=page.locator('textarea[name="body"]')
             a.click()
             composer.fill("Brouillon A")
-            b.click()
+            b.focus()
+            b.press("Enter")
             assert_true(composer.input_value()=="","brouillon transféré au mauvais contact")
+            assert_true(b.evaluate("el=>document.activeElement===el"),"focus perdu à la sélection")
             assert_true("Chargement" in log.inner_text(),"ancien contenu non effacé")
             page.wait_for_function("window.requests.length===2")
             page.evaluate("window.resolveRead(1,'b')")
@@ -204,6 +377,38 @@ def check_conversation_isolation(browser):
             assert_true("Message b" in log.inner_text() and "Message a" not in log.inner_text() and "Hors conversation" not in log.inner_text(),"réponse périmée affichée")
             assert_true(page.evaluate("window.reads.length")==1,"ancienne conversation marquée lue")
             assert_true(page.evaluate("Object.values(window.reads[0].filters)[0]")==prefix+"b","marquage du mauvais contact")
+            assert_true(b.evaluate("el=>document.activeElement===el"),"focus perdu après marquage lu")
+            report=log.locator("[data-report-message]")
+            dialog=page.locator("[data-message-moderation]")
+            for width,height,zoom in ((240,420,"100%"),(320,760,"200%"),(390,360,"100%"),(1440,760,"100%")):
+                page.set_viewport_size({"width":width,"height":height})
+                page.evaluate("(z)=>document.documentElement.style.fontSize=z",zoom)
+                report.click()
+                dialog.wait_for(state="visible")
+                assert_true(dialog.locator('[value="cancel"]').evaluate("(el)=>document.activeElement===el"),"focus initial")
+                assert_true(dialog.evaluate("""el=>{const r=el.getBoundingClientRect();return r.left>=-2&&r.right<=innerWidth+2&&r.top>=-2&&r.bottom<=innerHeight+2&&el.scrollWidth<=el.clientWidth+2&&[...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)}"""),f"dialogue hors écran {width}/{zoom}")
+                if width==240:
+                    page.keyboard.press("Escape")
+                else:
+                    dialog.locator('[value="cancel"]').click()
+                dialog.wait_for(state="hidden")
+                page.wait_for_function("window.reports.length===0&&document.activeElement===document.querySelector('[data-report-message]')")
+            page.evaluate("document.documentElement.style.fontSize=''")
+            report.click()
+            dialog.locator('[name="reason"]').select_option("harassment")
+            dialog.locator('[name="details"]').fill("Texte fictif")
+            dialog.locator('[value="confirm"]').click()
+            page.wait_for_function("window.reports.length===1")
+            assert_true(page.evaluate("window.reports[0].target_id==='msg-b'&&window.reports[0].reason==='harassment'&&window.reports[0].details==='Texte fictif'"),"signalement mal ciblé")
+            if kind=="real":
+                page.locator("[data-block-peer]").click()
+                dialog.locator('[value="cancel"]').click()
+                dialog.wait_for(state="hidden")
+                assert_true(page.evaluate("window.blocks.length===0"),"blocage annulé transmis")
+                page.locator("[data-block-peer]").click()
+                dialog.locator('[value="confirm"]').click()
+                page.wait_for_function("window.blocks.length===1")
+                assert_true(page.evaluate("window.blocks[0].blocked_user_id==='b'"),"mauvais compte bloqué")
             composer.fill("Brouillon B")
             a.click()
             assert_true(composer.input_value()=="Brouillon A","brouillon A perdu")
@@ -215,13 +420,19 @@ def check_conversation_isolation(browser):
             page.evaluate("window.sends[0].resolve({error:{message:'fixture réseau'}})")
             page.wait_for_function("!document.querySelector('[data-chat-form] button').disabled")
             assert_true(composer.input_value()=="Brouillon A","brouillon perdu après erreur")
+            page.locator('[data-chat-form] button[type="submit"]').click()
+            page.wait_for_function("window.sends.length===2")
+            page.evaluate("window.sends[1].resolve({})")
+            page.wait_for_function("!document.querySelector('[data-chat-form] button').disabled")
+            assert_true(composer.input_value()=="Brouillon A","réponse ambiguë efface le brouillon")
+            assert_true("Envoi non confirmé" in page.locator("[data-social-status]").inner_text(),"réponse ambiguë annoncée comme succès")
             b.click()
             assert_true(composer.input_value()=="Brouillon B","brouillon B perdu")
             a.click()
             assert_true(composer.input_value()=="Brouillon A","brouillon A perdu")
             page.locator('[data-chat-form] button[type="submit"]').click()
-            page.wait_for_function("window.sends.length===2")
-            page.evaluate("window.sends[1].resolve({error:null})")
+            page.wait_for_function("window.sends.length===3")
+            page.evaluate("window.sends[2].resolve({error:null})")
             page.wait_for_function("window.requests.length===6")
             page.evaluate("window.resolveRead(5,'a')")
             page.wait_for_function("!document.querySelector('[data-chat-form] button').disabled")
@@ -229,6 +440,90 @@ def check_conversation_isolation(browser):
             assert_true(page.evaluate("window.sends.every(s=>s.payload.recipient_user_id==='a')"),"mauvais destinataire")
             b.click()
             assert_true(composer.input_value()=="Brouillon B","envoi A efface brouillon B")
+            page.wait_for_function("window.requests.length===7")
+            page.evaluate("window.resolveRead(6,'b')")
+            report.wait_for(state="visible")
+            report.focus()
+            # Relancer sans déplacer le focus comme lors d'une actualisation.
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===8")
+            page.evaluate("window.resolveRead(7,'b')")
+            page.wait_for_function("window.reads.length>=3&&document.activeElement===document.querySelector('[data-report-message]')")
+            assert_true(composer.input_value()=="Brouillon B","actualisation efface le brouillon")
+            composer.focus()
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===9")
+            page.evaluate("window.resolveRead(8,'b')")
+            page.wait_for_function("window.reads.length>=4")
+            assert_true(composer.evaluate("el=>document.activeElement===el"),"actualisation vole le focus de composition")
+            report.focus()
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===10")
+            page.evaluate("window.requests[9].resolve({data:[],error:null})")
+            page.wait_for_function("()=>document.activeElement===document.querySelector('[data-chat-log]')")
+            assert_true(page.evaluate("window.reports.length===1"),"actualisation déclenche un signalement")
+            # Une actualisation pendant le dialogue remplace son bouton d'origine.
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===11")
+            page.evaluate("window.resolveRead(10,'b')")
+            report.wait_for(state="visible")
+            report.click()
+            dialog.wait_for(state="visible")
+            dialog.locator('[name="details"]').fill("Précision non transmise")
+            old_report=report.element_handle()
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===12")
+            page.evaluate("window.resolveRead(11,'b')")
+            page.wait_for_function("el=>!el.isConnected",arg=old_report)
+            assert_true(dialog.locator('[name="details"]').input_value()=="Précision non transmise","actualisation efface le motif")
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="hidden")
+            page.wait_for_function("document.activeElement===document.querySelector('[data-report-message]')")
+            assert_true(page.evaluate("window.reports.length===1"),"annulation après actualisation transmise")
+            # Une conversation quittée puis rouverte ne réutilise pas une ancienne confirmation.
+            report.click()
+            dialog.wait_for(state="visible")
+            a.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===13")
+            b.evaluate("el=>el.click()")
+            page.wait_for_function("window.requests.length===14")
+            page.evaluate("window.resolveRead(13,'b')")
+            report.wait_for(state="visible")
+            dialog.locator('[name="reason"]').select_option("harassment")
+            dialog.locator('[value="confirm"]').click()
+            page.wait_for_function("document.querySelector('[data-social-status]').textContent.includes('Aucun signalement transmis')")
+            assert_true(page.evaluate("window.reports.length===1"),"ancienne confirmation réutilisée")
+            assert_true(composer.input_value()=="Brouillon B","brouillon perdu après confirmation obsolète")
+            # Le navigateur signale une coupure : aucune mutation ni reprise automatique.
+            refresh=page.locator("[data-message-refresh]")
+            notice=page.locator("[data-message-connection]")
+            baseline=page.evaluate("()=>({reads:window.requests.length,sends:window.sends.length})")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+                window.dispatchEvent(new Event('offline'));
+            }""")
+            assert_true("indisponible" in notice.inner_text(),"coupure non annoncée")
+            composer.fill("Brouillon hors connexion")
+            page.locator('[data-chat-form] button[type="submit"]').click()
+            assert_true("Message non envoyé" in page.locator("[data-social-status]").inner_text(),"envoi hors connexion non expliqué")
+            refresh.click()
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"],"actualisation lancée hors connexion")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"envoi lancé hors connexion")
+            page.evaluate("""() => {
+                Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+                window.dispatchEvent(new Event('online'));
+            }""")
+            assert_true("Actualisez" in notice.inner_text(),"reconnexion non expliquée")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"renvoi automatique")
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"],"reprise automatique imprévue")
+            refresh.click()
+            page.wait_for_function("(n)=>window.requests.length===n+1",arg=baseline["reads"])
+            refresh.evaluate("el=>el.click()")
+            assert_true(page.evaluate("window.requests.length")==baseline["reads"]+1,"actualisations concurrentes")
+            page.evaluate("(n)=>window.resolveRead(n,'b')",baseline["reads"])
+            page.wait_for_function("document.querySelector('[data-message-connection]').textContent.includes('Conversation actualisée')")
+            assert_true(composer.input_value()=="Brouillon hors connexion","brouillon perdu à la reconnexion")
+            assert_true(page.evaluate("window.sends.length")==baseline["sends"],"actualisation déclenche un envoi")
         finally:
             ctx.close()
 
@@ -2120,6 +2415,9 @@ def run() -> None:
         if IS_LOCAL:
             check_legal_navigation(browser)
             check_skip_links(browser)
+            check_community_reflow(browser)
+            check_report_dialog(browser)
+            check_safety_center(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""

@@ -40,11 +40,13 @@ def main():
         'info.auto_conversion_allowed !== false',
         'shipping_customer_pays === true',
         'estimate_nonbinding === true',
+        'number.issafeinteger(value)', 'shippingmax >= shippingmin', 'row.zone_code === selectedzone',
+        'navigator.online === false', 'sinjira:recalculate-cost', 'data-pcs-refresh',
     ]
     for marker in required_js:
         if marker not in low: errors.append(f'Contrat JS absent: {marker}')
 
-    if "import './sinjira-preorder-cost-summary-v24-5-25.js';" not in loader:
+    if "import './sinjira-preorder-cost-summary-v24-5-25.js?v=24.5.46';" not in loader:
         errors.append('Le module V24.5.25 doit être chargé par le module de livraison existant.')
 
     forbidden=['stripe','paypal','canada post','canadapost','ups.com','fedex','purolator','shippo','easypost','twilio','api.resend.com']

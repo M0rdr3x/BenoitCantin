@@ -226,6 +226,98 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
+                # Les vingt pages actualisées : lien d'évitement et texte agrandi.
+                for path in ("compte/index.html", "compte/mes-lectures.html",
+                             "compte/messages.html", "compte/parametres.html", "compte/securite.html",
+                             "compte/bibliotheque.html", "compte/notifications.html",
+                             "compte/licences.html", "compte/mes-achats.html", "compte/profil.html",
+                             "compte/communaute.html", "compte/mon-personnage.html",
+                             "compte/relations.html", "compte/rencontres.html", "compte/moderation.html",
+                             "compte/messages-reels.html", "compte/messages-personnage.html",
+                             "compte/blocages.html", "compte/reseau-personnage.html", "compte/regles-communaute.html"):
+                    page.set_viewport_size({"width":390,"height":760})
+                    page.goto(urljoin(BASE,path),wait_until="load",timeout=30_000)
+                    page.locator(".sinjira-account-nav-frame").wait_for()
+                    skip=page.locator('a.skip-link[href="#contenu"]')
+                    skip.focus()
+                    page.keyboard.press("Enter")
+                    check(page.locator("main#contenu").evaluate("el=>document.activeElement===el"),
+                          f"lien d’évitement non focalisable : {path}")
+                    for width in (240,390,768):
+                        page.set_viewport_size({"width":width,"height":760})
+                        page.evaluate("()=>document.documentElement.style.fontSize='200%'")
+                        page.wait_for_function("""() => {
+                          const region=document.querySelector('.account-nav-scroll');
+                          return region&&[...region.querySelectorAll('a,button')].filter(el=>!el.hidden&&el.getClientRects().length).every(el=>{
+                            const r=el.getBoundingClientRect();
+                            return r.width<=region.clientWidth+2&&r.height>=47.5&&el.scrollWidth<=el.clientWidth+2;
+                          });
+                        }""",timeout=5000)
+                        check(page.locator('[data-admin-nav]').is_hidden(),f"navigation administrative révélée : {path}")
+                        check(page.locator('[data-logout]').count()==1,f"déconnexion absente : {path}")
+                # Les raccourcis d'achat utilisent les ancres natives, sans écriture.
+                page.set_viewport_size({"width":390,"height":760})
+                page.goto(urljoin(BASE,"compte/mes-achats.html"),wait_until="load")
+                for anchor in ("precommandes","reception","achats-payants"):
+                    link=page.locator(f'.purchases-jump-nav a[href="#{anchor}"]')
+                    link.focus()
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("(id)=>document.activeElement===document.getElementById(id)",arg=anchor)
+                page.goto(urljoin(BASE,"compte/notifications.html"),wait_until="load")
+                check(page.locator('[data-notifications-status][role="status"][aria-atomic="true"]').count()==1,
+                      "annonce de notification absente")
+                page.goto(urljoin(BASE,"compte/bibliotheque.html"),wait_until="load")
+                check(page.locator('[data-library-status][role="status"][aria-atomic="true"]').count()==1,
+                      "annonce de bibliothèque absente")
+                # Navigation sociale sans écriture ni session réelle.
+                for path, selector, anchors in (
+                    ("compte/communaute.html", ".v25-community-jump", ("community-composer","community-feed")),
+                    ("compte/relations.html", ".relations-jump", ("family-form","family-list","guardian-tools")),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    for anchor in anchors:
+                        link=page.locator(f'{selector} a[href="#{anchor}"]')
+                        check(link.evaluate("el=>el.getBoundingClientRect().height>=47.5"),
+                              f"cible tactile sociale insuffisante : {path} {anchor}")
+                        link.focus()
+                        page.keyboard.press("Enter")
+                        page.wait_for_function("(id)=>document.activeElement===document.getElementById(id)",arg=anchor)
+                    if path.endswith("relations.html"):
+                        check(page.locator("[data-guardian-adult-tools]").is_hidden()
+                              and page.locator("[data-guardian-youth-tools]").is_hidden(),
+                              "les commandes de supervision ne doivent pas être révélées")
+                for path, selector in (
+                    ("compte/mon-personnage.html","[data-character-status]"),
+                    ("compte/rencontres.html","[data-dating-status]"),
+                    ("compte/moderation.html","[data-moderation-status]"),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    check(page.locator(selector+'[role="status"][aria-atomic="true"]').count()==1,
+                          f"annonce accessible absente : {path}")
+                # Messageries : raccourcis natifs, sans choisir ni envoyer à un contact.
+                page.set_viewport_size({"width":390,"height":760})
+                for path in ("compte/messages-reels.html","compte/messages-personnage.html"):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    link=page.locator('.message-navigation a[href="#conversation-active"]')
+                    check(link.evaluate("el=>el.getBoundingClientRect().height>=47.5"),f"raccourci tactile : {path}")
+                    link.focus()
+                    page.keyboard.press("Enter")
+                    page.wait_for_function("()=>document.activeElement===document.getElementById('conversation-active')")
+                    check(page.locator('.message-navigation a[href="messages.html"]').count()==1,
+                          f"retour au choix d’identité absent : {path}")
+                    check(page.locator("[data-chat-form]").is_hidden(),f"composition exposée : {path}")
+                for path,selector in (
+                    ("compte/blocages.html","[data-social-status]"),
+                    ("compte/reseau-personnage.html","[data-social-status]"),
+                    ("compte/regles-communaute.html","[data-rules-status]"),
+                ):
+                    page.goto(urljoin(BASE,path),wait_until="load")
+                    check(page.locator(selector+'[role="status"][aria-atomic="true"]').count()==1,
+                          f"annonce accessible absente : {path}")
+                    if path.endswith("reseau-personnage.html"):
+                        form=page.locator("[data-character-post-form]")
+                        check(form.is_hidden() and form.get_attribute("method")=="post",
+                              "publication disponible avant vérification")
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})
@@ -240,6 +332,9 @@ def run():
                       return !!el && el.scrollWidth>el.clientWidth &&
                         document.documentElement.scrollWidth <= innerWidth + 2;
                     }"""), "navigation sans JavaScript non défilable")
+                    fallback.goto(urljoin(BASE,"compte/reseau-personnage.html"),wait_until="load")
+                    check(fallback.locator("[data-character-post-form]").is_hidden(),
+                          "publication en personnage exposée sans JavaScript")
                 finally:
                     nojs.close()
             finally:

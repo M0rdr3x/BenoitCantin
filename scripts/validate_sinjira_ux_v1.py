@@ -127,6 +127,10 @@ def check():
             problems.append(f"{relative}: ancien lien Nova toujours présent dans le menu")
     if count < 50:
         problems.append(f"Seulement {count} pages équipées; couverture suspecte")
+    for route in ("", "romans/", "jeux/", "registre/", "communaute/"):
+        path = ROOT / ("projets/sinjira/" + route + "index.html")
+        if path.is_file() and path.read_text("utf-8").count('href="/assets/css/site-ux-sinjira-v1.css?v=1.0.3"') != 1:
+            problems.append(f"{path.relative_to(ROOT)}: version navigation publique non actualisée")
     home = (ROOT / "index.html").read_text("utf-8")
     if len(re.findall(r"<link\b[^>]*rel=[\"']stylesheet[\"']", home, re.I)) > 8:
         problems.append("Budget styles de l'accueil dépassé")
@@ -155,9 +159,20 @@ def check():
             if token not in css:
                 problems.append("CSS ergonomique: protection manquante " + token)
         for token in (
+            'scroll-padding-block:8px', 'flex:0 0 auto',
+            '.main-nav a:focus-visible{outline-offset:-3px}',
+            '@media(forced-colors:active)', '.account-nav a[aria-current="page"]',
+            'text-decoration:underline;text-decoration-thickness:2px',
+        ):
+            if token not in css:
+                problems.append("Navigation accessible commune: " + token)
+        for token in (
             '.sinjira-account-nav-frame.is-scrollable',
             '.sinjira-account-nav-arrow',
             '.account-nav [hidden]',
+            'max-inline-size:min(24rem,calc(100vw - 160px))',
+            'max-inline-size:calc(100vw - 48px)',
+            'main#contenu:focus-visible', 'color:GrayText;border-color:GrayText',
         ):
             if token not in css:
                 problems.append("Navigation horizontale du compte: CSS absent " + token)
@@ -176,18 +191,74 @@ def check():
         # Un contrat sur toutes les pages équipées évite la dérive de cache
         # à mesure que le compte SINJIRA évolue.
         account_nav_pages = 0
+        updated_account_pages = {"index.html", "mes-lectures.html", "messages.html",
+                                 "parametres.html", "securite.html"}
+        next_account_pages = {"bibliotheque.html", "notifications.html", "licences.html",
+                              "mes-achats.html", "profil.html"}
+        social_account_pages = {"communaute.html", "mon-personnage.html", "relations.html",
+                                "rencontres.html", "moderation.html"}
+        messaging_account_pages = {"messages-reels.html", "messages-personnage.html",
+                                   "blocages.html", "reseau-personnage.html", "regles-communaute.html"}
         for account_page in sorted((ROOT / "compte").glob("*.html")):
             page = account_page.read_text("utf-8")
             if "account-nav-scroll" not in page or 'data-sinjira-ux="v1"' not in page:
                 continue
             account_nav_pages += 1
+            if account_page.name in (updated_account_pages | next_account_pages | social_account_pages | messaging_account_pages) and not re.search(
+                    r'<main\b[^>]*\bid="contenu"[^>]*\btabindex="-1"', page):
+                problems.append(f"{account_page.relative_to(ROOT)}: cible du lien d’évitement non focalisable")
+            css_version = ("1.0.7" if account_page.name in messaging_account_pages else
+                           "1.0.6" if account_page.name in social_account_pages else
+                           "1.0.5" if account_page.name in next_account_pages else
+                           "1.0.4" if account_page.name in updated_account_pages else "1.0.2")
             for version in (
-                "site-ux-sinjira-v1.css?v=1.0.2",
+                "site-ux-sinjira-v1.css?v=" + css_version,
                 "site.js?v=24.4.106",
             ):
                 if page.count(version) != 1:
                     rel = account_page.relative_to(ROOT)
                     problems.append(f"{rel}: ressource de navigation absente ou dupliquée: {version}")
+        for name, marker in (
+            ("bibliotheque.html", 'data-library-status role="status" aria-live="polite" aria-atomic="true"'),
+            ("notifications.html", 'data-notifications-status tabindex="-1" role="status" aria-live="polite" aria-atomic="true"'),
+        ):
+            if marker not in (ROOT / "compte" / name).read_text("utf-8"):
+                problems.append(f"{name}: annonce accessible de statut absente")
+        purchases = (ROOT / "compte/mes-achats.html").read_text("utf-8")
+        for anchor in ("precommandes", "reception", "achats-payants"):
+            if not re.search(r'<section\b[^>]*\bid="' + anchor + r'"[^>]*\btabindex="-1"', purchases):
+                problems.append(f"Achats: cible d’ancrage non focalisable : {anchor}")
+        for name, marker in (
+            ("mon-personnage.html", 'data-character-status="" role="status" aria-live="polite" aria-atomic="true"'),
+            ("rencontres.html", 'data-dating-status role="status" aria-live="polite" aria-atomic="true"'),
+            ("moderation.html", 'data-moderation-status role="status" aria-live="polite" aria-atomic="true"'),
+        ):
+            if marker not in (ROOT / "compte" / name).read_text("utf-8"):
+                problems.append(f"{name}: annonce accessible de statut absente")
+        for name, anchors in (("communaute.html", ("community-composer", "community-feed")),
+                              ("relations.html", ("family-form", "family-list", "guardian-tools"))):
+            page = (ROOT / "compte" / name).read_text("utf-8")
+            for anchor in anchors:
+                if not re.search(r'<(?:form|h2|article)\b[^>]*\bid="' + anchor + r'"[^>]*\btabindex="-1"', page):
+                    problems.append(f"{name}: cible d’ancrage non focalisable : {anchor}")
+        for name in ("messages-reels.html", "messages-personnage.html"):
+            page = (ROOT / "compte" / name).read_text("utf-8")
+            for marker in ('href="messages.html">Revenir au choix de l’identité', 'href="#conversation-active"',
+                           'id="conversation-active" data-chat-title="" tabindex="-1"'):
+                if marker not in page:
+                    problems.append(f"{name}: navigation de conversation absente : {marker}")
+        for name, marker in (
+            ("blocages.html", 'data-social-status="" role="status" aria-live="polite" aria-atomic="true"'),
+            ("reseau-personnage.html", 'data-social-status="" role="status" aria-live="polite" aria-atomic="true"'),
+            ("regles-communaute.html", 'data-rules-status="" role="status" aria-live="polite" aria-atomic="true"'),
+        ):
+            if marker not in (ROOT / "compte" / name).read_text("utf-8"):
+                problems.append(f"{name}: annonce accessible de statut absente")
+        character = (ROOT / "compte/reseau-personnage.html").read_text("utf-8")
+        if 'data-character-post-form="" method="post" hidden' not in character:
+            problems.append("Réseau personnage: publication exposée avant vérification")
+        if '[data-character-post-form][hidden]{display:none!important}' not in css:
+            problems.append("Réseau personnage: formulaire masqué sans protection CSS")
         if account_nav_pages < 33:
             problems.append(f"Compte: couverture des menus suspecte ({account_nav_pages}/33)")
         if "data-sinjira-nav-ready" not in js:

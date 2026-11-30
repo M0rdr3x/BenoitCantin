@@ -71,18 +71,30 @@ def main():
     if not runtime or int(runtime.group(1))<79:
         raise AssertionError('helper social commun: runtime antérieur à V24.4.79 ou absent')
     forbid(common,[".from('social_reports').insert",'.from("social_reports").insert'],'helper social commun')
-    require(safety,['Sécurité communautaire','snapshot utilisé comme preuve',"rpc('social_report_content'",'p_block:block'],'dialogue signalement')
+    require(safety,['Sécurité communautaire','snapshot utilisé comme preuve',"rpc('social_report_content'",'p_block:block','active.busy','data?.ok!==true','data.blocked!==block','navigator.onLine===false','data-social-report-feedback','if(!current.canProceed())','type="radio" name="reason"','<fieldset class="social-report-reasons"','<span>Bloquer aussi ce membre'],'dialogue signalement')
     require(real,['data-report-comment','openSocialReport'],'Communauté réelle')
     ui_version_at_least(real,'UI_VERSION',79,'Communauté réelle')
     require(char,['data-report-comment','openSocialReport'],'Réseau personnage')
+    for client in (real,char):
+        require(client,['async function submitText','navigator.onLine===false','error!==null',
+                        'PUBLICATION_UNCONFIRMED','refreshRequired=true','if(generation!==loadGeneration)return',
+                        'drafts.get(card.dataset.post)','next.setSelectionRange(...selection)',
+                        'target.isConnected===false','data-comment-form method="post"',
+                        'async function toggleReaction','liked!==(displayed===','mutation?.error!==null',
+                        'REACTIONS_READ_UNCONFIRMED','if(attempted)refreshRequired=true'],'protection UX des publications')
     ui_version_at_least(char,'UI_VERSION',79,'Réseau personnage')
-    require(center,["rpc('social_my_blocks'","rpc('social_unblock_user'","rpc('social_my_reports'",'Débloquer'],'centre sécurité client')
+    require(center,["rpc('social_my_blocks'","rpc('social_unblock_user'","rpc('social_my_reports'",'Débloquer','result.data!==true','async function refresh()','confirmUnblock','navigator.onLine===false','Promise.allSettled','validList'],'centre sécurité client')
     require(security,['Blocages et signalements','data-social-blocks','data-social-reports','sinjira-social-safety-center-v24-4-79.js'],'page Sécurité')
     require(community,['sinjira-social-safety-v24-4-79.css','Gérer mes blocages et signalements'],'page Communauté')
     html_runtime_at_least(community,79,'page Communauté')
     require(char_page,['sinjira-social-safety-v24-4-79.css','Mes blocages et signalements'],'page Réseau personnage')
     html_runtime_at_least(char_page,79,'page Réseau personnage')
-    require(css,['.social-report-dialog','.social-safety-grid','.social-report-status'],'styles V24.4.79')
+    require(css,['.social-report-dialog','.social-safety-grid','.social-report-status','.social-report-reasons','minmax(0,1.25rem) minmax(0,1fr)'],'styles V24.4.79')
+    legacy=(ROOT/'assets/js/sinjira-social-blocks.js').read_text('utf-8')
+    legacy_page=(ROOT/'compte/blocages.html').read_text('utf-8')
+    require(legacy,['await requireCommunityUser()', "await import('./sinjira-social-safety-center-v24-4-79.js?v=24.4.101')"],'adaptateur blocages')
+    forbid(legacy,[".from('social_blocks')",".from('social_profiles')"],'adaptateur blocages')
+    require(legacy_page,['data-social-blocks','data-social-safety-refresh','data-social-safety-status','securite.html#community-safety-title'],'page historique blocages')
     require(test,['select plan(20)','snapshot_source','social_my_blocks','social_my_reports'],'pgTAP V24.4.79')
     require(admin,['canonicalUser','reportTargetUser'],'admin social canonique')
     forbid(admin,['if(snap.user_id)','if(snap.sender_user_id)','return snap.user_id','return snap.sender_user_id'],'admin social canonique')

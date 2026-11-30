@@ -28,3 +28,92 @@
 .admin-sinjira-page .admin-report-pagination{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:16px}
 .admin-sinjira-page .admin-report-pagination p{margin:0;overflow-wrap:anywhere}
 @media(max-width:480px){.admin-sinjira-page .admin-report-pagination{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-report-pagination .btn{width:100%;white-space:normal}}
+
+/* Rubriques visibles sans balayage horizontal : même ordre que le DOM.
+   Pas de barre collante à plusieurs lignes, notamment en paysage court. */
+.admin-sinjira-page .admin-console-tabs{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));
+  position:static;overflow:visible;min-width:0;gap:8px;
+  scroll-margin-top:16px;
+}
+.admin-sinjira-page .admin-console-tabs button{
+  box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;
+  white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:center;
+}
+.admin-sinjira-page .admin-sections-jump{
+  box-sizing:border-box;min-height:48px;max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;text-align:center;
+}
+.admin-sinjira-page :is(#admin-sections,.admin-sections-jump):focus-visible{
+  outline:3px solid #a1f4ec;outline-offset:2px;
+}
+.admin-sinjira-page .admin-console-layout :is(.admin-stat-grid,.account-layout,.admin-panel,.admin-management-list,.admin-form-grid){min-width:0;max-width:100%}
+.admin-sinjira-page .admin-console-layout .account-stat{min-width:0;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-console-layout :is(.admin-row-actions,.admin-access-form) :is(button,a,select){box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:360px){
+  .admin-sinjira-page .admin-console-tabs{padding:8px}
+  .admin-sinjira-page .admin-console-tabs button{padding:8px 6px}
+  .admin-sinjira-page .admin-sections-jump{width:100%}
+}
+@media(forced-colors:active){
+  .admin-sinjira-page :is(#admin-sections,.admin-sections-jump):focus-visible{outline-color:Highlight}
+}
+
+/* Confirmation locale : aucun contenu de gestion persistant dans la fenêtre. */
+.admin-sinjira-page .admin-action-dialog{
+  box-sizing:border-box;position:fixed;inset:0;margin:auto;
+  width:min(36rem,calc(100% - 24px));max-width:calc(100% - 24px);
+  max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);
+  overflow:auto;overscroll-behavior:contain;padding:clamp(12px,4vw,24px);
+  border:1px solid #5fbfb4;border-radius:18px;background:#101d2c;color:#f2f8ff;
+  overflow-wrap:anywhere;
+}
+.admin-sinjira-page .admin-action-dialog::backdrop{background:rgba(4,8,16,.78)}
+.admin-sinjira-page .admin-action-dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}
+.admin-sinjira-page .admin-action-dialog :is(h2,p){margin:0;min-width:0}
+.admin-sinjira-page .admin-confirmation-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-sinjira-page .admin-confirmation-actions .btn{box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline:3px solid #a1f4ec;outline-offset:2px}
+@media(max-width:560px){.admin-sinjira-page .admin-confirmation-actions{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){.admin-sinjira-page .admin-confirmation-actions .btn:focus-visible{outline-color:Highlight}}
+
+/* Recherche locale : préserver l'état des lignes et des commandes. */
+.admin-sinjira-page .admin-list-filter[hidden],.admin-sinjira-page .admin-management-list>article[hidden]{display:none!important}
+.admin-sinjira-page .admin-list-filter{display:grid;gap:8px;margin-block:12px;min-width:0}
+.admin-sinjira-page .admin-list-filter-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.admin-sinjira-page .admin-list-filter-controls :is(input,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:48px}
+.admin-sinjira-page .admin-list-filter-controls input{width:100%;padding:10px;border:1px solid #52647d;border-radius:10px;background:#101d2c;color:#f2f8ff}
+.admin-sinjira-page .admin-list-filter-controls button{white-space:normal;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-list-filter p{margin:0;overflow-wrap:anywhere}
+@media(max-width:480px){.admin-sinjira-page .admin-list-filter-controls{grid-template-columns:minmax(0,1fr)}}
+
+/* Tri, statut et pagination : ordre du DOM et ordre visuel identiques. */
+.admin-sinjira-page .admin-list-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:10px}
+.admin-sinjira-page .admin-list-options>div{display:grid;gap:5px;min-width:0}
+.admin-sinjira-page .admin-list-options select{width:100%;box-sizing:border-box;min-height:48px;padding:8px;border:1px solid #52647d;border-radius:10px;background:#101d2c;color:#f2f8ff}
+.admin-sinjira-page .admin-list-pages{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.admin-sinjira-page .admin-list-pages .btn{min-height:48px;white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-list-pages span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){.admin-sinjira-page .admin-list-pages{display:grid;grid-template-columns:minmax(0,1fr);text-align:center}}
+
+/* Attribution d'accès : choix explicites et libellés toujours visibles. */
+.admin-sinjira-page .admin-access-form{align-items:end;min-width:0}
+.admin-sinjira-page .admin-access-form label{display:grid;gap:5px;min-width:0;max-width:100%;flex:1 1 10rem;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-access-form select{width:100%}
+@media(max-width:560px){.admin-sinjira-page .admin-access-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}.admin-sinjira-page .admin-access-form .btn{width:100%}}
+
+/* Cycle de vie documentaire : statut textuel, public cible et actions séparés. */
+.admin-sinjira-page .admin-document-copy{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-copy p{margin:0;line-height:1.5}
+.admin-sinjira-page .admin-document-state{justify-self:start;border:1px solid currentColor;border-radius:8px;padding:4px 8px;font-weight:700;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-row .admin-row-actions:empty{display:none}
+@media(max-width:560px){.admin-sinjira-page .admin-document-row{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-document-row .admin-row-actions{width:100%}}
+
+/* La feuille compte historique impose min-height:auto!important sur .btn-small.
+   Restaurer la cible tactile de 48 px uniquement dans la console privée. */
+.admin-sinjira-page .admin-console-layout .btn-small{box-sizing:border-box;min-height:48px!important;min-width:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.admin-sinjira-page .admin-document-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;box-sizing:border-box;max-width:100%}
+.admin-sinjira-page .admin-document-copy>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.admin-sinjira-page .admin-document-row .admin-row-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%;width:100%}
+.admin-sinjira-page .admin-document-row .admin-row-actions:empty{display:none}
+@media(max-width:560px){.admin-sinjira-page .admin-document-row .admin-row-actions{display:grid;grid-template-columns:minmax(0,1fr)}.admin-sinjira-page .admin-document-row .admin-row-actions>.btn{width:100%}}

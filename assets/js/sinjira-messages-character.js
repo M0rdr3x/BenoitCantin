@@ -1,13 +1,24 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,reportContent,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.42';
 import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js?v=24.4.71';
 
-const UI_VERSION='24.4.74';
+import {requestModeration} from './sinjira-message-moderation-dialog.mjs?v=1.0.1';
+
+const UI_VERSION='24.4.79';
+const reporting=new Set();
+function syncReportControls(){
+  for(const bubble of log.querySelectorAll('[data-message]')){
+    const control=bubble.querySelector('[data-report-message]');
+    if(control)control.disabled=reporting.has(bubble.dataset.message);
+  }
+}
 const contacts=document.querySelector('[data-contact-list]');
 const search=document.querySelector('[data-contact-search]');
 const log=document.querySelector('[data-chat-log]');
 const form=document.querySelector('[data-chat-form]');
 const title=document.querySelector('[data-chat-title]');
 const status=document.querySelector('[data-social-status]');
+const connectionNotice=document.querySelector('[data-message-connection]');
+const refreshButton=document.querySelector('[data-message-refresh]');
 const lock=document.querySelector('[data-character-message-lock]');
 const shell=document.querySelector('.v20-message-shell');
 let user,me,all=[],peer=null,channel=null,unreadByCharacter=new Map();
@@ -15,6 +26,34 @@ let conversationVersion=0,requestVersion=0,sending=false;
 // Brouillons propres à chaque conversation, en mémoire de cet onglet uniquement.
 const drafts=new Map();
 const composer=form.querySelector('textarea[name="body"]');
+// Le signal du navigateur indique une perte de réseau, pas la disponibilité du serveur.
+function announceConnectionChange(){
+  if(!connectionNotice)return;
+  connectionNotice.hidden=false;
+  connectionNotice.textContent=navigator.onLine===false
+    ?'Connexion Internet indisponible. Vous pouvez continuer à rédiger. Aucun message ne sera renvoyé automatiquement.'
+    :'Le navigateur signale une connexion. Actualisez la conversation pour vérifier son état avant de réessayer un envoi non confirmé.';
+}
+let refreshing=false;
+async function refreshConversation(){
+  if(!peer||sending||refreshing)return;
+  if(navigator.onLine===false){announceConnectionChange();return;}
+  const version=conversationVersion;
+  refreshing=true;
+  if(refreshButton)refreshButton.setAttribute('aria-busy','true');
+  try{
+    const updated=await messages();
+    if(updated&&version===conversationVersion&&navigator.onLine!==false&&connectionNotice){
+      connectionNotice.hidden=false;
+      connectionNotice.textContent='Conversation actualisée. Vérifiez l’historique avant de réessayer un envoi non confirmé.';
+    }
+  }catch(error){
+    if(version===conversationVersion)fail(error,'Actualisation impossible. Votre brouillon est conservé.');
+  }finally{
+    refreshing=false;
+    refreshButton?.removeAttribute('aria-busy');
+  }
+}
 function rememberDraft(){
   if(!peer)return;
   if(composer.value)drafts.set(peer.character_id,composer.value);
@@ -61,7 +100,18 @@ async function loadUnread(){
   unreadByCharacter=await unreadCounts('social_character_messages',user.id,'sender_character_id');
 }
 
+// Restaurer seulement un focus détruit par notre propre rendu.
+function restoreReplacedFocus(previous,replacement,fallback){
+  if(!previous||previous.isConnected)return;
+  const active=document.activeElement;
+  if(active&&active!==document.body&&active!==document.documentElement)return;
+  const target=replacement&&!replacement.disabled?replacement:fallback;
+  if(target?.isConnected&&!target.disabled)target.focus({preventScroll:true});
+}
 function renderContacts(){
+  const focused=document.activeElement;
+  const focusedContact=focused?.matches('[data-character]')&&contacts.contains(focused)?focused:null;
+  const focusedId=focusedContact?.dataset.character;
   const q=String(search?.value||'').trim().toLowerCase();
   const rows=all.filter(item=>String(item.public_name||'').toLowerCase().includes(q));
   contacts.innerHTML=rows.map(item=>{
@@ -72,6 +122,10 @@ function renderContacts(){
   contacts.querySelectorAll('[data-character]').forEach(button=>{
     button.addEventListener('click',()=>openPeer(button.dataset.character).catch(error=>fail(error,'Impossible d’ouvrir cette conversation.')));
   });
+  if(focusedContact){
+    const replacement=[...contacts.querySelectorAll('[data-character]')].find(button=>button.dataset.character===focusedId);
+    restoreReplacedFocus(focusedContact,replacement,search);
+  }
 }
 
 async function openPeer(id){
@@ -97,8 +151,6 @@ async function messages(){
   if(!peer)return;
   const version=conversationVersion,request=++requestVersion;
   const selected=peer;
-  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
-  const previousTop=log.scrollTop;
   let result;
   try{
   const s=getSupabase();
@@ -113,6 +165,9 @@ async function messages(){
     throw error;
   }
   if(version!==conversationVersion||request!==requestVersion)return;
+  // Mesurer la position réelle après la réponse, pas avant l'attente réseau.
+  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
+  const previousTop=log.scrollTop;
   log.setAttribute('aria-busy','false');
   const {data,error}=result;
   if(error){
@@ -120,21 +175,50 @@ async function messages(){
     throw error;
   }
   const rows=(Array.isArray(data)?data:[]).filter(message=>((message.sender_character_id===me.character_id&&message.recipient_character_id===selected.character_id&&message.sender_user_id===user.id&&message.recipient_user_id===selected.user_id)||(message.sender_character_id===selected.character_id&&message.recipient_character_id===me.character_id&&message.sender_user_id===selected.user_id&&message.recipient_user_id===user.id)));
-  log.innerHTML=rows.map(message=>`<div class="v20-bubble character ${message.sender_user_id===user.id?'mine':''}" data-message="${escapeHtml(message.id)}">${escapeHtml(message.body)}<time>${escapeHtml(formatDate(message.created_at))}</time>${message.sender_user_id!==user.id?'<button class="link-button" data-report-message>Signaler</button>':''}</div>`).join('')||'<p>Commencez le rôle-play. Les échanges ici ne modifient pas le canon officiel.</p>';
+  const focused=document.activeElement;
+  const focusedReport=focused?.matches('[data-report-message]')&&log.contains(focused)?focused:null;
+  const focusedMessageId=focusedReport?.closest('[data-message]')?.dataset.message;
+  log.innerHTML=rows.map(message=>`<div class="v20-bubble character ${message.sender_user_id===user.id?'mine':''}" data-message="${escapeHtml(message.id)}">${escapeHtml(message.body)}<time>${escapeHtml(formatDate(message.created_at))}</time>${message.sender_user_id!==user.id?'<button type="button" class="link-button" data-report-message>Signaler</button>':''}</div>`).join('')||'<p>Commencez le rôle-play. Les échanges ici ne modifient pas le canon officiel.</p>';
   if(nearBottom)log.scrollTop=log.scrollHeight;
   else log.scrollTop=previousTop;
 
+  syncReportControls();
   log.querySelectorAll('[data-report-message]').forEach(button=>button.addEventListener('click',async()=>{
-    const element=button.closest('[data-message]');
-    const message=rows.find(item=>item.id===element?.dataset.message);
-    if(!message)return;
-    const reason=prompt('Pourquoi signalez-vous ce message de rôle-play?');
-    if(!reason)return;
+    const message=rows.find(item=>String(item.id)===button.closest('[data-message]')?.dataset.message);
+    if(!message||message.sender_user_id===user.id||reporting.has(String(message.id)))return;
+    const id=String(message.id);
+    reporting.add(id);
+    let choice=null;
     try{
-      await reportContent({network:'character',target_type:'message',target_id:message.id,reason,snapshot:{body:message.body,sender_character_id:message.sender_character_id,recipient_character_id:message.recipient_character_id}});
-      alert('Message signalé à l’administration.');
-    }catch(error){fail(error,'Signalement impossible pour le moment.');}
+      choice=await requestModeration(button,{mode:'report',contact:selected.public_name||'Personnage',
+        returnFocus:accepted=>version!==conversationVersion?title:
+          accepted||!button.isConnected||button.disabled?log:button});
+      if(!choice)return;
+      if(version!==conversationVersion||peer?.character_id!==selected.character_id){
+        socialStatus(status,'La conversation a changé. Aucun signalement transmis.','info');return;
+      }
+      syncReportControls();
+      const result=await reportContent({network:'character',target_type:'message',target_id:message.id,reason:choice.reason,details:choice.details??null});
+      if(result?.ok===false)throw Error('REPORT_UNCONFIRMED');
+      socialStatus(status,'Signalement transmis à la modération.','success');
+    }catch(error){
+      fail(error,'Signalement non confirmé. Vérifiez vos signalements avant de réessayer.');
+    }finally{
+      reporting.delete(id);
+      syncReportControls();
+      // Après annulation, le bouton remplacé est de nouveau disponible.
+      // Ne pas reprendre le focus si l'utilisateur a déjà quitté l'historique.
+      if(!choice&&version===conversationVersion&&document.activeElement===log){
+        const bubble=[...log.querySelectorAll('[data-message]')].find(node=>node.dataset.message===id);
+        const replacement=bubble?.querySelector('[data-report-message]');
+        if(replacement?.isConnected&&!replacement.disabled)replacement.focus({preventScroll:true});
+      }
+    }
   }));
+  if(focusedReport){
+    const bubble=[...log.querySelectorAll('[data-message]')].find(node=>node.dataset.message===focusedMessageId);
+    restoreReplacedFocus(focusedReport,bubble?.querySelector('[data-report-message]'),log);
+  }
   // Les commandes de signalement restent actives même si l’état lu échoue.
   if(rows.some(message=>message.recipient_user_id===user.id&&!message.read_at)){
     await markConversationRead('social_character_messages',user.id,{sender_character_id:selected.character_id});
@@ -142,6 +226,7 @@ async function messages(){
     unreadByCharacter.delete(selected.character_id);
     renderContacts();
   }
+  return true;
 }
 
 function showLocked(owner){
@@ -170,27 +255,44 @@ function showLocked(owner){
     await Promise.all([loadContacts(),loadUnread()]);
     renderContacts();
     search?.addEventListener('input',renderContacts);
+    window.addEventListener('offline',announceConnectionChange);
+    window.addEventListener('online',announceConnectionChange);
+    if(navigator.onLine===false)announceConnectionChange();
+    if(refreshButton){
+      refreshButton.hidden=false;
+      refreshButton.addEventListener('click',()=>{
+        if(!peer){socialStatus(status,'Choisissez une conversation à actualiser.','info');return;}
+        refreshConversation();
+      });
+    }
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       if(!peer||sending)return;
       const body=String(new FormData(form).get('body')||'').trim();
       if(!body)return;
+      if(navigator.onLine===false){
+        announceConnectionChange();
+        socialStatus(status,'Message non envoyé : connexion Internet indisponible. Votre brouillon est conservé.','info');
+        return;
+      }
       const button=form.querySelector('button[type="submit"]');
       sending=true;
       if(button)button.disabled=true;
       const draft=form.querySelector('textarea');
       if(draft)draft.readOnly=true;
       form.setAttribute('aria-busy','true');
+      socialStatus(status,'Envoi en cours… Votre brouillon reste disponible jusqu’à confirmation.','info');
       try{
-        const {error}=await getSupabase().from('social_character_messages').insert({
+        const result=await getSupabase().from('social_character_messages').insert({
           sender_user_id:user.id,
           recipient_user_id:peer.user_id,
           sender_character_id:me.character_id,
           recipient_character_id:peer.character_id,
           body
         });
-        if(error)return fail(error,'Impossible d’envoyer ce message personnage.');
+        // Une réponse incomplète ne confirme pas la mutation. Ne jamais effacer le brouillon.
+        if(!result||result.error!==null)throw result?.error||Error('SEND_UNCONFIRMED');
         drafts.delete(peer.character_id);
         form.reset();
         try{await messages();socialStatus(status,'Message envoyé.','success');}catch(error){socialStatus(status,'Message envoyé, mais actualisation impossible.','error');}

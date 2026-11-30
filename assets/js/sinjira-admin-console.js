@@ -1,4 +1,4 @@
-import './sinjira-admin-console-core.js?v=4.0.2';
+import './sinjira-admin-console-core.js?v=4.0.14';
 
 function projectSlug(value){
   return String(value||'projet')
@@ -33,16 +33,24 @@ function configureProjectIdentifier(){
   if(nameField&&!nameField.querySelector('[data-project-identifier-help]')){
     const help=document.createElement('small');
     help.dataset.projectIdentifierHelp='';
+    help.id='admin-project-identifier-help';
+    const describedBy=new Set(String(name.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean));
+    describedBy.add(help.id);
+    name.setAttribute('aria-describedby',[...describedBy].join(' '));
     help.textContent='Nom lisible du projet. L’identifiant technique des URL est généré automatiquement et reste stable.';
     help.style.display='block';
     help.style.marginTop='6px';
     help.style.color='var(--muted)';
     nameField.appendChild(help);
   }
+  // Le champ technique doit rester dans FormData, mais ne doit pas bloquer
+  // la validation native avant que le gestionnaire submit puisse le générer.
+  slug.type='hidden';
+  slug.required=false;
   if(slugField)slugField.hidden=true;
 
   form.addEventListener('submit',()=>{
-    if(!String(slug.value||'').trim())slug.value=projectSlug(name.value);
+    if(!form.elements.id?.value||!String(slug.value||'').trim())slug.value=projectSlug(name.value);
   },true);
 
   const list=document.querySelector('[data-admin-project-list]');

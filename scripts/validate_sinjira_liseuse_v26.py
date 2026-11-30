@@ -137,6 +137,10 @@ def validate() -> list[str]:
                    'data-reader-ready="false"'):
         if marker not in page_html:
             problems.append("État initial accessible de la liseuse absent : " + marker)
+    for marker in ('<details class="reader-settings">', '<details class="reader-audio-settings">',
+                   'class="reader-jump" href="#reader-stage"', 'sinjira-liseuse-v26.css?v=34.11.28.2'):
+        if marker not in page_html:
+            problems.append("Réglages compacts ou raccourci de lecture absent : " + marker)
     for marker in ("$('reader-sidebar').hidden=false", "$('reader-sidebar').hidden=true",
                    "$('contenu').dataset.readerReady='true'", "$('contenu').dataset.readerReady='false'"):
         if marker not in reader:

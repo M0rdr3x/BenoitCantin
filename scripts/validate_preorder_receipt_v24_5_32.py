@@ -60,6 +60,9 @@ def main():
         'disclosure_acknowledged_at',
         'Réception souhaitée',
         'Cette référence identifie seulement votre réservation SINJIRA™',
+        'function validReceipt(preorder)', 'function receiptBlocked(root)',
+        'receiptSnapshots.get(nodes.state) !== preorder', 'print.disabled = blocked || !validReceipt',
+        "preorder.payment_status === 'not_collected' && preorder.financial_commitment === false",
     ]:
         if marker not in js: errors.append(f'Runtime V24.5.32 incomplet: {marker}')
     if 'preorder_id' in js or 'product_id' in js or 'user_id' in js:

@@ -7,8 +7,10 @@ leur présence dans le projet ne doit plus être requise sur la page d'accueil.
 from html.parser import HTMLParser
 from pathlib import Path
 import sys
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
+HOME_ASSETS = json.loads((ROOT / 'scripts/home_asset_versions.json').read_text('utf-8'))
 HOME = ROOT / "index.html"
 STYLE = ROOT / "assets/css/home-sinjira-only-v1.css"
 
@@ -93,7 +95,16 @@ def main() -> int:
     for marker in ("@media(min-width:701px) and (max-width:1020px) and (pointer:coarse)", "@media(hover:none)", "transform:none;transition:none"):
         if marker not in css:
             errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
-    if "home-sinjira-only-v1.css?v=1.1.10" not in home:
+    if home.count('data-site-personality="portal"') != 1 or 'aria-labelledby="bc-personality-portal-title"' not in home or 'id="bc-personality-portal-title"' not in home:
+        errors.append("Signature de conception native et accessible absente ou dupliquée.")
+    shared = ROOT / "assets/css/site-personality-v25.css"
+    begin = "/* BEGIN PUBLIC PERSONALITY V25 — synchronized by validate_home_focus.py */"
+    end = "/* END PUBLIC PERSONALITY V25 */"
+    if not shared.is_file() or css.count(begin) != 1 or css.count(end) != 1 or css.split(begin, 1)[1].split(end, 1)[0].strip() != shared.read_text("utf-8").strip():
+        errors.append("Styles de personnalité intégrés à l'accueil non synchronisés.")
+    if any("site-personality-v25.css" in href for href in parser.css) or "site-personality-v25.js" in home:
+        errors.append("La signature native ne doit pas charger de ressource dédiée.")
+    if parser.css.count(HOME_ASSETS["style"]) != 1:
         errors.append("Version CSS accueil non actualisée.")
     if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:
         errors.append("Lien d'évitement de l'accueil : cible non focalisable.")

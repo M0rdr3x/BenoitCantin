@@ -224,6 +224,13 @@ def test_short_mobile_menu(page):
                     f"État public du focus : {focus_state}"
                 )
         last = nav.locator("a").last
+        verify(last.evaluate("""a => {
+          const style=getComputedStyle(a);
+          return style.outlineStyle!=='none' && parseFloat(style.outlineWidth)>=3
+            && parseFloat(style.outlineOffset)===-3;
+        }"""), f"contour clavier du menu tronqué à {width}x{height}")
+        verify(nav.evaluate("el => parseFloat(getComputedStyle(el).scrollPaddingTop)===8"),
+               f"marge de défilement du menu absente à {width}x{height}")
         verify(last.evaluate("(a) => document.activeElement === a"),
                f"lien Compte non atteignable au clavier à {width}x{height}")
         page.wait_for_function("""() => {
@@ -533,6 +540,19 @@ def test_home_session_intent(browser):
             )
 
         context.route("**/assets/js/v19-session.js?*", mock_session)
+        context.add_init_script("""(() => {
+          const add=EventTarget.prototype.addEventListener;
+          const remove=EventTarget.prototype.removeEventListener;
+          window.__sessionIntentBindings=[];
+          for (const [method,native] of [['addEventListener',add],['removeEventListener',remove]]) {
+            EventTarget.prototype[method]=function(type,listener,...options) {
+              if ((type==='pointerdown'||type==='focusin') && typeof listener==='function' && listener.name==='onIntent') {
+                window.__sessionIntentBindings.push({method,type,account:this instanceof Element&&this.hasAttribute('data-sinjira-session-nav')});
+              }
+              return native.call(this,type,listener,...options);
+            };
+          }
+        })();""")
         page = context.new_page()
         page.goto(BASE, wait_until="load", timeout=30_000)
         page.wait_for_function(
@@ -542,6 +562,9 @@ def test_home_session_intent(browser):
         account = page.locator("[data-sinjira-session-nav]")
         verify(account.get_attribute("href") == "/compte/", "lien Compte natif absent")
         verify(not requests, "session importée au chargement")
+        bindings=page.evaluate("() => window.__sessionIntentBindings")
+        verify(len(bindings)==2 and all(b["method"]=="addEventListener" and b["account"] for b in bindings),
+               "écouteurs de session hors du lien Compte")
         page.locator("h1").click()
         page.keyboard.press("Escape")
         toggle = page.locator("[data-menu-toggle]")
@@ -559,6 +582,10 @@ def test_home_session_intent(browser):
         page.locator("[data-menu-toggle]").focus()
         account.focus()
         verify(len(requests) == 1, "import de session répété")
+        bindings=page.evaluate("() => window.__sessionIntentBindings")
+        verify(len(bindings)==4 and all(b["account"] for b in bindings)
+               and sum(b["method"]=="removeEventListener" for b in bindings)==2,
+               "écouteurs d’intention non retirés après import")
         verify(account.get_attribute("href") == "/compte/", "lien Compte modifié")
     finally:
         context.close()
@@ -653,6 +680,150 @@ def test_touch_tablet_rendering(browser):
         context.close()
 
 
+def test_lightweight_project_cards(browser):
+    """Les quatre portes restent accessibles sans halos décoratifs mobiles."""
+    ctx=browser.new_context(viewport={"width":390,"height":760},has_touch=True,
+                            reduced_motion="reduce",service_workers="block")
+    try:
+        page=ctx.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        cards=page.locator(".home-projects a.home-project")
+        verify(cards.count()==4,"portes de navigation incomplètes")
+        for width in (240,390,700,820,1440):
+            page.set_viewport_size({"width":width,"height":760})
+            lightweight=width<=700 or (width<=1020 and page.evaluate("()=>matchMedia('(pointer:coarse)').matches"))
+            for card in cards.all():
+                card.focus()
+                verify(card.evaluate("(e)=>document.activeElement===e"),"carte non accessible au clavier")
+                verify(card.evaluate("(e)=>getComputedStyle(e).transform==='none'"),"mouvement malgré la préférence réduite")
+                if lightweight:
+                    verify(card.evaluate("(e)=>getComputedStyle(e,'::after').content==='none'"),"halo de carte mobile encore rendu")
+                    verify(card.evaluate("(e)=>getComputedStyle(e).boxShadow==='none'"),"ombre mobile encore rendue")
+                verify(card.evaluate("(e)=>getComputedStyle(e).outlineStyle!=='none'"),"contour de focus absent")
+            verify(not geometry(page)["overflow"],f"débordement des cartes à {width}px")
+    finally:
+        ctx.close()
+
+
+def test_home_forced_colors(browser):
+    """Le repère de page courante ne dépend pas du halo ou du fond."""
+    context=browser.new_context(viewport={"width":390,"height":760},
+                                forced_colors="active",reduced_motion="reduce",
+                                service_workers="block")
+    try:
+        page=context.new_page()
+        page.goto(BASE,wait_until="load",timeout=30000)
+        if not page.evaluate("()=>matchMedia('(forced-colors:active)').matches"):
+            return
+        for width in (390,1440):
+            page.set_viewport_size({"width":width,"height":760})
+            toggle=page.locator("[data-menu-toggle]")
+            if toggle.is_visible():
+                toggle.click()
+            current=page.locator('[data-main-nav] a[aria-current="page"]')
+            verify(current.count()==1 and current.is_visible(),"page courante absente en contraste forcé")
+            verify(current.evaluate("el=>getComputedStyle(el).textDecorationLine.includes('underline')"),
+                   "repère de page courante perdu en contraste forcé")
+    finally:
+        context.close()
+
+
+def test_shared_public_navigation(browser):
+    """Les cinq rubriques partagent un menu compact utilisable et sans JS."""
+    routes = ("projets/sinjira/", "projets/sinjira/romans/",
+              "projets/sinjira/jeux/", "projets/sinjira/registre/",
+              "projets/sinjira/communaute/")
+    for js_enabled in (False, True):
+        ctx=browser.new_context(viewport={"width":390,"height":360},
+                                java_script_enabled=js_enabled,forced_colors="active",
+                                reduced_motion="reduce",service_workers="block")
+        try:
+            ctx.route("**/*",lambda route: route.continue_()
+                      if urlparse(route.request.url).netloc==urlparse(BASE).netloc
+                      else route.abort())
+            page=ctx.new_page()
+            for path in routes:
+                response=page.goto(BASE+path,wait_until="load",timeout=30000)
+                verify(response is not None and response.ok, f"rubrique indisponible: {path}")
+                nav=page.locator("[data-main-nav]")
+                toggle=page.locator("[data-menu-toggle]")
+                current=nav.locator('a[aria-current="page"]')
+                verify(nav.locator("a").count()==7 and current.count()==1,
+                       f"navigation incomplète: {path}")
+                if js_enabled:
+                    page.wait_for_function("()=>document.documentElement.hasAttribute('data-sinjira-nav-initialized')")
+                    toggle.click()
+                verify(nav.is_visible(),f"menu indisponible: {path}, JS={js_enabled}")
+                if page.evaluate("()=>matchMedia('(forced-colors:active)').matches"):
+                    verify(current.evaluate("el=>getComputedStyle(el).textDecorationLine.includes('underline')"),
+                           f"repère courant perdu: {path}")
+                if js_enabled:
+                    page.keyboard.press("Tab")
+                    current.focus()
+                    # Le clavier a activé la modalité de focus ; le lien ne doit
+                    # pas déborder, même lorsque la navigation défile.
+                    verify(current.evaluate("el=>document.activeElement===el"),f"focus perdu: {path}")
+                    verify(nav.evaluate("el=>parseFloat(getComputedStyle(el).scrollPaddingTop)===8"),
+                           f"marge de défilement absente: {path}")
+                verify(nav.evaluate("""el=>[...el.querySelectorAll('a')].every(a=>{
+                    const r=a.getBoundingClientRect(),b=el.getBoundingClientRect();
+                    return r.height>=47.5&&r.left>=b.left-2&&r.right<=b.right+2;
+                })"""),f"cible tactile ou débordement: {path}")
+                if js_enabled:
+                    page.keyboard.press("Escape")
+                    verify(nav.is_hidden() and toggle.get_attribute("aria-expanded")=="false",
+                           f"fermeture clavier impossible: {path}")
+        finally:
+            ctx.close()
+
+
+def test_static_personality(browser):
+    """La signature de conception reste lisible sans runtime de présentation."""
+    for js_enabled in (False, True):
+        ctx = browser.new_context(java_script_enabled=js_enabled, locale="fr-CA",
+                                  reduced_motion="reduce", service_workers="block")
+        try:
+            requests = []
+            ctx.on("request", lambda req: requests.append(req.url))
+            ctx.route("**/*", lambda route: route.continue_()
+                      if urlparse(route.request.url).netloc == urlparse(BASE).netloc
+                      else route.abort())
+            page = ctx.new_page()
+            for width in (320, 390, 768, 1440):
+                page.set_viewport_size({"width": width, "height": 820})
+                response = page.goto(BASE, wait_until="load", timeout=30_000)
+                verify(response is not None and response.ok, "accueil indisponible")
+                signature = page.locator("main [data-site-personality=portal]")
+                verify(signature.count() == 1 and signature.is_visible(),
+                       f"signature absente ou dupliquée à {width}px, JS={js_enabled}")
+                title = signature.locator("h2")
+                verify(title.inner_text() == "Avoir la capacité d’agir, sans perdre l’humain.",
+                       "titre de signature modifié")
+                verify(signature.get_attribute("aria-labelledby") == title.get_attribute("id"),
+                       "nom accessible de la signature incorrect")
+                verify(signature.locator("li strong").all_text_contents() ==
+                       ["Autonomie", "Long terme", "Options ouvertes"],
+                       "principes incomplets ou modifiés")
+                verify(signature.locator(".bc-personality-principles").evaluate(
+                       "(e) => getComputedStyle(e).display === 'grid'"),
+                       "feuille de style de la signature absente")
+                for zoom in (100, 200):
+                    page.evaluate("(zoom) => document.documentElement.style.fontSize = zoom + '%'", zoom)
+                    overflow = signature.evaluate("""section => {
+                        const b = section.getBoundingClientRect();
+                        return [...section.querySelectorAll('h2,p,li,strong,span')].some(e => {
+                            const r=e.getBoundingClientRect();
+                            return r.left < b.left - 2 || r.right > b.right + 2 ||
+                                   e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline';
+                        });
+                    }""")
+                    verify(not overflow, f"signature débordante à {width}px, texte {zoom}%")
+            verify(not any("/assets/js/site-personality-v25.js" in url for url in requests),
+                   "runtime de présentation inutile chargé sur l'accueil")
+        finally:
+            ctx.close()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
@@ -674,11 +845,15 @@ def run():
             test_early_install_prompt(browser)
             test_responsive_images(browser)
             test_without_javascript(browser)
+            test_static_personality(browser)
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
             test_home_session_intent(browser)
             test_home_session_visibility(browser)
             test_touch_tablet_rendering(browser)
+            test_lightweight_project_cards(browser)
+            test_home_forced_colors(browser)
+            test_shared_public_navigation(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")
