@@ -68,7 +68,9 @@ def main():
             errors.append(f'Document V24.5.24 incomplet: {marker}')
 
     test_markers = [
-        'select plan(12)',
+        'select plan(14)',
+        'rolsuper or rolbypassrls or rolcreaterole or rolcreatedb',
+        "pg_has_role(r.role_name,c.relowner,'usage')",
         "current_setting('server_version_num')::int >= 170000",
         "'maintain'",
         'grant maintain on private.security_advisor_acl_probe to authenticated',

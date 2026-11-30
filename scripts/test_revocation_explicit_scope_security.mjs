@@ -22,7 +22,7 @@ const buildHandler=new Function(
 );
 const SESSION='11111111-1111-4111-8111-111111111111';
 const USER='22222222-2222-4222-8222-222222222222';
-function setup({authFails=false,sqlError=false}={}){
+function setup({authFails=false,sqlError=false,rpcResult={data:3,error:null}}={}){
   const calls=[];
   const Deno={
     handler:null,
@@ -43,7 +43,7 @@ function setup({authFails=false,sqlError=false}={}){
     return {
       async rpc(name,args){
         calls.push(['rpc',name,args]);
-        return {data:sqlError?null:3,error:sqlError?{code:'DB_UNAVAILABLE'}:null};
+        return sqlError?{data:null,error:{code:'DB_UNAVAILABLE'}}:rpcResult;
       }
     };
   };
@@ -161,6 +161,27 @@ test('une erreur SQL ne devient jamais un faux succès',async()=>{
   assert.equal(result.status,500);
   assert.equal(result.json.code,'REVOCATION_FAILED');
   assert.equal(rpcCount(result.calls),1);
+});
+
+test('un résultat RPC incomplet ou ambigu ne confirme jamais une révocation',async()=>{
+  for(const rpcResult of [
+    {}, {data:3}, {error:null}, {data:null,error:null},
+    {data:3,error:false}, {data:3,error:0}, {data:3,error:''},
+    ...[-1,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'3',false,{},[]]
+      .map(data=>({data,error:null}))
+  ]){
+    const result=await invoke({all:true},{rpcResult});
+    assert.equal(result.status,500);
+    assert.equal(result.json.code,'REVOCATION_FAILED');
+    assert.equal(result.json.ok,false);
+    assert.equal(Object.hasOwn(result.json,'removed'),false);
+    assert.equal(rpcCount(result.calls),1);
+  }
+});
+test('zéro explicite reste un succès valide et ne révèle aucune autre donnée',async()=>{
+  const result=await invoke({all:true},{rpcResult:{data:0,error:null}});
+  assert.equal(result.status,200);
+  assert.deepEqual(result.json,{ok:true,removed:0,scope:'all'});
 });
 
 test('le contrat réel reste POST, JWT, RPC compte courant, réponses privées',()=>{
