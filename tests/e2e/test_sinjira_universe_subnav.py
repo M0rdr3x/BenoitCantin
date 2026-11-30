@@ -37,7 +37,7 @@ def test_sources() -> None:
         source = ROOT / page.lstrip("/") / "index.html"
         html = source.read_text(encoding="utf-8")
         assert html.count("sinjira-universe-nav-v2.css?v=2.0.2") == 1, page
-        assert html.count("sinjira-universe-nav-v2.js?v=2.0.1") == 1, page
+        assert html.count("sinjira-universe-nav-v2.js?v=2.0.2") == 1, page
         assert 'class="universe-subnav"' in html, page
         assert 'aria-current="page"' in html, page
     assert "démo de validation de 62 pages" not in (ROOT / "projets/sinjira/index.html").read_text("utf-8")
@@ -91,6 +91,16 @@ def main() -> None:
                         following = nav.locator("button.universe-scroll-button").nth(1)
                         assert previous.get_attribute("aria-controls") == strip.get_attribute("id")
                         assert following.get_attribute("aria-controls") == strip.get_attribute("id")
+                        # Les raccourcis ne doivent pas modifier la navigation
+                        # native Tab, ni déclencher une navigation de page.
+                        links.first.focus()
+                        links.first.press("End")
+                        assert links.last.evaluate("(e) => document.activeElement === e"), (path, width, "Fin")
+                        links.last.press("Home")
+                        assert links.first.evaluate("(e) => document.activeElement === e"), (path, width, "Début")
+                        links.first.press("Control+End")
+                        assert links.first.evaluate("(e) => document.activeElement === e"), (path, width, "raccourci navigateur")
+                        current.focus()
                         metrics = strip.evaluate(
                             "(e) => ({overflow:e.scrollWidth-e.clientWidth>3,"
                             "left:e.scrollLeft,width:e.clientWidth,total:e.scrollWidth})"
@@ -121,6 +131,15 @@ def main() -> None:
                                 const a=e.getBoundingClientRect(),b=e.closest('.container').getBoundingClientRect();
                                 return a.left<b.right-1&&a.right>b.left+1;
                             }"""),(path,width,"lien focalisé hors écran")
+                            strip.evaluate("""e=>{
+                                e.scrollLeft=0;
+                                window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+                            }""")
+                            page.wait_for_function("""() => {
+                                const e=document.activeElement,b=e.closest('.container')?.getBoundingClientRect();
+                                const a=e.getBoundingClientRect();
+                                return b&&a.left<b.right-1&&a.right>b.left+1;
+                            }""",timeout=5000)
                             page.set_viewport_size({"width":1440,"height":820})
                             page.wait_for_function("""() => {
                                 const e=document.activeElement;
