@@ -66,6 +66,9 @@ if(form&&list){
       setStatus(status,'Entrez un code d’activation de 12 à 80 caractères.','error');
       input.focus();return;
     }
+    if(navigator.onLine===false){
+      setStatus(status,'Activation non lancée : connexion Internet indisponible. Votre code reste dans cet onglet. Réessayez après reconnexion.','info');return;
+    }
     busy=true;
     input.readOnly=true;button.disabled=true;
     form.setAttribute('aria-busy','true');

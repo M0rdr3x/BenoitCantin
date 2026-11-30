@@ -22,6 +22,40 @@ const FULFILLMENT_LABELS = {
 };
 
 const roots = [...document.querySelectorAll('[data-preorder-root]')];
+const readyRoots = new WeakSet();
+let reservationBusy = false;
+let reservationUncertain = false;
+
+function canChangeReservation(root, nodes) {
+  if (reservationBusy || !readyRoots.has(root)) return false;
+  if (reservationUncertain) {
+    setStatus(nodes.status, 'État de réservation à vérifier. Rechargez la page avant toute nouvelle opération.','info');
+    return false;
+  }
+  if (navigator.onLine === false) {
+    setStatus(nodes.status, 'Opération non lancée : connexion Internet indisponible. Votre saisie est conservée dans cet onglet.','info');
+    return false;
+  }
+  return true;
+}
+
+function lockReservation() {
+  reservationBusy = true;
+  const controls = new Map();
+  for (const root of roots) {
+    const nodes = rootNodes(root);
+    for (const control of [...(nodes.form?.elements || []), nodes.cancel].filter(Boolean)) {
+      if (!controls.has(control)) controls.set(control, control.disabled);
+      control.disabled = true;
+    }
+    nodes.form?.setAttribute('aria-busy','true');
+  }
+  return () => {
+    for (const [control, disabled] of controls) control.disabled = disabled || reservationUncertain;
+    for (const root of roots) rootNodes(root).form?.setAttribute('aria-busy','false');
+    reservationBusy = false;
+  };
+}
 
 function rootNodes(root) {
   return {
@@ -48,7 +82,7 @@ async function readPreorder() {
   const { data, error } = await getSupabase().rpc('product_preorder_my_status', {
     p_product_slug: PRODUCT_SLUG
   });
-  if (error) throw error;
+  if (error !== null || data === undefined) throw error || Error('READ_UNCONFIRMED');
   return Array.isArray(data) ? (data[0] || null) : (data || null);
 }
 
@@ -208,6 +242,7 @@ async function refreshRoot(root, user = null) {
   const currentUser = user || await getCurrentUser();
 
   if (!currentUser) {
+    readyRoots.delete(root);
     if (nodes.auth) nodes.auth.hidden = false;
     if (nodes.login) nodes.login.href = loginHref();
     if (nodes.form) nodes.form.hidden = true;
@@ -216,11 +251,12 @@ async function refreshRoot(root, user = null) {
     return;
   }
 
-  if (nodes.auth) nodes.auth.hidden = true;
-  if (nodes.form) nodes.form.hidden = false;
-
+  readyRoots.delete(root);
   const preorder = await readPreorder();
   renderState(nodes, preorder);
+  if (nodes.auth) nodes.auth.hidden = true;
+  if (nodes.form) nodes.form.hidden = false;
+  readyRoots.add(root);
 }
 
 async function refreshAll(user = null) {
@@ -234,6 +270,7 @@ function announcePreorderUpdate() {
 async function reserve(root, event) {
   event.preventDefault();
   const nodes = rootNodes(root);
+  if (!canChangeReservation(root, nodes)) return;
   const quantity = Number(nodes.quantity?.value || 1);
   const preferredFormat = String(nodes.format?.value || 'undecided');
   const contactWhenSalesOpen = nodes.contact?.checked !== false;
@@ -254,7 +291,9 @@ async function reserve(root, event) {
     return;
   }
 
-  if (nodes.submit) nodes.submit.disabled = true;
+  const release = lockReservation();
+  let confirmed = false;
+  setStatus(nodes.status, 'Réservation en cours…','info');
   try {
     const { error } = await getSupabase().rpc('product_preorder_reserve_confirmed', {
       p_product_slug: PRODUCT_SLUG,
@@ -264,42 +303,48 @@ async function reserve(root, event) {
       p_disclosure_version: DISCLOSURE_VERSION,
       p_disclosure_acknowledged: true
     });
-    if (error) throw error;
-    setStatus(nodes.status, 'Votre précommande est réservée. Aucun paiement n’a été prélevé; toute future commande devra être confirmée séparément.', 'success');
+    if (error !== null) throw error || Error('RESERVATION_UNCONFIRMED');
+    confirmed = true;
     await refreshAll();
     announcePreorderUpdate();
+    setStatus(nodes.status, 'Votre précommande est réservée. Aucun paiement n’a été prélevé; toute future commande devra être confirmée séparément.', 'success');
   } catch (error) {
-    console.error('[SINJIRA preorder reserve]', error);
-    const message = String(error?.message || '');
-    setStatus(
-      nodes.status,
-      message.includes('PREORDER_DISCLOSURE_REQUIRED')
+    const disclosureRequired = !confirmed && String(error?.message || '').includes('PREORDER_DISCLOSURE_REQUIRED');
+    reservationUncertain = !disclosureRequired;
+    setStatus(nodes.status, confirmed
+      ? 'Réservation confirmée, mais actualisation impossible. Rechargez la page avant toute nouvelle opération.'
+      : disclosureRequired
         ? 'La réservation exige la confirmation du texte de transparence actuel. Relisez l’avertissement et confirmez-le avant de continuer.'
-        : (message || 'La précommande n’a pas pu être enregistrée.'),
-      'error'
-    );
+        : 'Réservation non confirmée. Votre saisie est conservée; rechargez la page pour vérifier son état avant de réessayer.', 'error');
   } finally {
-    if (nodes.submit) nodes.submit.disabled = false;
+    release();
   }
 }
 
 async function cancel(root) {
   const nodes = rootNodes(root);
+  if (!canChangeReservation(root, nodes) || nodes.cancel?.hidden) return;
   if (!confirm('Annuler votre réservation de précommande du Livre I ? Aucun paiement n’a été prélevé.')) return;
-  if (nodes.cancel) nodes.cancel.disabled = true;
+  if (!canChangeReservation(root, nodes)) return;
+  const release = lockReservation();
+  let confirmed = false;
+  setStatus(nodes.status, 'Annulation en cours…','info');
   try {
     const { data, error } = await getSupabase().rpc('product_preorder_cancel', {
       p_product_slug: PRODUCT_SLUG
     });
-    if (error) throw error;
-    setStatus(nodes.status, data ? 'Votre précommande a été annulée.' : 'Aucune précommande active à annuler.', data ? 'success' : 'info');
+    if (error !== null || typeof data !== 'boolean') throw error || Error('CANCELLATION_UNCONFIRMED');
+    confirmed = true;
     await refreshAll();
     announcePreorderUpdate();
-  } catch (error) {
-    console.error('[SINJIRA preorder cancel]', error);
-    setStatus(nodes.status, error?.message || 'La précommande n’a pas pu être annulée.', 'error');
+    setStatus(nodes.status, data ? 'Votre précommande a été annulée.' : 'Aucune précommande active à annuler.', data ? 'success' : 'info');
+  } catch {
+    reservationUncertain = true;
+    setStatus(nodes.status, confirmed
+      ? 'Annulation confirmée, mais actualisation impossible. Rechargez la page avant toute nouvelle opération.'
+      : 'Annulation non confirmée. Rechargez la page pour vérifier votre réservation avant de réessayer.', 'error');
   } finally {
-    if (nodes.cancel) nodes.cancel.disabled = false;
+    release();
   }
 }
 

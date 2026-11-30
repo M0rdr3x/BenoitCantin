@@ -7,6 +7,53 @@ from playwright.sync_api import sync_playwright, expect
 BASE=os.environ.get("BASE_URL","http://127.0.0.1:4173/").rstrip("/")+"/"
 ENGINE=os.environ.get("BROWSER","chromium")
 
+def check_reservation_lock(browser):
+    # Modules réels, RPC simulées : aucune session ni mutation serveur.
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).netloc==urlparse(BASE).netloc else r.abort())
+        ctx.route("**/reservation-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<div data-preorder-root><p data-preorder-auth></p><form data-preorder-form method="post" hidden><select data-preorder-format><option value="digital">Numérique</option></select><input data-preorder-quantity type="number" value="1"><input type="checkbox" data-preorder-contact><input type="checkbox" data-preorder-disclosure><button data-preorder-submit>Réserver</button><button type="button" data-preorder-cancel hidden>Annuler</button></form><div data-preorder-state hidden></div><p data-preorder-status></p></div><script type="module" src="/assets/js/sinjira-preorders-v24-5-3.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];window.readFail=false;
+          export const escapeHtml=x=>String(x??'');export const formatDate=()=>'';export const getCurrentUser=async()=>({id:'fixture'});export const isSinjiraBackendConfigured=()=>true;
+          export const setStatus=(node,msg)=>node.textContent=msg;
+          export const getSupabase=()=>({rpc(name,payload){
+            if(name==='product_preorder_my_status')return Promise.resolve(window.readFail?{error:Error('fixture')}:{data:{status:'reserved',quantity:1,preferred_format:'digital',payment_status:'not_collected',financial_commitment:false},error:null});
+            window.calls.push({name,payload});return new Promise(resolve=>window.pending.push(resolve));
+          }});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE,"reservation-fixture.html"))
+        form=page.locator("[data-preorder-form]")
+        expect(form).to_be_visible()
+        qty=page.locator("[data-preorder-quantity]")
+        submit=page.locator("[data-preorder-submit]")
+        cancel=page.locator("[data-preorder-cancel]")
+        status=page.locator("[data-preorder-status]")
+        qty.fill("3")
+        page.locator("[data-preorder-disclosure]").check()
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+        submit.click()
+        assert page.evaluate("window.calls.length")==0 and qty.input_value()=="3"
+        expect(status).to_contain_text("non lancée")
+        page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,value:true});window.dispatchEvent(new Event('online'))")
+        assert page.evaluate("window.calls.length")==0
+        submit.click()
+        expect(qty).to_be_disabled()
+        expect(cancel).to_be_disabled()
+        expect(form).to_have_attribute("aria-busy","true")
+        page.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+        assert page.evaluate("window.calls.length")==1
+        assert page.evaluate("window.calls[0].payload.p_quantity")==3
+        page.evaluate("window.pending.shift()({})")
+        expect(status).to_contain_text("non confirmée")
+        expect(qty).to_have_value("3")
+        expect(submit).to_be_disabled()
+        expect(cancel).to_be_disabled()
+        expect(form).to_have_attribute("aria-busy","false")
+        assert page.evaluate("window.calls.length")==1
+    finally:
+        ctx.close()
+
+
 def run():
     assert urlparse(BASE).hostname in {"127.0.0.1","localhost"}
     assert ENGINE in {"chromium","firefox","webkit"}
@@ -64,6 +111,7 @@ def run():
                 assert page.evaluate("location.hash")=="#"+anchor
             assert page.locator("[data-preorder-disclosure]").is_checked() is False
             ctx.close()
+            check_reservation_lock(browser)
         finally:
             browser.close()
     print(f"OK achats responsive: {ENGINE}")

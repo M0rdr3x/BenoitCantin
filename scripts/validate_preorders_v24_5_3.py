@@ -79,6 +79,8 @@ for token in (
     "product_preorder_cancel",
     "product_preorder_my_status",
     "Aucun paiement n’a été prélevé",
+    "function lockReservation()", "reservationUncertain", "readyRoots.has(root)",
+    "navigator.onLine === false", "error !== null",
 ):
     require(client, token, "client précommandes")
 
