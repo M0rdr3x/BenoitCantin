@@ -35,3 +35,12 @@
 .social-safety-row .btn,[data-social-safety-refresh], [data-social-report-filter]{min-height:48px!important;max-width:100%;box-sizing:border-box;white-space:normal}
 .social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline:3px solid var(--ux-focus,#fff);outline-offset:2px}
 @media(forced-colors:active){.social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline-color:Highlight}}
+
+/* Motifs natifs multilignes : pas de largeur intrinsèque d'option select WebKit. */
+.social-report-reasons{box-sizing:border-box;min-inline-size:0;max-inline-size:100%;margin:0;padding:.5rem;border:1px solid currentColor;border-radius:12px}
+.social-report-reasons legend{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+.social-report-card .social-report-reason,.social-report-card .social-report-block{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1.25rem) minmax(0,1fr)!important;align-items:center!important;gap:.5rem!important;min-height:48px;padding:.35rem;cursor:pointer}
+.social-report-reason span,.social-report-block span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.social-report-reason input,.social-report-block input{margin:0;max-width:100%;width:1rem;height:1rem}
+.social-report-reason:focus-within,.social-report-block:focus-within{outline:2px solid currentColor;outline-offset:-2px}
+.social-report-card .social-report-reasons{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem}

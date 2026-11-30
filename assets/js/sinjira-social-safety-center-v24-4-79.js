@@ -90,6 +90,9 @@ async function unblock(row,button){
     if(result?.error!==null||result.data!==true)throw Error('UNBLOCK_UNCONFIRMED');
     confirmed=true;
     await loadBlocks();
+    if([...blocksBox.querySelectorAll('[data-blocked-user]')].some(item=>item.dataset.blockedUser===row.dataset.blockedUser)){
+      throw Error('UNBLOCK_STILL_LISTED');
+    }
     status('Membre débloqué.','success');
   }catch{
     uncertain=true;blocksReady=false;
@@ -119,7 +122,7 @@ async function refresh(){
   if(!ready||busy)return;
   if(navigator.onLine===false){status('Actualisation indisponible hors connexion.','info');return;}
   busy=true;syncControls();
-  status('Vérification des blocages et signalements…');
+  status(reportsBox?'Vérification des blocages et signalements…':'Vérification des blocages…');
   const results=await Promise.allSettled([loadBlocks(),loadReports()]);
   const [blocks,reportsResult]=results;
   if(blocks.status==='fulfilled')uncertain=false;
@@ -131,7 +134,7 @@ async function refresh(){
 (async()=>{
   try{
     await requireUser('/compte/connexion.html');
-    ready=true;
+    ready=true;syncControls();
     ensureModerationLink();
     filter?.addEventListener('change',renderReports);
     refreshButton?.addEventListener('click',refresh);

@@ -31,9 +31,9 @@ function ensureDialog(){
     <div class="social-report-head"><div><span class="eyebrow">Sécurité communautaire</span><h2 id="social-report-title">Signaler un contenu</h2></div><button class="btn btn-secondary btn-small" type="button" data-social-report-close>Fermer</button></div>
     <p id="social-report-context" data-social-report-context>Le signalement sera transmis à la modération SINJIRA™.</p>
     <div class="social-report-note"><strong>Protection prioritaire :</strong> les situations impliquant un mineur, l’exploitation sexuelle, la traite de personnes, la prostitution, le contenu sexuel payant et la vente de drogues sont interdites sur SINJIRA™.</div>
-    <label><strong>Motif</strong><select name="reason" required><option value="">Choisir…</option>${reasons.map(([value,label])=>`<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('')}</select></label>
+    <fieldset class="social-report-reasons"><legend>Motif (obligatoire)</legend>${reasons.map(([value,label])=>`<label class="social-report-reason"><input type="radio" name="reason" value="${escapeHtml(value)}" required><span>${escapeHtml(label)}</span></label>`).join('')}</fieldset>
     <label><strong>Détails utiles</strong><textarea name="details" maxlength="1200" placeholder="Expliquez brièvement ce qui pose problème. N’ajoutez pas d’informations personnelles inutiles."></textarea></label>
-    <label class="social-report-block"><input type="checkbox" name="block"/> Bloquer aussi ce membre. Son contenu disparaîtra de vos espaces sociaux et vos interactions seront coupées.</label>
+    <label class="social-report-block"><input type="checkbox" name="block"/><span>Bloquer aussi ce membre. Son contenu disparaîtra de vos espaces sociaux et vos interactions seront coupées.</span></label>
     <div class="social-report-note">La preuve envoyée à la modération est reconstruite côté serveur à partir du contenu canonique. Le navigateur ne choisit ni l’auteur ni le snapshot utilisé comme preuve.</div>
     <p data-social-report-feedback role="status" aria-live="polite" aria-atomic="true"></p>
     <div class="hero-actions"><button class="btn btn-primary" type="submit" data-social-report-submit>Envoyer le signalement</button><button class="btn btn-secondary" type="button" data-social-report-cancel>Annuler</button></div>
@@ -81,7 +81,7 @@ async function submitReport(){
   const current=active;
   const form=dialog.querySelector('[data-social-report-form]');
   const reason=form.elements.reason.value;
-  if(!reasons.some(([value])=>value===reason)){form.elements.reason.reportValidity();return;}
+  if(!reasons.some(([value])=>value===reason)){form.querySelector('[name="reason"]').reportValidity();return;}
   const details=String(form.elements.details.value||'').trim();
   const block=!!form.elements.block.checked;
   if(details.length>1200){reportFeedback('Le détail du signalement est trop long.');return;}

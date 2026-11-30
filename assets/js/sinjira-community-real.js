@@ -1,8 +1,8 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.79';
 import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.98';
-import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.99';
+import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.101';
 
-const UI_VERSION='24.4.99';
+const UI_VERSION='24.4.101';
 const feed=document.querySelector('[data-real-feed]');
 const form=document.querySelector('[data-real-post-form]');
 const status=document.querySelector('[data-social-status]');
