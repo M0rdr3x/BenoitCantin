@@ -1,4 +1,4 @@
-import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.0';
+import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.1';
 import {
   escapeHtml,
   formatDate,
@@ -28,15 +28,27 @@ let reservationBusy = false;
 let reservationUncertain = false;
 let reservationRefreshing = false;
 
-function syncReservationActions() {
-  if (reservationBusy || preorderOperationState().kind === 'reservation') return;
+const receiptSnapshots = new WeakMap();
+function validReceipt(preorder) {
+  return !!preorder && /^PR-[0-9A-F]{16}$/.test(preorder.reservation_reference || '') &&
+    ['reserved','cancelled'].includes(preorder.status) &&
+    preorder.payment_status === 'not_collected' && preorder.financial_commitment === false &&
+    Number.isInteger(preorder.quantity) && preorder.quantity >= 1 && preorder.quantity <= 5 &&
+    Object.hasOwn(FORMAT_LABELS,preorder.preferred_format) &&
+    Object.hasOwn(FULFILLMENT_LABELS,preorder.fulfillment_preference);
+}
+function receiptBlocked(root) {
   const shared = preorderOperationState();
+  return reservationBusy || !!shared.kind || shared.uncertain || reservationUncertain ||
+    reservationRefreshing || !readyRoots.has(root);
+}
+function syncReservationActions() {
   for (const root of roots) {
     const n = rootNodes(root);
-    const blocked = !!shared.kind || shared.uncertain || reservationUncertain || reservationRefreshing || !readyRoots.has(root);
+    const blocked = receiptBlocked(root);
     for (const control of [n.submit,n.cancel]) if (control) control.disabled = blocked;
     const print = n.state?.querySelector('[data-preorder-print]');
-    if (print) print.disabled = blocked;
+    if (print) print.disabled = blocked || !validReceipt(receiptSnapshots.get(n.state));
   }
 }
 window.addEventListener('sinjira:preorder-operation-state', syncReservationActions);
@@ -149,7 +161,7 @@ async function copyReservationReference(reference, button, statusNode) {
 }
 
 function printPreorderConfirmation(preorder) {
-  if (!preorder?.reservation_reference) return;
+  if (!validReceipt(preorder)) return;
   const printWindow = window.open('', '_blank', 'width=850,height=900');
   if (!printWindow) {
     window.alert('Votre navigateur a bloqué la fenêtre d’impression. Autorisez les fenêtres temporaires pour imprimer cette confirmation.');
@@ -168,13 +180,13 @@ function printPreorderConfirmation(preorder) {
 <html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Confirmation de réservation ${escapeHtml(preorder.reservation_reference)}</title>
 <style>
-@page{size:auto;margin:18mm}*{box-sizing:border-box}body{margin:0;color:#111;font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#fff}.sheet{max-width:760px;margin:0 auto}.brand{font-size:13px;letter-spacing:.12em;text-transform:uppercase}.title{margin:.35rem 0 0;font-size:28px}.subtitle{margin:.25rem 0 1.5rem;color:#444}.badge{display:inline-block;padding:.3rem .65rem;border:1px solid #222;border-radius:999px;font-weight:700}.notice{margin:1.25rem 0;padding:1rem;border:2px solid #222;border-radius:10px}.notice strong{display:block;margin-bottom:.25rem}dl{display:grid;grid-template-columns:minmax(170px,1fr) 2fr;margin:1.25rem 0;border-top:1px solid #bbb}dt,dd{margin:0;padding:.65rem 0;border-bottom:1px solid #ddd}dt{font-weight:700;padding-right:1rem}code{font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace}.fine{font-size:12px;color:#444}
+@page{size:auto;margin:18mm}*{box-sizing:border-box}body{margin:0;color:#111;font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#fff}.sheet{max-width:760px;margin:0 auto}.brand{font-size:13px;letter-spacing:.12em;text-transform:uppercase}.title{margin:.35rem 0 0;font-size:28px}.subtitle{margin:.25rem 0 1.5rem;color:#444}.badge{display:inline-block;padding:.3rem .65rem;border:1px solid #222;border-radius:999px;font-weight:700}.notice{margin:1.25rem 0;padding:1rem;border:2px solid #222;border-radius:10px}.notice strong{display:block;margin-bottom:.25rem}dl{display:grid;grid-template-columns:minmax(170px,1fr) 2fr;margin:1.25rem 0;border-top:1px solid #bbb}dt,dd{margin:0;padding:.65rem 0;border-bottom:1px solid #ddd}dt{font-weight:700;padding-right:1rem}code{font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace}.fine{font-size:12px;color:#444}dt,dd,code{min-width:0;overflow-wrap:anywhere}@media(max-width:480px){dl{grid-template-columns:minmax(0,1fr)}dt{border-bottom:0;padding-bottom:0}dd{padding-top:.2rem}.title{font-size:22px}}@media print{.notice,dt,dd{break-inside:avoid}}
 </style></head><body><main class="sheet">
 <div class="brand">SINJIRA™ · Livre I</div>
 <h1 class="title">Confirmation de réservation</h1>
 <p class="subtitle">La Cendre du Jugement</p>
 <span class="badge">${reserved ? 'Réservation active' : 'Réservation annulée'}</span>
-<div class="notice"><strong>Aucun paiement et aucune commande.</strong>Cette confirmation atteste uniquement l’état de la réservation dans SINJIRA™ au moment de sa consultation. Elle ne constitue ni une facture, ni un reçu de paiement, ni une promesse de prix. Pour une expédition physique, les frais de livraison seront à la charge du client. Un ramassage sur place, lorsqu’il sera disponible, ajoutera 0 $ de frais de livraison.</div>
+<div class="notice"><strong>Aucun paiement et aucune commande.</strong>Cette confirmation atteste uniquement l’état de la réservation dans SINJIRA™ selon la dernière lecture confirmée dans cette page. Elle peut devenir obsolète après une modification dans un autre appareil. Elle ne constitue ni une facture, ni un reçu de paiement, ni une promesse de prix. Pour une expédition physique, les frais de livraison seront à la charge du client. Un ramassage sur place, lorsqu’il sera disponible, ajoutera 0 $ de frais de livraison.</div>
 <dl>
 <dt>Référence</dt><dd><code>${escapeHtml(preorder.reservation_reference)}</code></dd>
 <dt>Roman</dt><dd>${escapeHtml(preorder.product_name || 'SINJIRA™ — Livre I')}</dd>
@@ -198,6 +210,7 @@ function printPreorderConfirmation(preorder) {
 function renderState(nodes, preorder, preserveDraft = false) {
   if (nodes.disclosure) nodes.disclosure.checked = false;
   if (!nodes.state) return;
+  receiptSnapshots.delete(nodes.state);
   if (!preorder) {
     nodes.state.hidden = true;
     if (nodes.cancel) nodes.cancel.hidden = true;
@@ -243,7 +256,24 @@ function renderState(nodes, preorder, preserveDraft = false) {
   const copyButton = nodes.state.querySelector('[data-preorder-copy]');
   const copyStatus = nodes.state.querySelector('[data-preorder-copy-status]');
   copyButton?.addEventListener('click', () => copyReservationReference(preorder.reservation_reference, copyButton, copyStatus));
-  nodes.state.querySelector('[data-preorder-print]')?.addEventListener('click', () => printPreorderConfirmation(preorder));
+  receiptSnapshots.set(nodes.state,preorder);
+  const print = nodes.state.querySelector('[data-preorder-print]');
+  if (print) {
+    print.disabled = !validReceipt(preorder);
+    print.addEventListener('click', () => {
+      const root = nodes.state.closest('[data-preorder-root]');
+      if (!root || receiptBlocked(root) || !validReceipt(preorder) || receiptSnapshots.get(nodes.state) !== preorder) {
+        setStatus(nodes.status,'Confirmation non disponible : vérifiez l’état de votre réservation avant d’imprimer.','info');
+        return;
+      }
+      printPreorderConfirmation(preorder);
+    });
+  }
+  if (!validReceipt(preorder)) {
+    const note = document.createElement('p');
+    note.textContent = 'Confirmation imprimable indisponible : les renseignements de réservation doivent être vérifiés.';
+    nodes.state.appendChild(note);
+  }
 
   if (!preserveDraft) {
     if (nodes.format) nodes.format.value = preorder.preferred_format || 'undecided';
@@ -263,12 +293,14 @@ async function refreshRoot(root, user = null, preserveDraft = false) {
     if (nodes.auth) nodes.auth.hidden = false;
     if (nodes.login) nodes.login.href = loginHref();
     if (nodes.form) nodes.form.hidden = true;
-    if (nodes.state) nodes.state.hidden = true;
+    if (nodes.state) { nodes.state.hidden = true; receiptSnapshots.delete(nodes.state); }
     if (nodes.cancel) nodes.cancel.hidden = true;
+    syncReservationActions();
     return;
   }
 
   readyRoots.delete(root);
+  syncReservationActions();
   const preorder = await readPreorder();
   renderState(nodes, preorder, preserveDraft);
   if (nodes.auth) nodes.auth.hidden = true;

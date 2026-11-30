@@ -185,11 +185,12 @@ def check_cross_module_lock(browser):
         for asset in ("sinjira-preorder-cost-summary-v24-5-25.js","sinjira-preorder-tax-estimate-v24-5-27.js"):
             ctx.route("**/"+asset+"*",lambda r:r.fulfill(content_type="text/javascript",body=""))
         ctx.route("**/coordination-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<div data-preorder-root><p data-preorder-coordination hidden></p><p data-preorder-auth></p><form data-preorder-form hidden><select data-preorder-format><option value="digital">Numérique</option></select><input data-preorder-quantity type="number" value="1"><input type="checkbox" data-preorder-contact><input type="checkbox" data-preorder-disclosure><button data-preorder-submit>Réserver</button><button type="button" data-preorder-cancel hidden>Annuler</button></form><div data-preorder-state hidden></div><p data-preorder-status></p></div><div data-preorder-fulfillment><div data-pf-preference-panel hidden><select data-pf-method><option value="undecided">Plus tard</option><option value="shipping">Livraison</option></select><select data-pf-pickup-select></select><button data-pf-save-preference>Enregistrer</button></div><p data-pf-preference-status hidden></p></div><script type="module" src="/assets/js/sinjira-preorders-v24-5-3.js"></script><script type="module" src="/assets/js/sinjira-preorder-fulfillment-v24-5-6.js"></script>"""))
-        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];window.method='undecided';
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];window.method='undecided';window.prints=0;
+          window.open=()=>{window.prints++;return null;};window.alert=()=>{};
           export const escapeHtml=x=>String(x??'');export const formatDate=()=>'';export const getCurrentUser=async()=>({id:'fixture'});export const isSinjiraBackendConfigured=()=>true;
           export const setStatus=(node,msg)=>node.textContent=msg;
           export const getSupabase=()=>({rpc(name,payload){
-            if(name==='product_preorder_my_status')return Promise.resolve({data:{status:'reserved',quantity:1,preferred_format:'digital',payment_status:'not_collected',financial_commitment:false,fulfillment_preference:window.method},error:null});
+            if(name==='product_preorder_my_status')return Promise.resolve({data:{status:'reserved',quantity:1,preferred_format:'digital',payment_status:'not_collected',financial_commitment:false,fulfillment_preference:window.method,reservation_reference:'PR-0123456789ABCDEF'},error:null});
             if(name==='product_preorder_fulfillment_options')return Promise.resolve({data:{},error:null});
             if(name==='product_preorder_fulfillment_status')return Promise.resolve({data:{fulfillment_preference:window.method},error:null});
             window.calls.push({name,payload});return new Promise(resolve=>window.pending.push(resolve));
@@ -201,9 +202,19 @@ def check_cross_module_lock(browser):
         qty=page.locator("[data-preorder-quantity]"); consent=page.locator("[data-preorder-disclosure]")
         notice=page.locator("[data-preorder-coordination]")
         expect(submit).to_be_enabled(); expect(save).to_be_enabled()
+        print_button=page.locator("[data-preorder-print]")
+        expect(print_button).to_be_enabled()
+        other=ctx.new_page()
+        other.goto(urljoin(BASE,"coordination-fixture.html"))
+        expect(other.locator("[data-preorder-submit]")).to_be_enabled()
+        expect(other.locator("[data-pf-save-preference]")).to_be_enabled()
+        other.locator("[data-preorder-quantity]").fill("4")
         qty.fill("3"); consent.check(); method.select_option("shipping")
         save.click()
         expect(submit).to_be_disabled(); expect(cancel).to_be_disabled()
+        expect(print_button).to_be_disabled()
+        print_button.evaluate("el=>el.dispatchEvent(new MouseEvent('click'))")
+        assert page.evaluate("window.prints")==0
         expect(notice).to_contain_text("en cours")
         page.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
         assert page.evaluate("window.calls.length")==1
@@ -213,13 +224,25 @@ def check_cross_module_lock(browser):
         expect(qty).to_have_value("3"); expect(consent).not_to_be_checked()
         expect(page.locator("[data-preorder-state]")).to_contain_text("Livraison — frais à ma charge")
         expect(notice).to_be_hidden()
+        expect(print_button).to_be_enabled()
+        if other.evaluate("typeof BroadcastChannel==='function'"):
+            expect(other.locator("[data-preorder-coordination]")).to_contain_text("autre onglet")
+            expect(other.locator("[data-preorder-submit]")).to_be_disabled()
+            expect(other.locator("[data-pf-save-preference]")).to_be_disabled()
+            expect(other.locator("[data-preorder-print]")).to_be_disabled()
+            expect(other.locator("[data-preorder-quantity]")).to_have_value("4")
+            other.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));document.querySelector('[data-preorder-print]').dispatchEvent(new MouseEvent('click'))")
+            assert other.evaluate("window.calls.length===0&&window.prints===0")
+        other.close()
         consent.check(); submit.click()
+        expect(print_button).to_be_disabled()
         expect(save).to_be_disabled()
         page.evaluate("document.querySelector('[data-pf-save-preference]').dispatchEvent(new MouseEvent('click'))")
         assert page.evaluate("window.calls.length")==2
         page.evaluate("window.pending.shift()({})")
         expect(notice).to_contain_text("État à vérifier")
         expect(submit).to_be_disabled(); expect(save).to_be_disabled()
+        expect(print_button).to_be_disabled()
         assert page.evaluate("window.calls.length")==2
     finally:
         ctx.close()

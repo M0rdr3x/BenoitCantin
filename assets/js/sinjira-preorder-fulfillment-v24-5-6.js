@@ -1,4 +1,4 @@
-import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.0';
+import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.1';
 import './sinjira-preorder-cost-summary-v24-5-25.js?v=24.5.46';
 import './sinjira-preorder-tax-estimate-v24-5-27.js?v=24.5.46';
 import { escapeHtml, getCurrentUser, getSupabase, isSinjiraBackendConfigured } from './sinjira-supabase.js';
