@@ -172,7 +172,29 @@ def run():
                       const [back,forward]=document.querySelectorAll('.sinjira-auth-nav-arrow');
                       return forward.disabled && document.activeElement===back;
                     }""",timeout=5_000)
+                    # Simuler la restauration du cache de navigation sans
+                    # solliciter les services de compte.
                     last=track.locator("a").last
+                    last.focus()
+                    track.evaluate("""el=>{
+                      el.scrollLeft=0;
+                      window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+                    }""")
+                    page.wait_for_function("""() => {
+                      const el=document.activeElement;
+                      const a=el.getBoundingClientRect(),b=el.closest('.container')?.getBoundingClientRect();
+                      return b&&a.left<b.right-1&&a.right>b.left+1;
+                    }""",timeout=5_000)
+                    # Vérifier une modification de largeur des liens sans resize.
+                    track.evaluate("""el=>{
+                      el.querySelectorAll('a').forEach(a=>a.style.minWidth='180px');
+                    }""")
+                    page.wait_for_function("""() => {
+                      const n=document.querySelector('.universe-subnav .container');
+                      return n.scrollWidth>n.clientWidth+2 &&
+                        document.querySelector('.universe-subnav').classList.contains('is-scrollable');
+                    }""",timeout=5_000)
+                    track.evaluate("el=>el.querySelectorAll('a').forEach(a=>a.style.removeProperty('min-width'))")
                     last.focus()
                     check(last.evaluate("""e=>{
                         const a=e.getBoundingClientRect(),b=e.closest('.container').getBoundingClientRect();
