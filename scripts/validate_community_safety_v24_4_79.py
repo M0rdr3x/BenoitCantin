@@ -83,7 +83,7 @@ def main():
                         'async function toggleReaction','liked!==(displayed===','mutation?.error!==null',
                         'REACTIONS_READ_UNCONFIRMED','if(attempted)refreshRequired=true'],'protection UX des publications')
     ui_version_at_least(char,'UI_VERSION',79,'Réseau personnage')
-    require(center,["rpc('social_my_blocks'","rpc('social_unblock_user'","rpc('social_my_reports'",'Débloquer'],'centre sécurité client')
+    require(center,["rpc('social_my_blocks'","rpc('social_unblock_user'","rpc('social_my_reports'",'Débloquer','result.data!==true','async function refresh()','confirmUnblock','navigator.onLine===false','Promise.allSettled','validList'],'centre sécurité client')
     require(security,['Blocages et signalements','data-social-blocks','data-social-reports','sinjira-social-safety-center-v24-4-79.js'],'page Sécurité')
     require(community,['sinjira-social-safety-v24-4-79.css','Gérer mes blocages et signalements'],'page Communauté')
     html_runtime_at_least(community,79,'page Communauté')

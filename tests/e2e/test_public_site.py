@@ -250,7 +250,8 @@ def check_report_dialog(browser):
         assert_true(details.input_value()=="Précision fictive" and send.is_disabled(),"précisions perdues ou renvoi ambigu")
         for width,height in ((240,420),(390,360),(1440,900)):
             page.set_viewport_size({"width":width,"height":height})
-            assert_true(dialog.evaluate("e=>e.scrollWidth<=e.clientWidth+2"),"débordement du dialogue")
+            geometry=dialog.evaluate("""e=>({width:e.clientWidth,scroll:e.scrollWidth,children:[...e.querySelectorAll('form,label,select,textarea,button')].filter(n=>n.getBoundingClientRect().right>e.getBoundingClientRect().right+2).map(n=>n.tagName)})""")
+            assert_true(geometry["scroll"]<=geometry["width"]+2 and not geometry["children"],f"débordement du dialogue {BROWSER_NAME} {width}x{height}: {geometry}")
         dialog.locator('[data-social-report-cancel]').click()
         page.wait_for_function("window.results.length===1&&window.results[0].uncertain")
         opener.click()
@@ -259,6 +260,47 @@ def check_report_dialog(browser):
         page.evaluate("window.pending.shift()({data:{ok:true,report_id:'fixture',blocked:false},error:null})")
         page.wait_for_function("window.results.length===2&&window.results[1].confirmed")
         assert_true(dialog.is_hidden(),"dialogue confirmé non fermé")
+    finally:
+        ctx.close()
+
+
+def check_safety_center(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":320,"height":640})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE_URL) else r.abort())
+        ctx.route("**/safety-center-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<link rel="stylesheet" href="/assets/css/sinjira-social-safety-v24-4-79.css"><div data-social-blocks></div><select data-social-report-filter disabled><option value="all">Tous</option><option value="resolved">Traités</option></select><div data-social-reports></div><button data-social-safety-refresh disabled>Actualiser</button><p data-social-safety-status></p><script type="module" src="/assets/js/sinjira-social-safety-center-v24-4-79.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.writes=[];window.pending=[];window.blocked=true;window.readFail=false;
+        export const requireUser=async()=>({id:'fixture'});export const escapeHtml=x=>String(x??'');export const formatDate=()=> 'date fictive';
+        export const getSupabase=()=>({rpc(name,args){
+          if(name==='social_my_blocks')return Promise.resolve(window.readFail?{data:null,error:{message:'fixture'}}:{data:window.blocked?[{blocked_user_id:'fixture',display_label:'Membre fictif'}]:[],error:null});
+          if(name==='social_my_reports')return Promise.resolve({data:[{source:'real',reason:'spam',status:'open'},{source:'real',reason:'harassment',status:'resolved'}],error:null});
+          window.writes.push(args);return new Promise(resolve=>window.pending.push(resolve));
+        }});"""))
+        page=ctx.new_page();page.goto(urljoin(BASE_URL,"safety-center-fixture.html"))
+        button=page.locator("[data-unblock]");refresh=page.locator("[data-social-safety-refresh]")
+        status=page.locator("[data-social-safety-status]");dialog=page.locator("dialog")
+        button.wait_for(state="visible")
+        page.locator("[data-social-report-filter]").select_option("resolved")
+        assert_true(page.locator("[data-social-reports] .social-safety-row").count()==1,"filtre de signalement")
+        button.click();dialog.locator('[value="cancel"]').click()
+        page.wait_for_function("!document.querySelector('[data-unblock]').disabled")
+        assert_true(page.evaluate("window.writes.length===0"),"annulation a transmis une mutation")
+        button.click();dialog.locator('[value="confirm"]').click()
+        page.wait_for_function("window.writes.length===1")
+        assert_true(button.is_disabled() and refresh.is_disabled(),"déblocages concurrents")
+        page.evaluate("window.pending.shift()({data:false,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-safety-status]').textContent.includes('non confirmé')")
+        assert_true(button.is_disabled(),"fausse confirmation de déblocage")
+        refresh.click()
+        page.wait_for_function("!document.querySelector('[data-unblock]').disabled")
+        button.click();dialog.locator('[value="confirm"]').click()
+        page.wait_for_function("window.writes.length===2")
+        page.evaluate("window.blocked=false;window.pending.shift()({data:true,error:null})")
+        page.wait_for_function("document.querySelector('[data-social-safety-status]').textContent.includes('Membre débloqué')")
+        assert_true(button.count()==0,"membre encore affiché après lecture confirmée")
+        page.evaluate("window.readFail=true");refresh.click()
+        page.wait_for_function("document.querySelector('[data-social-blocks]').textContent.includes('non confirmée')")
+        assert_true("Aucun membre" not in page.locator("[data-social-blocks]").inner_text(),"fausse liste vide")
     finally:
         ctx.close()
 
@@ -2366,6 +2408,7 @@ def run() -> None:
             check_skip_links(browser)
             check_community_reflow(browser)
             check_report_dialog(browser)
+            check_safety_center(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""

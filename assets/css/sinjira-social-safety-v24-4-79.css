@@ -22,3 +22,16 @@
 .social-report-card [data-social-report-feedback]:empty{display:none}
 @media(max-width:480px){.social-report-card{padding:.75rem;gap:.75rem}.social-report-card .hero-actions{display:grid;grid-template-columns:minmax(0,1fr)}.social-report-card .btn{width:100%}}
 @media(forced-colors:active){.social-report-card :is(button,select,textarea,input):focus-visible{outline-color:Highlight}}
+
+/* WebKit: les options longues d'un select ne doivent pas imposer la largeur de la grille. */
+.social-report-card{box-sizing:border-box;width:100%;grid-template-columns:minmax(0,1fr)}
+.social-report-card>*{min-width:0;max-width:100%;box-sizing:border-box}
+.social-report-card label{grid-template-columns:minmax(0,1fr)}
+.social-report-card .social-report-block{grid-template-columns:auto minmax(0,1fr)!important}
+.social-report-card :is(select,textarea){display:block;width:100%;inline-size:100%;min-inline-size:0;max-inline-size:100%;margin-inline:0}
+.social-report-card .hero-actions,.social-report-head{min-width:0;max-width:100%;flex-wrap:wrap}
+@media(max-width:760px){.social-report-head,.social-safety-row{grid-template-columns:minmax(0,1fr)}}
+.social-safety-grid>article,.social-safety-row>*{min-width:0;overflow-wrap:anywhere}
+.social-safety-row .btn,[data-social-safety-refresh], [data-social-report-filter]{min-height:48px!important;max-width:100%;box-sizing:border-box;white-space:normal}
+.social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline:3px solid var(--ux-focus,#fff);outline-offset:2px}
+@media(forced-colors:active){.social-safety-row .btn:focus-visible,[data-social-safety-refresh]:focus-visible,[data-social-report-filter]:focus-visible{outline-color:Highlight}}
