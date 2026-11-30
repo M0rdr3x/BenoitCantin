@@ -27,7 +27,11 @@ select pg_catalog.jsonb_build_object(
    cross join lateral pg_catalog.aclexplode(d.defaclacl) a
    where d.defaclrole='postgres'::regrole and (d.defaclnamespace=0 or n.nspname in ('public','private'))
      and d.defaclobjtype='r' and a.privilege_type='MAINTAIN'
-     and a.grantee in (0,'anon'::regrole::oid,'authenticated'::regrole::oid)),
+     and case when a.grantee=0 then true
+       else pg_catalog.pg_has_role('anon',a.grantee,'USAGE')
+         or pg_catalog.pg_has_role('authenticated',a.grantee,'USAGE')
+         or pg_catalog.pg_has_role('anon',a.grantee,'SET')
+         or pg_catalog.pg_has_role('authenticated',a.grantee,'SET') end),
  'vault_binding_column',(select count(*) from pg_catalog.pg_attribute a
    where a.attrelid=pg_catalog.to_regclass('private.conscience_vault_sessions') and a.attname='auth_session_id'
      and not a.attisdropped and a.atttypid='uuid'::regtype),

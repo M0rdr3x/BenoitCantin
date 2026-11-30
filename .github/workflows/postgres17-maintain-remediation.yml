@@ -72,6 +72,29 @@ jobs:
             test "$?" -eq 1
           fi
           docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les privilèges par défaut transmis par des rôles intermédiaires
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # This transaction runs only in the disposable local Docker database.
+          # Isolate the default ACL regression from any existing table grants.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_default_inherit_probe nologin;' 'create role security_default_set_probe nologin;' 'grant security_default_inherit_probe to anon with inherit true, set false;' 'grant security_default_set_probe to authenticated with inherit false, set true;' 'alter default privileges for role postgres in schema public grant maintain on tables to security_default_inherit_probe, security_default_set_probe;'
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; assert json.load(sys.stdin)["browser_default_maintain"] == 2'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: privilèges par défaut indirects acceptés'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
       - name: Arrêter la pile locale
         if: always()
         run: supabase stop --no-backup || true
