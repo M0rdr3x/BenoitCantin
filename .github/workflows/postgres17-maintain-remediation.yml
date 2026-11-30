@@ -117,6 +117,28 @@ jobs:
             test "$?" -eq 1
           fi
           docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les autorisations RPC indirectes et les ACL par défaut composites
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # Local disposable database only; no RPC is invoked.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_rpc_set_probe nologin;' 'create role security_rpc_service_probe nologin;' 'create role security_rpc_inherit_probe nologin;' 'grant security_rpc_set_probe to anon with inherit false, set true;' 'grant security_rpc_service_probe to service_role with inherit false, set true;' 'grant security_rpc_inherit_probe to security_rpc_set_probe with inherit true, set false;' 'grant execute on function public.service_conscience_list_entries_bound(uuid,uuid,uuid) to security_rpc_set_probe;' 'grant execute on function public.service_conscience_list_entries(uuid,uuid) to security_rpc_service_probe;' 'grant execute on function private.conscience_vault_assert_bound(uuid,uuid,uuid) to security_rpc_service_probe;' 'alter default privileges for role postgres in schema public grant maintain on tables to security_rpc_inherit_probe;'
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert all(r[k] == 1 for k in ("bound_rpc_invalid", "legacy_rpc_invalid", "private_helper_invalid", "browser_default_maintain"))'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: permissions indirectes acceptées'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
       - name: Arrêter la pile locale
         if: always()
         run: supabase stop --no-backup || true
