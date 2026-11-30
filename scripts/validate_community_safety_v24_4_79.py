@@ -79,7 +79,9 @@ def main():
         require(client,['async function submitText','navigator.onLine===false','error!==null',
                         'PUBLICATION_UNCONFIRMED','refreshRequired=true','if(generation!==loadGeneration)return',
                         'drafts.get(card.dataset.post)','next.setSelectionRange(...selection)',
-                        'target.isConnected===false','data-comment-form method="post"'],'protection UX des publications')
+                        'target.isConnected===false','data-comment-form method="post"',
+                        'async function toggleReaction','liked!==(displayed===','mutation?.error!==null',
+                        'REACTIONS_READ_UNCONFIRMED','if(attempted)refreshRequired=true'],'protection UX des publications')
     ui_version_at_least(char,'UI_VERSION',79,'Réseau personnage')
     require(center,["rpc('social_my_blocks'","rpc('social_unblock_user'","rpc('social_my_reports'",'Débloquer'],'centre sécurité client')
     require(security,['Blocages et signalements','data-social-blocks','data-social-reports','sinjira-social-safety-center-v24-4-79.js'],'page Sécurité')

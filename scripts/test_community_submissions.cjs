@@ -8,9 +8,12 @@ function fixture(helper){
  const form={querySelector(s){return s==='[name="body"]'?input:s==='[type="submit"]'?button:local;},closest(){return null;},reset(){input.value='';},setAttribute(){}};
  const state={loads:0,rejectRefresh:false};
  const navigator={onLine:true};
- const ctx={navigator,form,feed:{querySelectorAll(){return []}},status,load:async()=>{state.loads++;if(state.rejectRefresh)throw Error('refresh')},socialStatus(n,m,t){n.textContent=m;n.dataset.statusType=t},fail(){status.textContent='Refus serveur'}};
- const api=vm.runInNewContext('let posting=false,refreshRequired=false,composerReady=true;'+helper+';({submitText})',ctx);
- return {api,form,input,button,status,state,navigator};
+ const reaction={isConnected:true,pressed:'false',getAttribute(){return this.pressed},setAttribute(){},removeAttribute(){},focus(){document.activeElement=this}};
+ const card={dataset:{post:'fixture'},querySelector(){return reaction}};
+ const document={activeElement:reaction,body:{},documentElement:{}};
+ const ctx={navigator,document,form,feed:{querySelectorAll(s){return s==='[data-like]'?[reaction]:s==='[data-post]'?[card]:[]}},status,load:async()=>{state.loads++;if(state.rejectRefresh)throw Error('refresh')},socialStatus(n,m,t){n.textContent=m;n.dataset.statusType=t},fail(){status.textContent='Refus serveur'}};
+ const api=vm.runInNewContext('let posting=false,reacting=false,refreshRequired=false,composerReady=true;'+helper+';({submitText,toggleReaction})',ctx);
+ return {api,form,input,button,status,state,navigator,reaction,document};
 }
 async function verify(helper){
  const a=fixture(helper);let count=0,resolve;
@@ -37,6 +40,27 @@ async function verify(helper){
  assert.equal(g.input.value,'Brouillon fictif');assert.equal(g.button.disabled,true);
  const h=fixture(helper);h.form.isConnected=false;await h.api.submitText(h.form,async()=>{throw Error('detached')});
  assert.equal(h.input.value,'Brouillon fictif');assert.equal(h.state.loads,0);
+ const j=fixture(helper);let reads=0,changes=0,release;
+ const read=()=>{reads++;return new Promise(r=>release=r)};
+ const write=async liked=>{assert.equal(liked,false);changes++;return {error:null}};
+ const first=j.api.toggleReaction(j.reaction,'fixture',read,write);
+ assert.equal(j.reaction.disabled,true);assert.equal(j.button.disabled,true);
+ await j.api.toggleReaction(j.reaction,'fixture',read,write);
+ await j.api.submitText(j.form,()=>{throw Error('concurrent')});
+ assert.equal(reads,1);release({data:null,error:null});await first;
+ assert.equal(changes,1);assert.equal(j.reaction.disabled,false);assert.equal(j.input.value,'Brouillon fictif');
+ const k=fixture(helper);await k.api.toggleReaction(k.reaction,'fixture',async()=>({data:{post_id:'fixture'},error:null}),()=>{throw Error('wrong intent')});
+ assert.equal(k.state.loads,1);assert.match(k.status.textContent,/actualisée/);assert.equal(k.reaction.disabled,false);
+ const l=fixture(helper);await l.api.toggleReaction(l.reaction,'fixture',async()=>({}),()=>{throw Error('unverified read')});
+ assert.equal(l.state.loads,0);assert.match(l.status.textContent,/Aucune modification lancée/);assert.equal(l.reaction.disabled,false);
+ const m=fixture(helper);await m.api.toggleReaction(m.reaction,'fixture',async()=>({data:null,error:null}),async()=>({}));
+ assert.equal(m.reaction.disabled,true);assert.equal(m.button.disabled,true);assert.match(m.status.textContent,/non confirmée/);
+ const n=fixture(helper);n.navigator.onLine=false;
+ await n.api.toggleReaction(n.reaction,'fixture',()=>{throw Error('offline')},write);
+ assert.match(n.status.textContent,/connexion Internet indisponible/);assert.equal(n.state.loads,0);
+ const o=fixture(helper);o.state.rejectRefresh=true;
+ await o.api.toggleReaction(o.reaction,'fixture',async()=>({data:null,error:null}),async()=>({error:null}));
+ assert.equal(o.reaction.disabled,true);assert.match(o.status.textContent,/enregistrée, mais/);
 }
 (async()=>{
  const helpers=['real','character'].map(network=>{
@@ -45,5 +69,5 @@ async function verify(helper){
  });
  assert.equal(helpers[0],helpers[1],'contrats de soumission divergents');
  for(const helper of helpers)await verify(helper);
- console.log('OK communauté réelle et personnage: doublons, brouillons, hors connexion, refus, résultat incertain et actualisation.');
+ console.log('OK communauté réelle et personnage: soumissions et réactions, doublons, brouillons, hors connexion, état obsolète et réponses incertaines.');
 })().catch(e=>{console.error(e);process.exitCode=1});
