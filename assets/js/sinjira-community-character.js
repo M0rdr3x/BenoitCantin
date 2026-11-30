@@ -2,13 +2,17 @@ import {getSupabase,requireCommunityUser,escapeHtml,formatDate,socialStatus,soci
 import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.72';
 import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
 
-const UI_VERSION='24.4.79';
+const UI_VERSION='24.4.96';
 const feed=document.querySelector('[data-character-feed]');
 const form=document.querySelector('[data-character-post-form]');
 const status=document.querySelector('[data-social-status]');
 const identity=document.querySelector('[data-character-identity]');
 const lock=document.querySelector('[data-character-network-lock]');
 let user,me;
+let posting=false;
+let refreshRequired=false;
+let composerReady=false;
+let loadGeneration=0;
 
 function portrait(profile={}){
   const path=String(profile.portrait_path||'').trim();
@@ -30,7 +34,64 @@ async function charMap(ids){
   return new Map(rows.map(row=>[row.character_id,row]));
 }
 
+function syncPostingControls(){
+  for(const target of [form,...feed.querySelectorAll('[data-comment-form]')]){
+    const locked=posting||refreshRequired||!composerReady;
+    target.querySelector('[name="body"]').disabled=!composerReady;
+    target.querySelector('[name="body"]').readOnly=locked;
+    target.querySelector('[type="submit"]').disabled=locked;
+  }
+}
+function submissionFeedback(target,message,type='info'){
+  const local=target?.querySelector('[data-post-feedback]');
+  if(local){local.textContent=message;local.dataset.statusType=type;}
+  socialStatus(status,message,type);
+}
+async function submitText(target,write){
+  if(posting||refreshRequired||!composerReady)return;
+  if(target.isConnected===false)return;
+  const input=target.querySelector('[name="body"]');
+  const body=String(input.value||'').trim();
+  if(!body)return;
+  if(navigator.onLine===false){
+    submissionFeedback(target,'Envoi non lancé : connexion Internet indisponible. Votre texte reste dans cet onglet.','info');return;
+  }
+  const postId=target.closest('[data-post]')?.dataset.post;
+  posting=true;syncPostingControls();
+  target.setAttribute('aria-busy','true');
+  submissionFeedback(target,'Envoi en cours…');
+  let confirmed=false;
+  try{
+    const result=await write(body);
+    const error=result?.error;
+    // Seuls les refus explicites de validation/autorisation autorisent
+    // une nouvelle tentative sans vérification préalable du fil.
+    if(error&&['42501','23514','22023','23502'].includes(error.code)){
+      fail(error,'Impossible de publier. Votre texte est conservé.');
+      submissionFeedback(target,status?.textContent||'Envoi refusé. Votre texte est conservé.','error');
+      return;
+    }
+    if(error!==null)throw Error('PUBLICATION_UNCONFIRMED');
+    confirmed=true;
+    // Si le fil a été reconstruit pendant la requête, effacer également
+    // la copie du brouillon correspondant, jamais les autres commentaires.
+    target.reset();
+    if(postId){
+      for(const card of feed.querySelectorAll('[data-post]')){
+        if(card.dataset.post===postId)card.querySelector('[data-comment-form]')?.reset();
+      }
+    }
+    await load();
+    submissionFeedback(target,'Publication enregistrée.','success');
+  }catch(error){
+    refreshRequired=true;
+    submissionFeedback(target,confirmed?'Publication enregistrée, mais le fil ne peut pas être actualisé. Rechargez la page.':'Envoi non confirmé. Votre texte est conservé; vérifiez le fil avant de réessayer après actualisation.','error');
+  }finally{
+    posting=false;target.setAttribute('aria-busy','false');syncPostingControls();
+  }
+}
 async function load(){
+  const generation=++loadGeneration;
   const s=getSupabase();
   const {data:postData,error}=await s.from('social_character_posts').select('*').order('created_at',{ascending:false}).limit(60);
   if(error)throw error;
@@ -48,6 +109,12 @@ async function load(){
   charIds.push(...comments.map(row=>row.character_id));
   const cmap=await charMap(charIds);
 
+  if(generation!==loadGeneration)return;
+  const drafts=new Map([...feed.querySelectorAll('[data-post]')].map(card=>[card.dataset.post,card.querySelector('[data-comment-form] input')?.value||'']));
+  const focused=document.activeElement;
+  const focusedInput=focused?.matches('[data-comment-form] input')&&feed.contains(focused)?focused:null;
+  const focusedId=focusedInput?.closest('[data-post]')?.dataset.post;
+  const selection=focusedInput?[focusedInput.selectionStart,focusedInput.selectionEnd,focusedInput.selectionDirection]:null;
   feed.innerHTML=posts.map(post=>{
     const profile=cmap.get(post.character_id)||{};
     const postComments=comments.filter(row=>row.post_id===post.id);
@@ -68,12 +135,25 @@ async function load(){
     return `<article class="v20-social-card" data-post="${escapeHtml(post.id)}">
       <div class="v20-social-meta"><div class="v20-social-identity"><img class="v20-social-avatar character" src="${escapeHtml(portrait(profile))}" alt=""><div><span class="v20-social-name">${escapeHtml(profile.public_name||'Personnage SINJIRA')}</span><time class="v20-social-time">${escapeHtml(formatDate(post.created_at)+editedSuffix(post))} · rôle-play</time></div></div>${postControls}</div>
       <p class="v20-social-body">${escapeHtml(post.body)}</p>
-      <div class="v20-social-actions"><button class="btn btn-secondary btn-small" data-like>${liked?'♥':'♡'} ${postLikes.length}</button><span>${postComments.length} commentaire(s)</span></div>
+      <div class="v20-social-actions"><button class="btn btn-secondary btn-small" type="button" data-like aria-label="Réaction à la publication" aria-pressed="${liked}">${liked?'♥':'♡'} ${postLikes.length}</button><span>${postComments.length} commentaire(s)</span></div>
       <div class="v20-comments">${commentHtml}</div>
-      <form class="v20-comment-form" data-comment-form><input name="body" maxlength="1000" placeholder="Répondre en personnage…" required><button class="btn btn-secondary btn-small" type="submit">Envoyer</button></form>
+      <form class="v20-comment-form" data-comment-form method="post"><input name="body" aria-label="Répondre en personnage" maxlength="1000" placeholder="Répondre en personnage…" required><button class="btn btn-secondary btn-small" type="submit">Envoyer</button><p data-post-feedback role="status" aria-live="polite" aria-atomic="true"></p></form>
     </article>`;
   }).join('')||'<article class="v20-social-card"><h2>Le Réseau des personnages est prêt</h2><p>Les personnages approuvés peuvent commencer à interagir ici.</p></article>';
+  for(const card of feed.querySelectorAll('[data-post]')){
+    const input=card.querySelector('[data-comment-form] input');
+    if(input&&drafts.has(card.dataset.post))input.value=drafts.get(card.dataset.post);
+  }
   bind(posts,comments);
+  syncPostingControls();
+  if(focusedInput&&!focusedInput.isConnected&&(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement)){
+    const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===focusedId);
+    const next=card?.querySelector('[data-comment-form] input');
+    if(next&&!next.disabled){
+      next.focus({preventScroll:true});
+      if(selection?.[0]!==null&&selection?.[1]!==null)next.setSelectionRange(...selection);
+    }
+  }
 }
 
 function reportTarget({targetType,targetId,label}){
@@ -140,19 +220,7 @@ function bind(posts,comments){
 
     card.querySelector('[data-comment-form]')?.addEventListener('submit',async event=>{
       event.preventDefault();
-      const commentForm=event.currentTarget;
-      const body=String(new FormData(commentForm).get('body')||'').trim();
-      if(!body)return;
-      const button=commentForm.querySelector('button[type="submit"]');
-      if(button)button.disabled=true;
-      try{
-        const {error}=await getSupabase().from('social_character_comments').insert({post_id:id,user_id:user.id,character_id:me.character_id,body});
-        if(error)return fail(error,'Impossible de publier ce commentaire.');
-        commentForm.reset();
-        await load();
-      }finally{
-        if(button)button.disabled=false;
-      }
+      await submitText(event.currentTarget,body=>getSupabase().from('social_character_comments').insert({post_id:id,user_id:user.id,character_id:me.character_id,body}));
     });
   });
 }
@@ -197,27 +265,16 @@ function showLocked(owner){
     if(!me){showLocked(owner);return;}
 
     identity.innerHTML=`<strong>Mode personnage — ${escapeHtml(me.public_name)}</strong><p>Ici vous écrivez uniquement en tant que votre personnage SINJIRA. Cet espace est du rôle-play et ne modifie jamais le canon officiel.${repair?.repair_version?` Synchronisation ${escapeHtml(repair.repair_version)} confirmée.`:''}</p>`;
-    form.hidden=false;
     lock.hidden=true;
 
     form.addEventListener('submit',async event=>{
       event.preventDefault();
-      const body=String(new FormData(form).get('body')||'').trim();
-      if(!body)return;
-      const button=form.querySelector('button[type="submit"]');
-      if(button)button.disabled=true;
-      try{
-        const {error}=await getSupabase().from('social_character_posts').insert({user_id:user.id,character_id:me.character_id,body});
-        if(error)return fail(error,'Impossible de publier en personnage pour le moment.');
-        form.reset();
-        await load();
-        socialStatus(status,`Publication enregistrée · interface ${UI_VERSION}.`,'success');
-      }finally{
-        if(button)button.disabled=false;
-      }
+      await submitText(form,body=>getSupabase().from('social_character_posts').insert({user_id:user.id,character_id:me.character_id,body}));
     });
 
     await load();
+    composerReady=true;syncPostingControls();
+    form.hidden=false;
     socialStatus(status,`Réseau personnage prêt · interface ${UI_VERSION}.`,'success');
   }catch(error){
     if(error?.message!=='RULES_REQUIRED'&&error?.message!=='Connexion requise'){

@@ -2,7 +2,7 @@ import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,socialS
 import {editOwnContent,deleteOwnContent,editedSuffix} from './sinjira-social-self-content.js?v=24.4.72';
 import {openSocialReport} from './sinjira-social-safety-v24-4-79.js?v=24.4.79';
 
-const UI_VERSION='24.4.95';
+const UI_VERSION='24.4.96';
 const feed=document.querySelector('[data-real-feed]');
 const form=document.querySelector('[data-real-post-form]');
 const status=document.querySelector('[data-social-status]');
@@ -40,21 +40,29 @@ function submissionFeedback(target,message,type='info'){
 }
 async function submitText(target,write){
   if(posting||refreshRequired||!composerReady)return;
+  if(target.isConnected===false)return;
   const input=target.querySelector('[name="body"]');
   const body=String(input.value||'').trim();
   if(!body)return;
+  if(navigator.onLine===false){
+    submissionFeedback(target,'Envoi non lancé : connexion Internet indisponible. Votre texte reste dans cet onglet.','info');return;
+  }
   const postId=target.closest('[data-post]')?.dataset.post;
   posting=true;syncPostingControls();
   target.setAttribute('aria-busy','true');
   submissionFeedback(target,'Envoi en cours…');
   let confirmed=false;
   try{
-    const {error}=await write(body);
-    if(error){
+    const result=await write(body);
+    const error=result?.error;
+    // Seuls les refus explicites de validation/autorisation autorisent
+    // une nouvelle tentative sans vérification préalable du fil.
+    if(error&&['42501','23514','22023','23502'].includes(error.code)){
       fail(error,'Impossible de publier. Votre texte est conservé.');
       submissionFeedback(target,status?.textContent||'Envoi refusé. Votre texte est conservé.','error');
       return;
     }
+    if(error!==null)throw Error('PUBLICATION_UNCONFIRMED');
     confirmed=true;
     // Si le fil a été reconstruit pendant la requête, effacer également
     // la copie du brouillon correspondant, jamais les autres commentaires.
@@ -94,6 +102,10 @@ async function load(){
 
   if(generation!==loadGeneration)return;
   const drafts=new Map([...feed.querySelectorAll('[data-post]')].map(card=>[card.dataset.post,card.querySelector('[data-comment-form] input')?.value||'']));
+  const focused=document.activeElement;
+  const focusedInput=focused?.matches('[data-comment-form] input')&&feed.contains(focused)?focused:null;
+  const focusedId=focusedInput?.closest('[data-post]')?.dataset.post;
+  const selection=focusedInput?[focusedInput.selectionStart,focusedInput.selectionEnd,focusedInput.selectionDirection]:null;
   feed.innerHTML=posts.map(post=>{
     const profile=profiles.get(post.user_id)||{};
     const postComments=comments.filter(row=>row.post_id===post.id);
@@ -125,6 +137,14 @@ async function load(){
   }
   bind(posts,comments);
   syncPostingControls();
+  if(focusedInput&&!focusedInput.isConnected&&(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement)){
+    const card=[...feed.querySelectorAll('[data-post]')].find(node=>node.dataset.post===focusedId);
+    const next=card?.querySelector('[data-comment-form] input');
+    if(next&&!next.disabled){
+      next.focus({preventScroll:true});
+      if(selection?.[0]!==null&&selection?.[1]!==null)next.setSelectionRange(...selection);
+    }
+  }
 }
 
 function reportTarget({network='real',targetType,targetId,label}){
