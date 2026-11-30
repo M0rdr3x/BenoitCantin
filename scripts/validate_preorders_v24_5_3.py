@@ -81,6 +81,8 @@ for token in (
     "Aucun paiement n’a été prélevé",
     "function lockReservation()", "reservationUncertain", "readyRoots.has(root)",
     "navigator.onLine === false", "error !== null",
+    "beginPreorderOperation('reservation')", "finish(reservationUncertain)",
+    "sinjira:preorder-preference-updated", "preserveDraft",
 ):
     require(client, token, "client précommandes")
 

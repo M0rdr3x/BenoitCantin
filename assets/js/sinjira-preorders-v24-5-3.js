@@ -1,3 +1,4 @@
+import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.0';
 import {
   escapeHtml,
   formatDate,
@@ -25,10 +26,24 @@ const roots = [...document.querySelectorAll('[data-preorder-root]')];
 const readyRoots = new WeakSet();
 let reservationBusy = false;
 let reservationUncertain = false;
+let reservationRefreshing = false;
+
+function syncReservationActions() {
+  if (reservationBusy || preorderOperationState().kind === 'reservation') return;
+  const shared = preorderOperationState();
+  for (const root of roots) {
+    const n = rootNodes(root);
+    const blocked = !!shared.kind || shared.uncertain || reservationUncertain || reservationRefreshing || !readyRoots.has(root);
+    for (const control of [n.submit,n.cancel]) if (control) control.disabled = blocked;
+    const print = n.state?.querySelector('[data-preorder-print]');
+    if (print) print.disabled = blocked;
+  }
+}
+window.addEventListener('sinjira:preorder-operation-state', syncReservationActions);
 
 function canChangeReservation(root, nodes) {
-  if (reservationBusy || !readyRoots.has(root)) return false;
-  if (reservationUncertain) {
+  if (reservationBusy || reservationRefreshing || !readyRoots.has(root) || preorderOperationState().kind) return false;
+  if (reservationUncertain || preorderOperationState().uncertain) {
     setStatus(nodes.status, 'État de réservation à vérifier. Rechargez la page avant toute nouvelle opération.','info');
     return false;
   }
@@ -180,7 +195,7 @@ function printPreorderConfirmation(preorder) {
   window.setTimeout(() => printWindow.print(), 50);
 }
 
-function renderState(nodes, preorder) {
+function renderState(nodes, preorder, preserveDraft = false) {
   if (nodes.disclosure) nodes.disclosure.checked = false;
   if (!nodes.state) return;
   if (!preorder) {
@@ -230,14 +245,16 @@ function renderState(nodes, preorder) {
   copyButton?.addEventListener('click', () => copyReservationReference(preorder.reservation_reference, copyButton, copyStatus));
   nodes.state.querySelector('[data-preorder-print]')?.addEventListener('click', () => printPreorderConfirmation(preorder));
 
-  if (nodes.format) nodes.format.value = preorder.preferred_format || 'undecided';
-  if (nodes.quantity) nodes.quantity.value = String(preorder.quantity || 1);
-  if (nodes.contact) nodes.contact.checked = preorder.contact_when_sales_open !== false;
+  if (!preserveDraft) {
+    if (nodes.format) nodes.format.value = preorder.preferred_format || 'undecided';
+    if (nodes.quantity) nodes.quantity.value = String(preorder.quantity || 1);
+    if (nodes.contact) nodes.contact.checked = preorder.contact_when_sales_open !== false;
+  }
   if (nodes.cancel) nodes.cancel.hidden = !reserved;
   if (nodes.submit) nodes.submit.textContent = reserved ? 'Mettre à jour ma précommande' : 'Réactiver ma précommande';
 }
 
-async function refreshRoot(root, user = null) {
+async function refreshRoot(root, user = null, preserveDraft = false) {
   const nodes = rootNodes(root);
   const currentUser = user || await getCurrentUser();
 
@@ -253,15 +270,36 @@ async function refreshRoot(root, user = null) {
 
   readyRoots.delete(root);
   const preorder = await readPreorder();
-  renderState(nodes, preorder);
+  renderState(nodes, preorder, preserveDraft);
   if (nodes.auth) nodes.auth.hidden = true;
   if (nodes.form) nodes.form.hidden = false;
   readyRoots.add(root);
+  syncReservationActions();
 }
 
-async function refreshAll(user = null) {
-  for (const root of roots) await refreshRoot(root, user);
+async function refreshAll(user = null, preserveDraft = false) {
+  for (const root of roots) await refreshRoot(root, user, preserveDraft);
 }
+
+// La confirmation imprimable doit refléter la préférence enregistrée.
+// Conserver les champs de réservation, mais redemander le consentement.
+window.addEventListener('sinjira:preorder-preference-updated', async () => {
+  if (!roots.length || reservationUncertain || reservationRefreshing) return;
+  reservationRefreshing = true;
+  syncReservationActions();
+  try {
+    await refreshAll(null, true);
+    for (const root of roots) setStatus(rootNodes(root).status,
+      'Confirmation actualisée. Vos choix de réservation sont conservés; confirmez à nouveau les conditions avant de les enregistrer.', 'info');
+  } catch {
+    reservationUncertain = true;
+    for (const root of roots) setStatus(rootNodes(root).status,
+      'Confirmation de réservation non actualisée. Rechargez la page avant de poursuivre ou d’imprimer.', 'error');
+  } finally {
+    reservationRefreshing = false;
+    syncReservationActions();
+  }
+});
 
 function announcePreorderUpdate() {
   window.dispatchEvent(new CustomEvent('sinjira:preorder-updated'));
@@ -291,6 +329,8 @@ async function reserve(root, event) {
     return;
   }
 
+  const finish = beginPreorderOperation('reservation');
+  if (!finish) return;
   const release = lockReservation();
   let confirmed = false;
   setStatus(nodes.status, 'Réservation en cours…','info');
@@ -318,6 +358,8 @@ async function reserve(root, event) {
         : 'Réservation non confirmée. Votre saisie est conservée; rechargez la page pour vérifier son état avant de réessayer.', 'error');
   } finally {
     release();
+    finish(reservationUncertain);
+    syncReservationActions();
   }
 }
 
@@ -326,6 +368,8 @@ async function cancel(root) {
   if (!canChangeReservation(root, nodes) || nodes.cancel?.hidden) return;
   if (!confirm('Annuler votre réservation de précommande du Livre I ? Aucun paiement n’a été prélevé.')) return;
   if (!canChangeReservation(root, nodes)) return;
+  const finish = beginPreorderOperation('reservation');
+  if (!finish) return;
   const release = lockReservation();
   let confirmed = false;
   setStatus(nodes.status, 'Annulation en cours…','info');
@@ -345,6 +389,8 @@ async function cancel(root) {
       : 'Annulation non confirmée. Rechargez la page pour vérifier votre réservation avant de réessayer.', 'error');
   } finally {
     release();
+    finish(reservationUncertain);
+    syncReservationActions();
   }
 }
 
@@ -364,6 +410,7 @@ if (roots.length) {
     }
     try {
       await refreshAll(user);
+      syncReservationActions();
     } catch (error) {
       console.error('[SINJIRA preorder load]', error);
       for (const root of roots) setStatus(rootNodes(root).status, error?.message || 'Impossible de charger votre précommande.', 'error');

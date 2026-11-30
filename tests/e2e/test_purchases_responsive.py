@@ -178,6 +178,53 @@ def check_cost_estimates(browser):
         ctx.close()
 
 
+def check_cross_module_lock(browser):
+    ctx=browser.new_context(service_workers="block",viewport={"width":390,"height":760})
+    try:
+        ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).netloc==urlparse(BASE).netloc else r.abort())
+        for asset in ("sinjira-preorder-cost-summary-v24-5-25.js","sinjira-preorder-tax-estimate-v24-5-27.js"):
+            ctx.route("**/"+asset+"*",lambda r:r.fulfill(content_type="text/javascript",body=""))
+        ctx.route("**/coordination-fixture.html",lambda r:r.fulfill(content_type="text/html",body="""<div data-preorder-root><p data-preorder-coordination hidden></p><p data-preorder-auth></p><form data-preorder-form hidden><select data-preorder-format><option value="digital">Numérique</option></select><input data-preorder-quantity type="number" value="1"><input type="checkbox" data-preorder-contact><input type="checkbox" data-preorder-disclosure><button data-preorder-submit>Réserver</button><button type="button" data-preorder-cancel hidden>Annuler</button></form><div data-preorder-state hidden></div><p data-preorder-status></p></div><div data-preorder-fulfillment><div data-pf-preference-panel hidden><select data-pf-method><option value="undecided">Plus tard</option><option value="shipping">Livraison</option></select><select data-pf-pickup-select></select><button data-pf-save-preference>Enregistrer</button></div><p data-pf-preference-status hidden></p></div><script type="module" src="/assets/js/sinjira-preorders-v24-5-3.js"></script><script type="module" src="/assets/js/sinjira-preorder-fulfillment-v24-5-6.js"></script>"""))
+        ctx.route("**/assets/js/sinjira-supabase.js",lambda r:r.fulfill(content_type="text/javascript",body="""window.calls=[];window.pending=[];window.method='undecided';
+          export const escapeHtml=x=>String(x??'');export const formatDate=()=>'';export const getCurrentUser=async()=>({id:'fixture'});export const isSinjiraBackendConfigured=()=>true;
+          export const setStatus=(node,msg)=>node.textContent=msg;
+          export const getSupabase=()=>({rpc(name,payload){
+            if(name==='product_preorder_my_status')return Promise.resolve({data:{status:'reserved',quantity:1,preferred_format:'digital',payment_status:'not_collected',financial_commitment:false,fulfillment_preference:window.method},error:null});
+            if(name==='product_preorder_fulfillment_options')return Promise.resolve({data:{},error:null});
+            if(name==='product_preorder_fulfillment_status')return Promise.resolve({data:{fulfillment_preference:window.method},error:null});
+            window.calls.push({name,payload});return new Promise(resolve=>window.pending.push(resolve));
+          }});"""))
+        page=ctx.new_page()
+        page.goto(urljoin(BASE,"coordination-fixture.html"))
+        submit=page.locator("[data-preorder-submit]"); cancel=page.locator("[data-preorder-cancel]")
+        method=page.locator("[data-pf-method]"); save=page.locator("[data-pf-save-preference]")
+        qty=page.locator("[data-preorder-quantity]"); consent=page.locator("[data-preorder-disclosure]")
+        notice=page.locator("[data-preorder-coordination]")
+        expect(submit).to_be_enabled(); expect(save).to_be_enabled()
+        qty.fill("3"); consent.check(); method.select_option("shipping")
+        save.click()
+        expect(submit).to_be_disabled(); expect(cancel).to_be_disabled()
+        expect(notice).to_contain_text("en cours")
+        page.evaluate("document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
+        assert page.evaluate("window.calls.length")==1
+        page.evaluate("window.method='shipping';window.pending.shift()({data:true,error:null})")
+        expect(page.locator("[data-preorder-status]")).to_contain_text("Confirmation actualisée")
+        expect(submit).to_be_enabled(); expect(save).to_be_enabled()
+        expect(qty).to_have_value("3"); expect(consent).not_to_be_checked()
+        expect(page.locator("[data-preorder-state]")).to_contain_text("Livraison — frais à ma charge")
+        expect(notice).to_be_hidden()
+        consent.check(); submit.click()
+        expect(save).to_be_disabled()
+        page.evaluate("document.querySelector('[data-pf-save-preference]').dispatchEvent(new MouseEvent('click'))")
+        assert page.evaluate("window.calls.length")==2
+        page.evaluate("window.pending.shift()({})")
+        expect(notice).to_contain_text("État à vérifier")
+        expect(submit).to_be_disabled(); expect(save).to_be_disabled()
+        assert page.evaluate("window.calls.length")==2
+    finally:
+        ctx.close()
+
+
 def run():
     assert urlparse(BASE).hostname in {"127.0.0.1","localhost"}
     assert ENGINE in {"chromium","firefox","webkit"}
@@ -238,6 +285,7 @@ def run():
             check_reservation_lock(browser)
             check_fulfillment_recovery(browser)
             check_cost_estimates(browser)
+            check_cross_module_lock(browser)
         finally:
             browser.close()
     print(f"OK achats responsive: {ENGINE}")

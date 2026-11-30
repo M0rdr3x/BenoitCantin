@@ -1,3 +1,4 @@
+import {beginPreorderOperation,preorderOperationState} from './sinjira-preorder-operation-v1.mjs?v=1.0.0';
 import './sinjira-preorder-cost-summary-v24-5-25.js?v=24.5.46';
 import './sinjira-preorder-tax-estimate-v24-5-27.js?v=24.5.46';
 import { escapeHtml, getCurrentUser, getSupabase, isSinjiraBackendConfigured } from './sinjira-supabase.js';
@@ -17,8 +18,9 @@ function preferenceSnapshot(n) {
   return JSON.stringify([n.method?.value || 'undecided', n.pickupSelect?.value || '']);
 }
 function lockPreference(n, st) {
+  const shared = preorderOperationState();
   for (const field of [n.method, n.pickupSelect, n.savePreference]) {
-    if (field) field.disabled = st.preferenceBusy || !st.preferenceReady || st.preferenceUncertain;
+    if (field) field.disabled = st.preferenceBusy || !st.preferenceReady || st.preferenceUncertain || !!shared.kind || shared.uncertain;
   }
   n.preferencePanel?.setAttribute('aria-busy', String(st.preferenceBusy));
 }
@@ -210,13 +212,15 @@ function togglePickupChoice(n, options) {
 
 async function savePreference(root, options) {
   const n = nodes(root), st = state(root);
-  if (!st.preferenceReady || st.preferenceBusy || st.preferenceUncertain) return;
+  if (!st.preferenceReady || st.preferenceBusy || st.preferenceUncertain || preorderOperationState().kind || preorderOperationState().uncertain) return;
   if (navigator.onLine === false) {
     status(n.preferenceStatus, 'Enregistrement non lancé : connexion Internet indisponible. Votre choix est conservé.', 'info'); return;
   }
   const method = String(n.method?.value || 'undecided');
   const pickupCode = method === 'pickup' ? String(n.pickupSelect?.value || '') : '';
   if (!['shipping','pickup','undecided'].includes(method)) return;
+  const finish = beginPreorderOperation('preference');
+  if (!finish) return;
   st.preferenceBusy = true;
   lockPreference(n, st);
   let confirmed = false;
@@ -245,7 +249,9 @@ async function savePreference(root, options) {
       : 'Enregistrement non confirmé. Votre choix est conservé; rechargez la page pour vérifier son état.', 'error');
   } finally {
     st.preferenceBusy = false;
+    finish(st.preferenceUncertain);
     lockPreference(n, st);
+    if (confirmed && !st.preferenceUncertain) window.dispatchEvent(new Event('sinjira:preorder-preference-updated'));
   }
 }
 
@@ -267,7 +273,7 @@ async function initRoot(root, user) {
   });
   n.method?.addEventListener('change', () => togglePickupChoice(n, options || {}));
   n.savePreference?.addEventListener('click', () => savePreference(root, options || {}));
-  await loadPreference(root, user, options || {});
+  window.addEventListener('sinjira:preorder-operation-state', () => lockPreference(n, state(root)));
   window.addEventListener('sinjira:preorder-updated', async () => {
     const st = state(root);
     if (st.preferenceUncertain) return;
@@ -283,6 +289,7 @@ async function initRoot(root, user) {
     try { await loadPreference(root, await getCurrentUser(), options || {}); }
     catch { status(n.preferenceStatus, 'Vérification indisponible. Rechargez la page.', 'error'); }
   });
+  await loadPreference(root, user, options || {});
 }
 
 if (roots.length) {

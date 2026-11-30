@@ -77,7 +77,7 @@ def main()->int:
     for runtime,name in [(public_js,'public'),(admin_js,'admin')]:
         if 'fetch(' in runtime or '.functions.invoke(' in runtime:errors.append(f'Runtime {name} appelle un transport externe au lieu des RPC Supabase.')
 
-    for marker in ['estimateversion', 'preferenceuncertain', 'function lockpreference', 'navigator.online === false', 'ok !== true', 'error !== null', 'current === null', 'row.estimate_nonbinding !== true']:
+    for marker in ['estimateversion', 'preferenceuncertain', 'function lockpreference', 'navigator.online === false', 'ok !== true', 'error !== null', 'current === null', 'row.estimate_nonbinding !== true', "beginpreorderoperation('preference')", 'finish(st.preferenceuncertain)', 'sinjira:preorder-preference-updated']:
         if marker not in public_js:errors.append(f'Garde UX réception absente: {marker}')
     runtime_pattern=r'sinjira-preorder-fulfillment-v24-5-6\.js\?v=[0-9]+\.[0-9]+\.[0-9]+'
     for html,name in [(public,'Page publique'),(account,'Compte')]:
