@@ -185,6 +185,70 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
         self.assertFalse((out / 'functions/life-story-delivery').exists())
         self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
 
+    def test_malformed_ledger_is_rejected_before_workspace_creation(self):
+        self.write_batch([])
+        ledger = self.supabase / 'production-migration-ledger.txt'
+        for raw in (
+            b'20260101000000 nested/name\n',
+            b'20260101000000 name with spaces\n',
+            b'20260101000000 name.sql\n',
+            '٢٠٢٦٠١٠١٠٠٠٠٠٠ baseline\n'.encode('utf-8'),
+            b'20260101000000 baseline\r\n',
+            b'20260101000000 baseline\x00\n',
+            '# comment\u2028\n20260101000000 baseline\n'.encode('utf-8'),
+            b'\xff',
+        ):
+            with self.subTest(raw=raw):
+                ledger.write_bytes(raw)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(out.exists())
+                self.assertEqual(ledger.read_bytes(), raw)
+
+    def test_malformed_batch_is_rejected_before_workspace_creation(self):
+        batch = self.supabase / 'production-reviewed-migration-batch.txt'
+        for raw in (
+            b'20260102000000 nested/name ' + b'0' * 40 + b'\n',
+            '٢٠٢٦٠١٠٢٠٠٠٠٠٠ future '.encode('utf-8') + b'0' * 40 + b'\n',
+            b'20260102000000 future\v' + b'0' * 40 + b'\n',
+            b'20260102000000 future ' + b'0' * 40 + b'\r\n',
+        ):
+            with self.subTest(raw=raw):
+                batch.write_bytes(raw)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(out.exists())
+
+    def test_invalid_historical_migration_filename_is_rejected(self):
+        self.write_batch([])
+        for name in ('bad.name', 'bad name', 'bad-name'):
+            with self.subTest(name=name):
+                src = self.write_migration('20260101000000', name)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('Nom ou type de migration invalide', self.output(proc))
+                self.assertFalse(out.exists())
+                src.unlink()
+
+    def test_source_ledger_link_is_rejected_before_reading(self):
+        self.write_batch([])
+        ledger = self.supabase / 'production-migration-ledger.txt'
+        ledger.unlink()
+        ledger.symlink_to(self.root / 'absent-synthetic-source.txt')
+        proc, out = self.run_builder()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('Lien symbolique interdit', self.output(proc))
+        self.assertFalse(out.exists())
+
+    def test_source_migration_link_is_rejected_before_hashing(self):
+        self.write_batch([('20260102000000', 'future', '0' * 40)])
+        (self.migrations / '20260102000000_future.sql').symlink_to(
+            self.root / 'absent-synthetic-source.sql')
+        proc, out = self.run_builder()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('Lien symbolique interdit', self.output(proc))
+        self.assertFalse(out.exists())
+
     def test_workspace_cannot_delete_an_unrelated_output(self):
         outside = self.root / 'private-unrelated'
         outside.mkdir()
