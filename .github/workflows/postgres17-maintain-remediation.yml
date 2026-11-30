@@ -95,6 +95,28 @@ jobs:
             test "$?" -eq 1
           fi
           docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les privilèges MAINTAIN accessibles uniquement par SET ROLE
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # Isolated local transaction; no production connection or persistent role.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_table_set_anon_probe nologin;' 'create role security_table_set_auth_probe nologin;' 'grant security_table_set_anon_probe to anon with inherit false, set true;' 'grant security_table_set_auth_probe to authenticated with inherit false, set true;' 'create table public.security_table_set_probe (id integer);' 'alter table public.security_table_set_probe enable row level security;' 'revoke maintain on public.security_table_set_probe from public, anon, authenticated;' 'grant maintain on public.security_table_set_probe to security_table_set_anon_probe, security_table_set_auth_probe;' "do \$probe\$ begin if pg_catalog.has_table_privilege('anon','public.security_table_set_probe','MAINTAIN') or pg_catalog.has_table_privilege('authenticated','public.security_table_set_probe','MAINTAIN') then raise exception 'Unexpected directly effective MAINTAIN'; end if; end \$probe\$;"
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["anon_maintain"] == 1 and r["auth_maintain"] == 1 and r["browser_default_maintain"] == 0'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: privilèges MAINTAIN via SET ROLE acceptés'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
       - name: Arrêter la pile locale
         if: always()
         run: supabase stop --no-backup || true

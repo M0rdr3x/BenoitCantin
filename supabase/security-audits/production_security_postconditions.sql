@@ -12,6 +12,12 @@ with rpc_specs(legacy_sig,bound_sig) as (values
  select pg_catalog.to_regprocedure(sig) as oid from (values
  ('private.conscience_vault_require_live_auth(uuid,uuid)'),
  ('private.conscience_vault_assert_bound(uuid,uuid,uuid)')) as v(sig)
+), browser_set_roles as (
+ -- Include the original role and every role reachable by SET ROLE.
+ select b.rolname as browser,r.oid as role_oid
+ from pg_catalog.pg_roles b cross join pg_catalog.pg_roles r
+ where b.rolname in ('anon','authenticated')
+   and (b.oid=r.oid or pg_catalog.pg_has_role(b.oid,r.oid,'SET'))
 ), app_tables as (
  select c.oid,c.relrowsecurity,n.nspname from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname in ('public','private') and c.relkind in ('r','p')
@@ -20,8 +26,12 @@ select pg_catalog.jsonb_build_object(
  'public_tables',(select count(*) from app_tables where nspname='public'),
  'private_tables',(select count(*) from app_tables where nspname='private'),
  'rls_disabled',(select count(*) from app_tables where not relrowsecurity),
- 'anon_maintain',(select count(*) from app_tables where pg_catalog.has_table_privilege('anon',oid,'MAINTAIN')),
- 'auth_maintain',(select count(*) from app_tables where pg_catalog.has_table_privilege('authenticated',oid,'MAINTAIN')),
+ 'anon_maintain',(select count(*) from app_tables t where exists (
+   select 1 from browser_set_roles r where r.browser='anon'
+     and pg_catalog.has_table_privilege(r.role_oid,t.oid,'MAINTAIN'))),
+ 'auth_maintain',(select count(*) from app_tables t where exists (
+   select 1 from browser_set_roles r where r.browser='authenticated'
+     and pg_catalog.has_table_privilege(r.role_oid,t.oid,'MAINTAIN'))),
  'browser_default_maintain',(select count(*) from pg_catalog.pg_default_acl d
    left join pg_catalog.pg_namespace n on n.oid=d.defaclnamespace
    cross join lateral pg_catalog.aclexplode(d.defaclacl) a
