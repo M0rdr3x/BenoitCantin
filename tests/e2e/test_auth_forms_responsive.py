@@ -155,6 +155,22 @@ def assert_inline_feedback(context):
         assert_ok("help" in field.get_attribute("aria-describedby").split(), "aide d'origine perdue")
         field.fill("invalide")
         assert_ok(error.is_visible(), "erreur effacée avant correction")
+        assert_ok("adresse courriel valide" in error.inner_text(), "message courriel incorrect")
+        field.evaluate("(el) => {el.type='text';el.pattern='[0-9]+';}")
+        page.wait_for_function("() => document.querySelector('.sinjira-field-error')?.textContent === 'Vérifiez le format demandé.'")
+        assert_ok(error.count() == 1, "erreur dupliquée lors du changement de contraintes")
+        field.evaluate("(el) => {el.pattern='[a-z]+';}")
+        page.wait_for_function("() => !document.querySelector('.sinjira-field-error')")
+        assert_ok(field.get_attribute("aria-describedby") == "help", "aide perdue après modification de pattern")
+        field.evaluate("(el) => {el.removeAttribute('pattern');el.type='email';el.reportValidity();}")
+        assert_ok(error.count() == 1, "erreur absente après retour du type courriel")
+        field.evaluate("""(el) => {
+          el.value='exemple@example.invalid';
+          window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+        }""")
+        assert_ok(error.count() == 0, "erreur périmée après restauration de page")
+        field.fill("invalide")
+        field.evaluate("(el) => el.reportValidity()")
         field.fill("exemple@example.invalid")
         assert_ok(error.count() == 0, "erreur non retirée après correction")
         assert_ok(field.get_attribute("aria-invalid") is None, "état invalide résiduel")
