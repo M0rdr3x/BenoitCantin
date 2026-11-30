@@ -7,15 +7,34 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:4173/").rstrip("/")
 ENGINE = os.environ.get("BROWSER", "chromium")
+
+
+def isolate(context):
+    # Le test de navigation publique ne doit contacter aucun service externe.
+    def route_request(route):
+        url = urlsplit(route.request.url)
+        base = urlsplit(BASE)
+        if (url.scheme, url.netloc) != (base.scheme, base.netloc):
+            return route.abort()
+        if route.request.resource_type == "script" and url.path != "/assets/js/sinjira-universe-nav-v2.js":
+            return route.fulfill(status=200, content_type="text/javascript", body="/* isolé */")
+        return route.continue_()
+    context.route("**/*", route_request)
+
 PAGES = (
     "/projets/sinjira/",
     "/projets/sinjira/romans/",
     "/projets/sinjira/jeux/",
+    "/projets/sinjira/registre/",
+    "/projets/sinjira/communaute/",
+    "/projets/sinjira/monde-parallele/",
+    "/projets/sinjira/codex/",
 )
 WIDTHS = (240, 320, 390, 768, 1440)
 DESTINATIONS = (
@@ -54,8 +73,9 @@ def main() -> None:
                 for width in WIDTHS:
                     context = browser.new_context(
                         viewport={"width": width, "height": 820},
-                        reduced_motion="reduce",
+                        reduced_motion="reduce", service_workers="block",
                     )
+                    isolate(context)
                     try:
                         page = context.new_page()
                         response = page.goto(BASE + path, wait_until="domcontentloaded")
@@ -152,10 +172,11 @@ def main() -> None:
                         context.close()
 
             # Dégradation progressive : les sept rubriques restent accessibles
-            # sur les trois pages, même lorsque JavaScript est désactivé.
+            # sur les sept pages, même lorsque JavaScript est désactivé.
             context = browser.new_context(
-                viewport={"width": 240, "height": 820}, java_script_enabled=False
+                viewport={"width": 240, "height": 820}, java_script_enabled=False, service_workers="block"
             )
+            isolate(context)
             try:
                 page = context.new_page()
                 for path in PAGES:
