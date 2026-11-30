@@ -6,6 +6,8 @@ on:
     paths:
       - 'supabase/tests/postgres17_maintain_postcheck.test.sql'
       - 'scripts/validate_maintain_exact_replay.py'
+      - 'scripts/validate_production_security_postconditions.py'
+      - 'supabase/security-audits/production_security_postconditions.sql'
       - 'supabase/tests/security_advisor_contract_v24_5_24.test.sql'
       - 'supabase/tests/privileged_rpc_effective_acl.test.sql'
       - '.github/workflows/postgres17-maintain-remediation.yml'
@@ -46,6 +48,97 @@ jobs:
           supabase test db supabase/tests/postgres17_maintain_postcheck.test.sql --local
           supabase test db supabase/tests/security_advisor_contract_v24_5_24.test.sql --local
           supabase test db supabase/tests/privileged_rpc_effective_acl.test.sql --local
+      - name: Vérifier les postconditions effectives et refuser une régression locale
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/validate_production_security_postconditions.py --self-test
+          # Target only the local Docker database created by supabase start.
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+          # Deliberate synthetic regression inside an explicitly rolled-back local transaction.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create table public.security_effects_probe (id integer);' 'alter table public.security_effects_probe enable row level security;' 'grant maintain on public.security_effects_probe to anon;' 'grant execute on function public.service_conscience_list_entries(uuid,uuid) to service_role;'
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: régression synthétique acceptée'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les privilèges par défaut transmis par des rôles intermédiaires
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # This transaction runs only in the disposable local Docker database.
+          # Isolate the default ACL regression from any existing table grants.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_default_inherit_probe nologin;' 'create role security_default_set_probe nologin;' 'grant security_default_inherit_probe to anon with inherit true, set false;' 'grant security_default_set_probe to authenticated with inherit false, set true;' 'alter default privileges for role postgres in schema public grant maintain on tables to security_default_inherit_probe, security_default_set_probe;'
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; assert json.load(sys.stdin)["browser_default_maintain"] == 2'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: privilèges par défaut indirects acceptés'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les privilèges MAINTAIN accessibles uniquement par SET ROLE
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # Isolated local transaction; no production connection or persistent role.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_table_set_anon_probe nologin;' 'create role security_table_set_auth_probe nologin;' 'grant security_table_set_anon_probe to anon with inherit false, set true;' 'grant security_table_set_auth_probe to authenticated with inherit false, set true;' 'create table public.security_table_set_probe (id integer);' 'alter table public.security_table_set_probe enable row level security;' 'revoke maintain on public.security_table_set_probe from public, anon, authenticated;' 'grant maintain on public.security_table_set_probe to security_table_set_anon_probe, security_table_set_auth_probe;' "do \$probe\$ begin if pg_catalog.has_table_privilege('anon','public.security_table_set_probe','MAINTAIN') or pg_catalog.has_table_privilege('authenticated','public.security_table_set_probe','MAINTAIN') then raise exception 'Unexpected directly effective MAINTAIN'; end if; end \$probe\$;"
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["anon_maintain"] == 1 and r["auth_maintain"] == 1 and r["browser_default_maintain"] == 0'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: privilèges MAINTAIN via SET ROLE acceptés'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
+      - name: Refuser les autorisations RPC indirectes et les ACL par défaut composites
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=supabase_db_gpvivleexywljowcqkru
+          sql=supabase/security-audits/production_security_postconditions.sql
+          # Local disposable database only; no RPC is invoked.
+          report="$(
+            {
+              printf '%s\n' 'begin;' 'create role security_rpc_set_probe nologin;' 'create role security_rpc_service_probe nologin;' 'create role security_rpc_inherit_probe nologin;' 'grant security_rpc_set_probe to anon with inherit false, set true;' 'grant security_rpc_service_probe to service_role with inherit false, set true;' 'grant security_rpc_inherit_probe to security_rpc_set_probe with inherit true, set false;' 'grant execute on function public.service_conscience_list_entries_bound(uuid,uuid,uuid) to security_rpc_set_probe;' 'grant execute on function public.service_conscience_list_entries(uuid,uuid) to security_rpc_service_probe;' 'grant execute on function private.conscience_vault_assert_bound(uuid,uuid,uuid) to security_rpc_service_probe;' 'alter default privileges for role postgres in schema public grant maintain on tables to security_rpc_inherit_probe;'
+              cat "$sql"
+              printf '%s\n' 'rollback;'
+            } | docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f -
+          )"
+          printf '%s\n' "$report" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert all(r[k] == 1 for k in ("bound_rpc_invalid", "legacy_rpc_invalid", "private_helper_invalid", "browser_default_maintain"))'
+          if printf '%s\n' "$report" | python3 scripts/validate_production_security_postconditions.py; then
+            echo 'REFUS: permissions indirectes acceptées'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          docker exec -i "$db" psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 -f - < "$sql" | python3 scripts/validate_production_security_postconditions.py
       - name: Arrêter la pile locale
         if: always()
         run: supabase stop --no-backup || true

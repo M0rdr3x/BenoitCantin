@@ -12,6 +12,8 @@ on:
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/audit_production_migration_history.py'
       - 'scripts/audit_remote_edge_inventory.py'
+      - 'scripts/audit_remote_security_postconditions.py'
+      - 'scripts/validate_production_security_postconditions.py'
       - 'scripts/build_supabase_production_workspace.py'
       - 'scripts/validate_supabase_production_preflight_security.py'
       - 'scripts/test_supabase_production_preflight_security.py'
@@ -28,6 +30,8 @@ on:
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/audit_production_migration_history.py'
       - 'scripts/audit_remote_edge_inventory.py'
+      - 'scripts/audit_remote_security_postconditions.py'
+      - 'scripts/validate_production_security_postconditions.py'
       - 'scripts/build_supabase_production_workspace.py'
       - 'scripts/validate_supabase_production_preflight_security.py'
       - 'scripts/test_supabase_production_preflight_security.py'
@@ -97,6 +101,8 @@ jobs:
           python scripts/validate_supabase.py
           python scripts/validate_edge_function_inventory.py
           python scripts/audit_remote_edge_inventory.py --self-test
+          python scripts/audit_remote_security_postconditions.py --self-test
+          python scripts/validate_production_security_postconditions.py --self-test
           python scripts/validate_social_rls_contract.py
           python scripts/validate_production_migration_ledger.py
 
@@ -369,6 +375,8 @@ jobs:
           python scripts/validate_supabase.py
           python scripts/validate_edge_function_inventory.py
           python scripts/audit_remote_edge_inventory.py --self-test
+          python scripts/audit_remote_security_postconditions.py --self-test
+          python scripts/validate_production_security_postconditions.py --self-test
           python scripts/validate_social_rls_contract.py
           python scripts/validate_production_migration_ledger.py
           rm -rf .prod-workspace
@@ -527,7 +535,8 @@ jobs:
           umask 077
           (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-after.txt" 2>&1
           (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-after.txt" 2>&1
-          echo '### Vérification finale Supabase depuis le workspace protégé — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
+          python scripts/audit_remote_security_postconditions.py >> "$GITHUB_STEP_SUMMARY"
+          echo '### Vérification finale Supabase depuis le workspace protégé et postconditions SQL — réussi (détails non publiés)' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Nettoyer les diagnostics privilégiés temporaires
         if: ${{ always() }}
