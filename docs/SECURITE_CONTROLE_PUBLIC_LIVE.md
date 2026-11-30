@@ -13,6 +13,9 @@ ne justifie **pas** leur copie dans l'artefact d'hébergement.
   **16 GET non authentifiés et non intrusifs** sur une unique origine HTTPS,
   `www.benoitcantin.com`. L'outil ne lit ni n'imprime les corps HTTP,
   ne suit aucune redirection et ne lit aucune donnée de compte.
+  Le périmètre de chemins est imposé même avec Python optimisé (`-O`).
+  Une panne de sonde n'interrompt pas les autres contrôles : les résultats
+  indéterminés et les expositions observées restent signalés et font échouer le job.
 - `.github/workflows/live-public-security-boundary.yml` :
   auto-test sur les PR pertinentes et la branche principale, contrôle
   réel **quotidien** et déclenchement manuel, permissions GitHub minimales,

@@ -2,7 +2,25 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,private,extensions;
 
-select plan(12);
+select plan(14);
+
+-- RLS n'est pas une frontière si un rôle navigateur possède BYPASSRLS
+-- ou les droits effectifs du propriétaire d'une table.
+select is(
+  (select count(*)::int from pg_roles
+   where rolname in ('anon','authenticated')
+     and (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb)),
+  0, 'aucun attribut privilégié direct sur les rôles navigateur'
+);
+
+select is(
+  (select count(*)::int from pg_class c
+   join pg_namespace n on n.oid=c.relnamespace
+   cross join (values ('anon'),('authenticated')) r(role_name)
+   where n.nspname in ('public','private') and c.relkind in ('r','p')
+     and pg_has_role(r.role_name,c.relowner,'USAGE')),
+  0, 'aucun rôle navigateur ne possède les droits effectifs du propriétaire des tables'
+);
 
 select is(
   (
