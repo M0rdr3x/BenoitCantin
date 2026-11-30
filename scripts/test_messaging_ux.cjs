@@ -13,11 +13,22 @@ function fixture(mode){
   const attrs=new Map();
   const log={textContent:'',innerHTML:'',scrollHeight:500,scrollTop:450,clientHeight:50,querySelectorAll(){return [];},setAttribute(k,v){attrs.set(k,v);},getAttribute(k){return attrs.get(k)||null;}};
   const form={hidden:true,querySelector(){return draft;},reset(){draft.value='';}};
-  const contacts={innerHTML:'',querySelectorAll(){return [];}};
+  const key=mode==='real'?'user':'character';
+  let buttons=[];
+  const search={value:'',focus(){document.activeElement=this;}};
+  const contacts={contains(el){return buttons.includes(el);},
+    set innerHTML(html){
+      if(this.contains(document.activeElement))document.activeElement=null;
+      buttons=Array.from(html.matchAll(new RegExp('data-'+key+'="([^"]+)"','g')),m=>({
+        dataset:{[key]:m[1]},addEventListener(){},focus(){document.activeElement=this;}
+      }));
+    },
+    querySelectorAll(){return buttons;}
+  };
   const title={innerHTML:'',querySelector(){return null;}};
   const requests=[];
-  const document={querySelector(key){return ({
-    '[data-contact-list]':contacts,'[data-contact-search]':{value:''},
+  const document={activeElement:null,querySelector(key){return ({
+    '[data-contact-list]':contacts,'[data-contact-search]':search,
     '[data-chat-log]':log,'[data-chat-form]':form,'[data-chat-title]':title
   })[key]||null;}};
   const state={confirm:false};
@@ -30,15 +41,27 @@ function fixture(mode){
       }};
     }})};
   const setup=mode==='real'?"user={id:'me'};all=[{user_id:'a',pseudo:'A'},{user_id:'b',pseudo:'B'}];":"user={id:'me'};me={character_id:'mychar'};all=[{user_id:'a',character_id:'ca',public_name:'A'},{user_id:'b',character_id:'cb',public_name:'B'}];";
-  const api=vm.runInNewContext(body+'\n'+setup+'\n({openPeer,messages,setSending(v){sending=v;},peerId(){return peer?.'+(mode==='real'?'user_id':'character_id')+';}})',context);
-  return {api,requests,state,draft,log,contacts,form};
+  const api=vm.runInNewContext(body+'\n'+setup+'\n({openPeer,messages,renderContacts,setSending(v){sending=v;},peerId(){return peer?.'+(mode==='real'?'user_id':'character_id')+';}})',context);
+  return {api,requests,state,draft,log,contacts,form,document,search,key};
 }
 function row(body,recipient){return {data:[{id:'fixture',sender_user_id:'me',recipient_user_id:recipient,sender_character_id:'mychar',recipient_character_id:'c'+recipient,body},{id:'unrelated',sender_user_id:'me',recipient_user_id:'other',sender_character_id:'mychar',recipient_character_id:'other',body:'Hors conversation'}],error:null};}
 (async()=>{
   for(const mode of ['real','character']){
     const f=fixture(mode),a=mode==='real'?'a':'ca',b=mode==='real'?'b':'cb';
     const first=f.api.openPeer(a);
+    const oldButton=f.contacts.querySelectorAll()[1];
+    oldButton.focus();
     const second=f.api.openPeer(b);
+    assert.notEqual(f.document.activeElement,oldButton);
+    assert.equal(f.document.activeElement.dataset[f.key],b,'focus de conversation perdu');
+    f.api.renderContacts();
+    assert.equal(f.document.activeElement.dataset[f.key],b,'focus perdu pendant actualisation');
+    f.search.value='A';
+    f.api.renderContacts();
+    assert.equal(f.document.activeElement,f.search,'repli clavier absent');
+    f.search.value='';
+    f.api.renderContacts();
+    assert.equal(f.document.activeElement,f.search,'focus volé par actualisation');
     assert.equal(f.requests.length,2);
     f.requests[1].resolve(row('Conversation B','b'));
     await second;
@@ -64,8 +87,9 @@ function row(body,recipient){return {data:[{id:'fixture',sender_user_id:'me',rec
     f.requests[3].resolve(row('Historique restauré','a'));
     await retry;
     assert.match(f.log.innerHTML,/Historique restauré/);
-    f.log.scrollTop=20;
+    f.log.scrollTop=450;
     const refresh=f.api.messages();
+    f.log.scrollTop=20; // déplacement pendant la requête
     f.requests[4].resolve(row('Actualisé','a'));
     await refresh;
     assert.equal(f.log.scrollTop,20,'lecture ancienne interrompue');
