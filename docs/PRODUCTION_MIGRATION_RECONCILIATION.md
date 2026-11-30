@@ -47,3 +47,7 @@ Les compteurs anon_maintain et auth_maintain incluent désormais les tables acce
 ### Autorisations RPC indirectes et chaînes composites de rôles
 
 Les interdictions EXECUTE des six RPC liées, six RPC historiques et deux helpers privés incluent désormais les rôles atteignables par SET ROLE, et leurs droits hérités, pour les acteurs concernés (anon, authenticated, service_role selon la fonction). Le droit positif de service_role sur les RPC liées doit rester immédiatement effectif. Le contrôle MAINTAIN par défaut couvre également une chaîne combinant SET ROLE puis héritage. Une régression transactionnelle locale exige quatre compteurs non conformes égaux à 1, un refus du vérificateur puis le retour à la conformité après rollback. Aucun appel des RPC ni changement distant. Le format de rapport reste inchangé; cette mesure conservatrice du catalogue ne démontre pas une exploitation via l'API HTTP.
+
+### Intégrité de la requête distante
+
+Le client de preuve distante vérifie désormais le SHA-256 exact des octets SQL approuvés avant de construire une requête authentifiée. La lecture est bornée à 16 Kio; une modification, un ajout, une troncature ou un changement d'encodage doit échouer sans réseau. Huit mutations synthétiques vérifient cette frontière. Toute évolution légitime du SQL impose de revoir le fichier et son empreinte ensemble; ce mécanisme ne remplace ni la revue indépendante ni la protection native de la branche. Aucun changement de migration ou de production.
