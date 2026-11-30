@@ -102,6 +102,17 @@ function collect(){
     return values;
   });
 }
+// Ne jamais déplacer le focus pendant la saisie. L'utilisateur choisit
+// explicitement de rejoindre le premier champ à compléter ou à corriger.
+function nextScoreField(){
+  const fields=[...tbody.querySelectorAll('input')];
+  if(!finalPanel.hidden)fields.push($('fracture-correct'),$('fracture-incorrect'));
+  return fields.find(el=>el.getAttribute('aria-invalid')==='true')||
+    fields.find(el=>el.value==='')||null;
+}
+function syncNextScore(){
+  $('fracture-next-score').disabled=!nextScoreField();
+}
 function update(){
   if(!active)return;
   clearFieldErrors();
@@ -150,6 +161,8 @@ function update(){
     if(!roundsVerified){clearRounds();finalPanel.hidden=true;}
     else clearFinal();
     say(error?.message||'Données invalides.', 'warning');
+  }finally{
+    syncNextScore();
   }
 }
 configForm.addEventListener('submit',event=>{
@@ -164,6 +177,10 @@ configForm.addEventListener('submit',event=>{
   }catch(error){say(error.message,'warning')}
 });
 scoreForm.addEventListener('submit',event=>event.preventDefault());
+$('fracture-next-score').addEventListener('click',()=>{
+  const target=nextScoreField();
+  if(target)target.focus();
+});
 $('fracture-correct').addEventListener('input',update);
 $('fracture-incorrect').addEventListener('input',update);
 $('fracture-reset').addEventListener('click',()=>{
