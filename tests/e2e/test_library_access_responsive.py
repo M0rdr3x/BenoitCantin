@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Bibliothèque et candidatures fictives, aucun compte réel."""
 import os
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
 ENGINE = os.environ.get("BROWSER", "chromium")
-FIXTURE = r"""
+ROOT = Path(__file__).resolve().parents[2]
+SHARED = (ROOT / "assets/js/sinjira-supabase.js").read_text(encoding="utf-8")
+HELPER = SHARED[SHARED.index("export function safeInternalDestination("):SHARED.index("\nexport async function requireUser(")]
+FIXTURE = HELPER + r"""
 window.fixtureWrites=0;
 window.fixtureFail=false;
 window.fixtureAccessFail=false;
@@ -29,6 +33,10 @@ export const getSupabase=()=>({
      if(window.fixtureFail)throw Error('network');
      return {error:null};
     }
+    if(table==='sinjira_novels')return {data:[
+      {id:'fixture-novel-local',slug:'fixture-local',title:'Roman fictif local',status:'published',demo_path:'/projets/sinjira/romans/lire-demo.html?lang=fr&edition=demo',public_path:'/projets/sinjira/romans/'},
+      {id:'fixture-novel-blocked',slug:'fixture-blocked',title:'Roman fictif <b>non fiable</b>',status:'announced',demo_path:'javascript:alert(1)',public_path:'//evil.invalid/'}],error:null};
+    if(table==='sinjira_reader_library'&&owner==='fixture-user')return {data:[{novel_id:'fixture-novel-local',last_page:7,progress_percent:42}],error:null};
     if(table==='projects')return {data:[{id:'fixture-game',name:'Projet fictif',description:'X'.repeat(180),slug:'fracture-du-reseau-mere',public_path:'/projets/sinjira/jeux/',play_path:'/compte/projet.html',allow_tester_requests:true}],error:null};
     if(owner!=='fixture-user')throw Error('Missing user');
     return {data:[],error:null};
@@ -48,8 +56,9 @@ def run():
             ctx.route("**/*",lambda r:r.continue_() if urlparse(r.request.url).hostname in {"127.0.0.1","localhost"} else r.abort())
             ctx.route("**/assets/js/sinjira-account.js*",lambda r:r.fulfill(content_type="text/javascript",body="export {};"))
             ctx.route("**/assets/js/sinjira-supabase.js*",lambda r:r.fulfill(content_type="text/javascript",body=FIXTURE))
+            ctx.route("**/assets/js/sinjira-account-v18.js*",lambda r:r.fulfill(content_type="text/javascript",body="export {};"))
             page=ctx.new_page()
-            for route in ("bibliotheque.html","bibliotheque-jeux.html","bibliotheque-ressources.html"):
+            for route in ("bibliotheque.html","bibliotheque-jeux.html","bibliotheque-ressources.html","bibliotheque-romans.html"):
                 page.goto(urljoin(BASE,"compte/"+route),wait_until="load")
                 tabs=page.locator(".sinjira-library-tabs a")
                 expect(tabs).to_have_count(4)
@@ -60,6 +69,31 @@ def run():
                     for tab in tabs.all():
                         rect=tab.bounding_box()
                         assert rect and rect["height"]>=47.5 and rect["width"]>=44,(route,width,rect)
+            for route in ("bibliotheque-romans.html","mes-lectures.html"):
+                page.goto(urljoin(BASE,"compte/"+route),wait_until="load")
+                collection=page.locator("[data-reader-library]")
+                expect(collection).to_have_attribute("aria-busy","false")
+                cards=collection.locator("[data-v2461-novel]")
+                expect(cards).to_have_count(2)
+                local=collection.locator("[data-v2461-novel=fixture-novel-local]")
+                blocked=collection.locator("[data-v2461-novel=fixture-novel-blocked]")
+                expect(local.get_by_role("link",name="Lire la démo",exact=True)).to_have_attribute("href","/projets/sinjira/romans/lire-demo.html?lang=fr&edition=demo")
+                expect(local.get_by_role("progressbar",name="Progression enregistrée, édition non identifiée")).to_have_attribute("value","42")
+                expect(local).to_contain_text("page enregistrée 7 (édition non identifiée)")
+                expect(collection.get_by_text("Continuer ma lecture",exact=True)).to_have_count(0)
+                expect(blocked.get_by_role("link",name="Lire la démo",exact=True)).to_have_count(0)
+                expect(blocked.get_by_role("link",name="Page du roman",exact=True)).to_have_attribute("href","/projets/sinjira/romans/")
+                expect(blocked.locator("h2")).to_have_text("Roman fictif <b>non fiable</b>")
+                expect(blocked.locator("h2 b")).to_have_count(0)
+                for width in (320,390,768,1440):
+                    page.set_viewport_size({"width":width,"height":780})
+                    for card in cards.all():
+                        rect=card.bounding_box()
+                        assert rect and rect["width"]>0 and rect["x"]>=-2 and rect["x"]+rect["width"]<=width+2,(route,width,rect)
+                    link=local.get_by_role("link",name="Lire la démo",exact=True)
+                    link.focus()
+                    expect(link).to_be_focused()
+                assert page.evaluate("window.fixtureWrites")==0
             page.goto(urljoin(BASE,"compte/bibliotheque-jeux.html"),wait_until="load")
             start=page.locator("[data-request-tester]")
             form=page.locator("[data-tester-form]")
