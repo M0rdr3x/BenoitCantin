@@ -14,3 +14,6 @@ Les lignes sinjira_reader_library sont identifiées par (user_id, novel_id), san
 - Compiler le premier APK PDF et qualifier sur appareil, puis EPUB. Aucun lien de téléchargement public ni activation des magasins natifs avant validation.
 
 La PR n'applique aucun changement de schéma, de droits, de publication ni de configuration de production. Le contrôle statique de bibliothèque est étendu ; les tests de navigateur et la qualification du serveur restent à exécuter.
+
+## Durcissement des liens du catalogue — 1er décembre 2026
+Les destinations issues du catalogue passent par `safeInternalDestination`, puis par l'échappement HTML. Une démo dont la destination est invalide n'affiche aucun bouton dynamique ; une page de roman invalide revient à l'index des romans. Les liens fixes du Livre I restent inchangés. Les deux références de cache et le contrôle statique sont synchronisés. Aucun changement de droits, de données ni de production.

@@ -1,4 +1,4 @@
-import {getSupabase,requireUser,escapeHtml,setStatus} from './sinjira-supabase.js';
+import {getSupabase,requireUser,escapeHtml,setStatus,safeInternalDestination} from './sinjira-supabase.js';
 
 const status=document.querySelector('[data-v18-status]');
 const box=document.querySelector('[data-reader-library]');
@@ -48,6 +48,8 @@ async function load(){
       const saved=map.get(novel.id),progress=progressValue(saved?.progress_percent);
       const page=Number(saved?.last_page),id=escapeHtml(novel.id);
       const isFirst=novel.slug==='la-cendre-du-jugement';
+      const demoPath=safeInternalDestination(novel.demo_path,'');
+      const publicPath=safeInternalDestination(novel.public_path,'/projets/sinjira/romans/');
       return `<article class="reader-book-card" data-v2461-novel="${id}">
         <span class="eyebrow">${escapeHtml(novel.status==='published'?'Roman disponible':'Roman annoncé')}</span>
         <h2>${escapeHtml(novel.title)}</h2>
@@ -56,8 +58,8 @@ async function load(){
         ${saved?progressBar(progress):''}
         <p>${saved?`Dans votre bibliothèque · ${progress===null?'progression indisponible':`progression enregistrée ${progress}% (édition non identifiée)`}${Number.isSafeInteger(page)&&page>0?` · page enregistrée ${page} (édition non identifiée)`:''}`:'Pas encore ajouté à votre bibliothèque.'}</p>
         <div class="hero-actions">
-          ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':novel.demo_path?`<a class="btn btn-primary" href="${escapeHtml(novel.demo_path)}">Lire la démo</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
-          <a class="btn btn-secondary" href="${escapeHtml(novel.public_path||'/projets/sinjira/romans/')}">Page du roman</a>
+          ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':demoPath?`<a class="btn btn-primary" href="${escapeHtml(demoPath)}">Lire la démo</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
+          <a class="btn btn-secondary" href="${escapeHtml(publicPath)}">Page du roman</a>
           ${saved?`<button class="btn btn-secondary" type="button" data-v2461-remove-read="${id}">Retirer de ma bibliothèque</button>`:`<button class="btn btn-secondary" type="button" data-v2461-add-read="${id}">Ajouter à ma bibliothèque</button>`}
         </div>
       </article>`;
