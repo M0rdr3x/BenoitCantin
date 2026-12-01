@@ -84,7 +84,7 @@ JWT_SENSITIVE_GUARDS = {
     ),
     "get-novel-file-url": (
         "req.method==='OPTIONS'", "req.method!=='POST'", "MAX_REQUEST_BYTES=2048",
-        "readBoundedJson", "req.body.getReader()", "REQUEST_TOO_LARGE", "INVALID_JSON",
+        "readBoundedJson", "readLimitedUtf8BodyWithDeadline(req,MAX_REQUEST_BYTES,8000)", "REQUEST_TIMEOUT", "REQUEST_TOO_LARGE", "INVALID_JSON",
         "requiredUser(req)", "sinjira_novels", "is_sinjira_owner", "is_sinjira_admin",
         "user_entitlements", "file_ready", "createSignedUrl", "expires_in:600",
         "Cache-Control", "private, no-store", "X-Content-Type-Options", "nosniff",
@@ -363,7 +363,7 @@ def main() -> int:
         ):
             if marker not in helper:
                 errors.append(f"Lecteur HTTP borné partagé: contrôle manquant {marker}.")
-    for slug in ("get-document-url", "send-game-report", "life-story-delivery"):
+    for slug in ("get-document-url", "send-game-report"):
         entry = FUNCTIONS / slug / "index.ts"
         if entry.is_file():
             source = read_security_text(entry)
@@ -445,6 +445,11 @@ def main() -> int:
         errors.append("submit-game-contribution: sélection SQL large interdite depuis V24.5.53.")
 
     delivery_source = read_tree_text(FUNCTIONS / "life-story-delivery")
+    for marker in ("read-chunk-deadline.mjs", "readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)", "REQUEST_TIMEOUT"):
+        if marker not in delivery_source:
+            errors.append(f"life-story-delivery: garde HTTP obligatoire absent: {marker}.")
+    if "await req.text()" in delivery_source or "await req.json()" in delivery_source:
+        errors.append("life-story-delivery: lecture directe non bornée interdite.")
     if "searchParams.get('token')" in delivery_source or 'searchParams.get("token")' in delivery_source:
         errors.append("life-story-delivery: le jeton ne doit jamais être lu depuis l URL.")
     if "req.method !== 'GET'" in delivery_source:

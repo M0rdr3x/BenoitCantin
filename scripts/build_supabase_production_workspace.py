@@ -6,20 +6,34 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_SUPABASE = ROOT / 'supabase'
 LEDGER = SOURCE_SUPABASE / 'production-migration-ledger.txt'
 REVIEWED_BATCH = SOURCE_SUPABASE / 'production-reviewed-migration-batch.txt'
-MIG_RE = re.compile(r'^(\d{14})_(.+)\.sql$')
-BATCH_RE = re.compile(r'^(\d{14})\s+([a-zA-Z0-9_]+)\s+([0-9a-f]{40})$')
+MIG_RE = re.compile(r'([0-9]{14})_([a-zA-Z0-9_]+)\.sql')
+LEDGER_RE = re.compile(r'([0-9]{14})[ \t]+([a-zA-Z0-9_]+)')
+BATCH_RE = re.compile(r'([0-9]{14})[ \t]+([a-zA-Z0-9_]+)[ \t]+([0-9a-f]{40})')
+
+
+def read_manifest_lines(path: Path):
+    # Preserve physical LF lines; reject ambiguous control characters and
+    # Unicode line separators instead of silently normalizing them.
+    try:
+        raw = path.read_bytes().decode('utf-8', errors='strict')
+    except (OSError, UnicodeError):
+        raise SystemExit('Manifeste production illisible ou UTF-8 invalide.')
+    if any((ord(c) < 32 and c not in '\n\t') or 127 <= ord(c) <= 159
+           or c in '\u2028\u2029\ufeff' for c in raw):
+        raise SystemExit('Caractère de contrôle interdit dans un manifeste production.')
+    return raw.split('\n')
 
 
 def read_ledger():
     rows = []
-    for lineno, line in enumerate(LEDGER.read_text('utf-8').splitlines(), 1):
-        line = line.strip()
+    for lineno, raw in enumerate(read_manifest_lines(LEDGER), 1):
+        line = raw.strip(' \t')
         if not line or line.startswith('#'):
             continue
-        parts = line.split(None, 1)
-        if len(parts) != 2 or not re.fullmatch(r'\d{14}', parts[0]):
-            raise SystemExit(f'Ledger invalide ligne {lineno}: {line}')
-        rows.append((parts[0], parts[1].strip()))
+        match = LEDGER_RE.fullmatch(line)
+        if not match:
+            raise SystemExit(f'Ledger invalide ligne {lineno}.')
+        rows.append(match.groups())
     versions = [v for v, _ in rows]
     if versions != sorted(versions):
         raise SystemExit('Ledger production non trié.')
@@ -41,13 +55,13 @@ def read_reviewed_batch(cutoff):
         raise SystemExit('Lot de migrations production revu absent.')
 
     rows = []
-    for lineno, raw in enumerate(REVIEWED_BATCH.read_text('utf-8').splitlines(), 1):
-        line = raw.strip()
+    for lineno, raw in enumerate(read_manifest_lines(REVIEWED_BATCH), 1):
+        line = raw.strip(' \t')
         if not line or line.startswith('#'):
             continue
         match = BATCH_RE.fullmatch(line)
         if not match:
-            raise SystemExit(f'Lot de migrations production invalide ligne {lineno}: {line}')
+            raise SystemExit(f'Lot de migrations production invalide ligne {lineno}.')
         version, name, blob_sha = match.groups()
         rows.append((version, name, blob_sha))
 
@@ -147,8 +161,24 @@ def quarantine_unreviewed_edge_deploys(workspace: Path) -> tuple[str, ...]:
             }
             expected = public_guards[slug]
             # Vérifier l'APPEL du lecteur borné, non sa simple importation.
+            if slug == 'life-story-delivery':
+                # Cette route utilise le lecteur à délai absolu. Une simple
+                # importation, un délai modifié ou un retour au lecteur sans
+                # délai ne répondent plus au contrat de quarantaine.
+                body_guard = (
+                    "import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';" in source
+                    and re.search(
+                        r'\bawait\s+readLimitedUtf8BodyWithDeadline\s*\(\s*req,\s*MAX_REQUEST_BYTES,\s*8000\s*\)',
+                        source) is not None
+                    and "limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413" in source
+                    and 'if (actualDigest !== record.sha256) return errorResponse(req, 410);' in source
+                    and 'countError !== null || !receipt' in source
+                    and "receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'" in source
+                )
+            else:
+                body_guard = re.search(r'\bawait\s+readLimitedUtf8Body\s*\(', source) is not None
             if (any(marker not in source for marker in expected)
-                    or not re.search(r'\bawait\s+readLimitedUtf8Body\s*\(', source)
+                    or not body_guard
                     or (slug == 'send-game-report' and not re.search(
                         r'\bawait\s+readLimitedBinaryResponse\s*\(', source))):
                 raise SystemExit(f'Contrat public {slug} modifié : revue obligatoire.')
@@ -203,6 +233,8 @@ def main():
     if out == SOURCE_SUPABASE.resolve():
         raise SystemExit('Refus de modifier supabase/ source.')
 
+    # Reject source links before reading manifests or hashing migration files.
+    reject_source_symlinks(SOURCE_SUPABASE)
     rows = read_ledger()
     cutoff = rows[-1][0]
     reviewed = read_reviewed_batch(cutoff)
@@ -211,8 +243,8 @@ def main():
     local_future = []
     for src in sorted((SOURCE_SUPABASE / 'migrations').glob('*.sql')):
         match = MIG_RE.fullmatch(src.name)
-        if not match:
-            raise SystemExit(f'Nom de migration invalide: {src.name}')
+        if not match or not src.is_file():
+            raise SystemExit('Nom ou type de migration invalide.')
         if match.group(1) > cutoff:
             local_future.append(src.name)
 
@@ -238,7 +270,6 @@ def main():
                 f'(attendu {expected_blob_sha}, obtenu {actual_blob_sha}).'
             )
 
-    reject_source_symlinks(SOURCE_SUPABASE)
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(SOURCE_SUPABASE, out, ignore=shutil.ignore_patterns('migrations', '.temp'))
