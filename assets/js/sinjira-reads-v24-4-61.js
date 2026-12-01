@@ -10,7 +10,7 @@ function progressValue(value){
   return Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;
 }
 function progressBar(value){
-  return value===null?'':`<progress max="100" value="${value}" aria-label="Progression de lecture">${value}%</progress>`;
+  return value===null?'':`<progress max="100" value="${value}" aria-label="Progression enregistrée, édition non identifiée">${value}%</progress>`;
 }
 function requireRows(result){
   if(result.error)throw result.error;
@@ -54,9 +54,9 @@ async function load(){
         ${novel.subtitle?`<p><strong>${escapeHtml(novel.subtitle)}</strong></p>`:''}
         <p>${escapeHtml(novel.description||'')}</p>
         ${saved?progressBar(progress):''}
-        <p>${saved?`Dans votre bibliothèque · ${progress===null?'progression indisponible':`progression ${progress}%`}${Number.isSafeInteger(page)&&page>0?` · page ${page}`:''}`:'Pas encore ajouté à votre bibliothèque.'}</p>
+        <p>${saved?`Dans votre bibliothèque · ${progress===null?'progression indisponible':`progression enregistrée ${progress}% (édition non identifiée)`}${Number.isSafeInteger(page)&&page>0?` · page enregistrée ${page} (édition non identifiée)`:''}`:'Pas encore ajouté à votre bibliothèque.'}</p>
         <div class="hero-actions">
-          ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':novel.demo_path?`<a class="btn btn-primary" href="${escapeHtml(novel.demo_path)}">${saved&&progress>0?'Continuer ma lecture':'Lire la démo'}</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
+          ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':novel.demo_path?`<a class="btn btn-primary" href="${escapeHtml(novel.demo_path)}">Lire la démo</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
           <a class="btn btn-secondary" href="${escapeHtml(novel.public_path||'/projets/sinjira/romans/')}">Page du roman</a>
           ${saved?`<button class="btn btn-secondary" type="button" data-v2461-remove-read="${id}">Retirer de ma bibliothèque</button>`:`<button class="btn btn-secondary" type="button" data-v2461-add-read="${id}">Ajouter à ma bibliothèque</button>`}
         </div>

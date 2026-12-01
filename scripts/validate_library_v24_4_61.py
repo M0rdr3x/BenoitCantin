@@ -76,7 +76,7 @@ def main()->int:
 
     require(reads_html,[
         'data-v18-page="reads-v24-4-61"',
-        'sinjira-reads-v24-4-61.js?v=26.11.27.1',
+        'sinjira-reads-v24-4-61.js?v=26.11.30.1',
         'data-reader-library'
     ],'mes-lectures.html')
 
@@ -99,6 +99,15 @@ def main()->int:
         "onConflict:'user_id,novel_id'"
     ],'sinjira-reads-v24-4-61.js')
     forbid(reads_js,["from('novels')","from('reader_library')"],'sinjira-reads-v24-4-61.js')
+    # Digital Library #1423: legacy progress is not bound to an edition.
+    require(reads_js,[
+        'Lire la démo',
+        'progression enregistrée ${progress}% (édition non identifiée)',
+        'page enregistrée ${page} (édition non identifiée)',
+        'aria-label="Progression enregistrée, édition non identifiée"',
+    ],'frontière des éditions')
+    forbid(reads_js,["saved&&progress>0", "Continuer ma lecture"],'frontière des éditions')
+    require(romans_html,['sinjira-reads-v24-4-61.js?v=26.11.30.1'],'cache bibliothèque romans')
 
     require(progress_js,[
         'getCurrentUser',
