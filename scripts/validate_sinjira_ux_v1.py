@@ -131,11 +131,16 @@ def check():
     if len(re.findall(r"<link\b[^>]*rel=[\"']stylesheet[\"']", home, re.I)) > 8:
         problems.append("Budget styles de l'accueil dépassé")
     dashboard = (ROOT / "compte/index.html").read_text("utf-8")
+    quick = re.search(r'<nav class="account-quick-actions"[^>]*>(.*?)</nav>', dashboard, re.S)
+    quick_html = quick.group(1) if quick else ""
+    if '<main id="contenu" tabindex="-1">' not in dashboard:
+        problems.append("Compte: destination du lien d'évitement non focalisable")
     for href in (
         "mes-lectures.html", "bibliotheque.html", "messages.html",
-        "notifications.html", "mon-personnage.html",
+        "notifications.html", "mon-personnage.html", "mes-parties.html",
+        "securite.html", "parametres.html",
     ):
-        if not re.search(r'<a href="' + re.escape(href) + r'">', dashboard):
+        if not re.search(r'<a href="' + re.escape(href) + r'">', quick_html):
             problems.append(f"Compte: action rapide absente: {href}")
     if 'aria-labelledby="account-quick-title"' not in dashboard:
         problems.append("Compte: raccourcis sans titre accessible")

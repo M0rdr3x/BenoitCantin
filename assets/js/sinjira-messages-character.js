@@ -1,7 +1,7 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,reportContent,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.42';
 import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js?v=24.4.71';
 
-const UI_VERSION='24.4.74';
+const UI_VERSION='24.4.75';
 const contacts=document.querySelector('[data-contact-list]');
 const search=document.querySelector('[data-contact-search]');
 const log=document.querySelector('[data-chat-log]');
@@ -62,6 +62,9 @@ async function loadUnread(){
 }
 
 function renderContacts(){
+  // Une actualisation réseau ne doit pas perdre le focus clavier.
+  const active=document.activeElement;
+  const focusedId=active&&contacts.contains(active)?active.dataset.character:null;
   const q=String(search?.value||'').trim().toLowerCase();
   const rows=all.filter(item=>String(item.public_name||'').toLowerCase().includes(q));
   contacts.innerHTML=rows.map(item=>{
@@ -69,9 +72,14 @@ function renderContacts(){
     const unreadLabel=unread?` · ${unread} non lu${unread>1?'s':''}`:'';
     return `<button class="v20-contact character" data-character="${escapeHtml(item.character_id)}" aria-current="${peer?.character_id===item.character_id?'true':'false'}"><img src="${escapeHtml(portrait(item))}" alt=""><span><strong>${escapeHtml(item.public_name||'Personnage')}</strong><small>Personnage SINJIRA${unreadLabel}</small></span></button>`;
   }).join('')||'<p>Aucun personnage disponible.</p>';
-  contacts.querySelectorAll('[data-character]').forEach(button=>{
+  const buttons=Array.from(contacts.querySelectorAll('[data-character]'));
+  buttons.forEach(button=>{
     button.addEventListener('click',()=>openPeer(button.dataset.character).catch(error=>fail(error,'Impossible d’ouvrir cette conversation.')));
   });
+  if(focusedId){
+    const replacement=buttons.find(button=>button.dataset.character===focusedId);
+    (replacement||search)?.focus({preventScroll:true});
+  }
 }
 
 async function openPeer(id){
@@ -97,8 +105,6 @@ async function messages(){
   if(!peer)return;
   const version=conversationVersion,request=++requestVersion;
   const selected=peer;
-  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
-  const previousTop=log.scrollTop;
   let result;
   try{
   const s=getSupabase();
@@ -113,6 +119,10 @@ async function messages(){
     throw error;
   }
   if(version!==conversationVersion||request!==requestVersion)return;
+  // Mesurer après la requête, avant de remplacer le DOM : l'utilisateur
+  // a pu faire défiler l'historique pendant l'attente réseau.
+  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
+  const previousTop=log.scrollTop;
   log.setAttribute('aria-busy','false');
   const {data,error}=result;
   if(error){

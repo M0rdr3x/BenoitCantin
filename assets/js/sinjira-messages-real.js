@@ -1,7 +1,7 @@
 import {getSupabase,requireCommunityUser,escapeHtml,formatDate,avatarUrl,reportContent,socialStatus,socialErrorStatus} from './sinjira-social-common.js?v=24.4.42';
 import {unreadCounts,markConversationRead} from './sinjira-message-read-state.js?v=24.4.71';
 
-const UI_VERSION='24.4.74';
+const UI_VERSION='24.4.75';
 const contacts=document.querySelector('[data-contact-list]');
 const search=document.querySelector('[data-contact-search]');
 const log=document.querySelector('[data-chat-log]');
@@ -34,6 +34,9 @@ async function loadUnread(){
 }
 
 function renderContacts(){
+  // Une actualisation réseau ne doit pas perdre le focus clavier.
+  const active=document.activeElement;
+  const focusedId=active&&contacts.contains(active)?active.dataset.user:null;
   const q=String(search?.value||'').trim().toLowerCase();
   contacts.innerHTML=all
     .filter(item=>String(item.pseudo||item.display_name||'').toLowerCase().includes(q))
@@ -43,9 +46,14 @@ function renderContacts(){
       return `<button class="v20-contact" data-user="${escapeHtml(item.user_id)}" aria-current="${peer?.user_id===item.user_id?'true':'false'}"><img src="${escapeHtml(avatarUrl(item.avatar_path))}" alt=""><span><strong>${escapeHtml(item.pseudo||item.display_name||'Membre')}</strong><small>Compte réel${unreadLabel}</small></span></button>`;
     })
     .join('')||'<p>Aucun membre trouvé.</p>';
-  contacts.querySelectorAll('[data-user]').forEach(button=>{
+  const buttons=Array.from(contacts.querySelectorAll('[data-user]'));
+  buttons.forEach(button=>{
     button.addEventListener('click',()=>openPeer(button.dataset.user).catch(error=>fail(error,'Impossible d’ouvrir cette conversation.')));
   });
+  if(focusedId){
+    const replacement=buttons.find(button=>button.dataset.user===focusedId);
+    (replacement||search)?.focus({preventScroll:true});
+  }
 }
 
 async function openPeer(id){
@@ -72,8 +80,6 @@ async function messages(){
   if(!peer)return;
   const version=conversationVersion,request=++requestVersion;
   const selected=peer;
-  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
-  const previousTop=log.scrollTop;
   let result;
   try{
   result=await getSupabase().from('social_real_messages')
@@ -87,6 +93,10 @@ async function messages(){
     throw error;
   }
   if(version!==conversationVersion||request!==requestVersion)return;
+  // Mesurer après la requête, avant de remplacer le DOM : l'utilisateur
+  // a pu faire défiler l'historique pendant l'attente réseau.
+  const nearBottom=log.getAttribute('aria-busy')==='true'||log.scrollHeight-log.scrollTop-log.clientHeight<64;
+  const previousTop=log.scrollTop;
   log.setAttribute('aria-busy','false');
   const {data,error}=result;
   if(error){

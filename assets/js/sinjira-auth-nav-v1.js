@@ -110,8 +110,22 @@
       });
     }
     window.addEventListener('resize', onLayoutChange);
+    // La restauration depuis le cache de navigation peut modifier la position
+    // du ruban sans déclencher resize. Conserver un lien focalisé lisible.
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) onLayoutChange();
+    });
     if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(refresh).observe(scroll);
+      // Un changement de taille des caractères peut élargir les liens sans
+      // modifier la largeur du conteneur. Observer aussi les liens eux-mêmes.
+      var observer = new ResizeObserver(refresh);
+      observer.observe(scroll);
+      scroll.querySelectorAll('a').forEach(function (link) {
+        observer.observe(link);
+      });
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(onLayoutChange);
     }
     onLayoutChange();
   }
