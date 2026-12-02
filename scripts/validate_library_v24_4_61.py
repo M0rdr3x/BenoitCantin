@@ -76,7 +76,7 @@ def main()->int:
 
     require(reads_html,[
         'data-v18-page="reads-v24-4-61"',
-        'sinjira-reads-v24-4-61.js?v=26.12.02.1',
+        'sinjira-reads-v24-4-61.js?v=26.12.02.2',
         'data-reader-library'
     ],'mes-lectures.html')
 
@@ -112,10 +112,10 @@ def main()->int:
         'Lire la démo',
         'progression enregistrée ${progress}% (édition non identifiée)',
         'page enregistrée ${page} (édition non identifiée)',
-        'aria-label="Progression enregistrée, édition non identifiée"',
+        'aria-label="Progression enregistrée, édition non identifiée : ${escapeHtml(title)}"',
     ],'frontière des éditions')
     forbid(reads_js,["saved&&progress>0", "Continuer ma lecture"],'frontière des éditions')
-    require(romans_html,['sinjira-reads-v24-4-61.js?v=26.12.02.1'],'cache bibliothèque romans')
+    require(romans_html,['sinjira-reads-v24-4-61.js?v=26.12.02.2'],'cache bibliothèque romans')
 
     require(progress_js,[
         'getCurrentUser',

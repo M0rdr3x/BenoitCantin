@@ -9,8 +9,8 @@ function progressValue(value){
   const n=Number(value);
   return Number.isFinite(n)?Math.max(0,Math.min(100,n)):null;
 }
-function progressBar(value){
-  return value===null?'':`<progress max="100" value="${value}" aria-label="Progression enregistrée, édition non identifiée">${value}%</progress>`;
+function progressBar(value,title){
+  return value===null?'':`<progress max="100" value="${value}" aria-label="Progression enregistrée, édition non identifiée : ${escapeHtml(title)}">${value}%</progress>`;
 }
 function requireRows(result){
   if(result.error)throw result.error;
@@ -55,7 +55,7 @@ async function load(){
         <h2>${escapeHtml(novel.title)}</h2>
         ${novel.subtitle?`<p><strong>${escapeHtml(novel.subtitle)}</strong></p>`:''}
         <p>${escapeHtml(novel.description||'')}</p>
-        ${saved?progressBar(progress):''}
+        ${saved?progressBar(progress,novel.title):''}
         <p>${saved?`Dans votre bibliothèque · ${progress===null?'progression indisponible':`progression enregistrée ${progress}% (édition non identifiée)`}${Number.isSafeInteger(page)&&page>0?` · page enregistrée ${page} (édition non identifiée)`:''}`:'Pas encore ajouté à votre bibliothèque.'}</p>
         <div class="hero-actions">
           ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':demoPath?`<a class="btn btn-primary" href="${escapeHtml(demoPath)}">Lire la démo</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
@@ -69,8 +69,9 @@ async function load(){
   async function mutate(button,remove){
     if(lock.blocked())return;
     const novelId=remove?button.dataset.v2461RemoveRead:button.dataset.v2461AddRead;
-    if(!novels.some(n=>n.id===novelId))return;
-    if(remove&&!confirm('Retirer ce roman de votre bibliothèque? Votre progression enregistrée dans cette bibliothèque sera supprimée.'))return;
+    const novel=novels.find(n=>n.id===novelId);
+    if(!novel)return;
+    if(remove&&!confirm(`Retirer « ${novel.title} » de votre bibliothèque? Votre progression enregistrée dans cette bibliothèque sera supprimée.`))return;
     if(!lock.start())return;
     const restoreFocus=document.activeElement===button;
     updateControls();box.setAttribute('aria-busy','true');

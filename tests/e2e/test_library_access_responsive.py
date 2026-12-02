@@ -105,9 +105,14 @@ def check_reader_mutations(page):
         expect(remove).to_be_focused()
         expect(remove).to_have_accessible_name("Retirer de ma bibliothèque : Roman fictif <b>non fiable</b>")
         expect(local.get_by_role("progressbar")).to_have_attribute("value","42")
-        page.once("dialog",lambda d:d.dismiss())
+        confirmations=[]
+        def cancel_dialog(dialog):
+            confirmations.append(dialog.message)
+            dialog.dismiss()
+        page.once("dialog",cancel_dialog)
         remove.press("Enter")
         expect(remove).to_be_enabled()
+        assert confirmations==["Retirer « Roman fictif <b>non fiable</b> » de votre bibliothèque? Votre progression enregistrée dans cette bibliothèque sera supprimée."]
         assert page.evaluate("window.fixtureReaderWrites")==1
         page.once("dialog",lambda d:d.accept())
         remove.press("Enter")
@@ -155,7 +160,7 @@ def run():
                 local=collection.locator("[data-v2461-novel=fixture-novel-local]")
                 blocked=collection.locator("[data-v2461-novel=fixture-novel-blocked]")
                 expect(local.get_by_role("link",name="Lire la démo",exact=True)).to_have_attribute("href","/projets/sinjira/romans/lire-demo.html?lang=fr&edition=demo")
-                expect(local.get_by_role("progressbar",name="Progression enregistrée, édition non identifiée")).to_have_attribute("value","42")
+                expect(local.get_by_role("progressbar",name="Progression enregistrée, édition non identifiée : Roman fictif local")).to_have_attribute("value","42")
                 expect(local).to_contain_text("page enregistrée 7 (édition non identifiée)")
                 expect(collection.get_by_text("Continuer ma lecture",exact=True)).to_have_count(0)
                 expect(blocked.get_by_role("link",name="Lire la démo",exact=True)).to_have_count(0)

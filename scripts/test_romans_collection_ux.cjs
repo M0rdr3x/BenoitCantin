@@ -3,13 +3,15 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-reads-v24-4-61.js'),'utf8');
 const start=source.indexOf('function progressValue('),end=source.indexOf('async function load()',start);
 assert.ok(start>=0&&end>start);
-const api=vm.runInNewContext(source.slice(start,end)+'\n({progressValue,progressBar,requireRows,actionLock})');
+const escapeLine=fs.readFileSync(path.join(__dirname,'../assets/js/sinjira-supabase.js'),'utf8').split('\n').find(l=>l.startsWith('export function escapeHtml('));
+assert.ok(escapeLine);
+const api=vm.runInNewContext(escapeLine.replace('export function','function')+'\n'+source.slice(start,end)+'\n({progressValue,progressBar,requireRows,actionLock})');
 assert.equal(api.progressValue(null),null);
 assert.equal(api.progressValue('invalid'),null);
 assert.equal(api.progressValue(0),0);
 assert.equal(api.progressValue(120),100);
 assert.equal(api.progressValue(-5),0);
-assert.match(api.progressBar(45),/<progress max="100" value="45"/);
+assert.match(api.progressBar(45,'Roman'),/<progress max="100" value="45"/);
 assert.equal(api.progressBar(null),'');
 assert.throws(()=>api.requireRows({data:null}),/invalide/);
 assert.equal(api.requireRows({data:[]}).length,0);
@@ -34,7 +36,7 @@ async function mutationScenarios(){
   let checks=0;
   function eq(actual,expected,label){assert.deepEqual(actual,expected,label);checks++;}
   async function fixture({saved=false,allow=true,writeError=false,refreshError=false}={}){
-    const writes=[],messages=[],attributes=new Map();let reads=0,listener,release;
+    const writes=[],messages=[],dialogs=[],attributes=new Map();let reads=0,listener,release;
     const pending=new Promise(resolve=>{release=resolve;});
     let library=saved?[{novel_id:'n',last_page:7,progress_percent:42}]:[];
     const original={dataset:saved?{v2461RemoveRead:'n'}:{v2461AddRead:'n'},disabled:false,hasAttribute:k=>saved&&k==='data-v2461-remove-read',closest(){return this;},focus(){doc.activeElement=this;}};
@@ -56,14 +58,14 @@ async function mutationScenarios(){
         library=op==='delete'?[]:[{novel_id:'n',last_page:1,progress_percent:0}];return {error:null};
       })().then(resolve,reject);}
     };}};
-    const ctx={URL,location:{origin:'https://www.benoitcantin.com'},document:doc,requireUser:async()=>({id:'fixture-user'}),getSupabase:()=>client,confirm:()=>allow,setStatus:(n,m,t)=>messages.push([m,t])};
+    const ctx={URL,location:{origin:'https://www.benoitcantin.com'},document:doc,requireUser:async()=>({id:'fixture-user'}),getSupabase:()=>client,confirm:message=>{dialogs.push(message);return allow;},setStatus:(n,m,t)=>messages.push([m,t])};
     vm.createContext(ctx);vm.runInContext(helper+'\n'+escape+'\n'+code,ctx,{timeout:1000});await ctx.loaded;
     function click(){listener({target:original});return ctx.mutation;}
-    return {ctx,click,release,writes,messages,attributes,original,replacement,status,doc,box};
+    return {ctx,click,release,writes,messages,dialogs,attributes,original,replacement,status,doc,box};
   }
   const add=await fixture();const first=add.click();eq(add.original.disabled,true,'locked before network');eq(add.attributes.get('aria-busy'),'true','busy');await add.click();eq(add.writes.length,1,'duplicate click blocked');add.release();await first;
   eq(add.writes[0].options,{onConflict:'user_id,novel_id',ignoreDuplicates:true},'non-overwriting add');eq(add.writes[0].payload.user_id,'fixture-user','owner add');eq(add.writes[0].payload.novel_id,'n','novel add');eq(add.replacement.disabled,false,'unlocked after refresh');eq(add.doc.activeElement===add.replacement,true,'focus restored');eq(add.attributes.get('aria-busy'),'false','idle');eq(add.messages.at(-1)[1],'success','confirmed success');
-  const cancel=await fixture({saved:true,allow:false});await cancel.click();eq(cancel.writes.length,0,'cancelled removal');eq(cancel.original.disabled,false,'cancel keeps action available');
+  const cancel=await fixture({saved:true,allow:false});await cancel.click();eq(cancel.writes.length,0,'cancelled removal');eq(cancel.dialogs,['Retirer « Roman » de votre bibliothèque? Votre progression enregistrée dans cette bibliothèque sera supprimée.'],'named destructive confirmation');eq(cancel.original.disabled,false,'cancel keeps action available');
   const remove=await fixture({saved:true});const removal=remove.click();remove.release();await removal;eq(remove.writes,[{op:'delete',filters:[['user_id','fixture-user'],['novel_id','n']]}],'delete scoped to owner and novel');eq(remove.messages.at(-1)[1],'success','remove success');
   for(const options of [{writeError:true},{refreshError:true}]){
     const f=await fixture(options);const mutation=f.click();f.release();await mutation;eq(f.original.disabled,true,'uncertain state locked');eq(f.attributes.get('aria-busy'),'false','error clears busy');eq(f.doc.activeElement===f.status,true,'error focus');eq(f.messages.at(-1)[1],'error','error status');eq(f.messages.at(-1)[0].startsWith(options.writeError?'Modification non confirmée':'Modification confirmée, mais collection non actualisée'),true,'distinct outcomes');await f.click();eq(f.writes.length,1,'no retry before reload');

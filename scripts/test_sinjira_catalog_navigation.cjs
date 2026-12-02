@@ -63,6 +63,7 @@ async function run(){
     eq(queries,['sinjira_novels','sinjira_reader_library'],id+' read only');
     eq(Array.from(box.innerHTML.matchAll(/href="([^"]*)"/g),m=>m[1]),expected,id+' exact rendered links');
     eq(box.innerHTML.includes('Continuer ma lecture'),false,id+' no false resume');
+    eq(Array.from(box.innerHTML.matchAll(/<progress[^>]*aria-label="([^"]*)"/g),m=>m[1]),['Progression enregistrée, édition non identifiée : &lt;script&gt;test&lt;/script&gt; &quot;citation&quot; &amp; suite'],id+' escaped progress name');
     eq(box.innerHTML.includes('progression enregistrée 42% (édition non identifiée)'),true,id+' legacy progress');
     eq(box.innerHTML.includes('<script>test</script>'),false,id+' escaped title');
     eq(box.innerHTML.includes('&lt;script&gt;test&lt;/script&gt;'),true,id+' visible escaped title');
