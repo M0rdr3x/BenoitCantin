@@ -41,3 +41,14 @@ export function canTurnReaderScreen({direction,mode,scrollTop,scrollHeight,clien
     total>=1&&current>=1&&current<=total&&
     current+plan.delta>=1&&current+plan.delta<=total;
 }
+
+/** Raccourcis du lecteur : préserver le déplacement horizontal d'un PDF
+ * agrandi et la sélection de texte. Aucun contenu transmis au planificateur. */
+export function readerKeyboardTurnDirection({key,mode,scrollWidth,clientWidth,hasSelection}={}){
+  if(hasSelection)return 0;
+  if(key==='PageDown')return 1;
+  if(key==='PageUp')return -1;
+  if(key!=='ArrowLeft'&&key!=='ArrowRight')return 0;
+  if(mode==='page'&&scrollWidth>clientWidth+8)return 0;
+  return key==='ArrowRight'?1:-1;
+}
