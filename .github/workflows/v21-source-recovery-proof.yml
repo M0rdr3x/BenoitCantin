@@ -1,0 +1,87 @@
+name: V21 — preuve isolée et sauvegarde sources
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/v21-source-recovery-proof.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: V21 exact — build sans publication et archive vérifiée
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SINJIRA_RELEASE_SHA: 8f212cd6dc9b88578c259914160367ac982c24c8
+    steps:
+      - name: Checkout immuable sans credentials persistés
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: M0rdr3x/BenoitCantin
+          ref: 8f212cd6dc9b88578c259914160367ac982c24c8
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Python épinglé
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - name: Vérifier le SHA et les cinq contextes de construction
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SINJIRA_RELEASE_SHA"
+          python3 scripts/build_netlify_public.py --self-test-security
+          python3 scripts/build_netlify_public.py --check
+          python3 scripts/build_netlify_public.py --check --security-containment
+      - name: Archiver les blobs suivis et comparer leurs empreintes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v21-recovery"
+          git archive --format=zip --prefix=v21/ --output="$RUNNER_TEMP/v21-recovery/V21-sources.zip" HEAD
+          python3 - <<'PY'
+          import hashlib, json, os, stat, subprocess, zipfile
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "v21-recovery"
+          expected = {}
+          for entry in subprocess.check_output(["git", "ls-tree", "-rz", "HEAD"]).split(b"\0"):
+              if not entry:
+                  continue
+              meta, raw = entry.split(b"\t", 1)
+              mode, kind, oid = meta.decode("ascii").split()
+              if kind != "blob" or mode not in ("100644", "100755"):
+                  raise SystemExit("Unsupported Git entry")
+              expected["v21/" + raw.decode("utf-8")] = (mode, oid)
+          if len(expected) != 2313:
+              raise SystemExit("Unexpected tracked file count")
+          archive = root / "V21-sources.zip"
+          with zipfile.ZipFile(archive) as z:
+              files = [i for i in z.infolist() if not i.is_dir()]
+              if len(files) != len(expected) or {i.filename for i in files} != set(expected) or z.testzip() is not None:
+                  raise SystemExit("Archive inventory or CRC mismatch")
+              for info in files:
+                  mode, oid = expected[info.filename]
+                  raw = z.read(info)
+                  actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                  if actual != oid or stat.S_IMODE(info.external_attr >> 16) != int(mode[-3:], 8):
+                      raise SystemExit("Blob or mode mismatch")
+                  if raw.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+                      raise SystemExit("LFS pointer requires separate recovery")
+          with archive.open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          proof = {"source_sha": os.environ["SINJIRA_RELEASE_SHA"], "files": len(expected), "archive_sha256": digest, "published": False, "git_history_included": False}
+          (root / "proof.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(proof))
+          PY
+      - name: Conserver uniquement la sauvegarde Git et sa preuve
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v21-sources-verifiees-8f212cd6dc9b88578c259914160367ac982c24c8
+          path: |
+            ${{ runner.temp }}/v21-recovery/V21-sources.zip
+            ${{ runner.temp }}/v21-recovery/proof.json
+          if-no-files-found: error
+          retention-days: 14
