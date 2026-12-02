@@ -14,16 +14,22 @@ FIXTURE = HELPER + r"""
 window.fixtureWrites=0;
 window.fixtureFail=false;
 window.fixtureAccessFail=false;
+window.fixtureReaderWrites=0;
+window.fixtureReaderMode='ok';
+window.fixtureReaderRelease=null;
+let readerRows=[{novel_id:'fixture-novel-local',last_page:7,progress_percent:42}];
 export const requireUser=async()=>({id:'fixture-user'});
 export const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function setStatus(n,m,t){if(n){n.hidden=false;n.textContent=m;n.setAttribute('role',t==='error'?'alert':'status');}}
 export const getSupabase=()=>({
  rpc:async()=>({data:false,error:window.fixtureAccessFail?Error('fixture'):null}),
  from(table){
-  let owner,insert;
+  let owner,insert,novel,remove=false,upsert;
   return {
    select(){return this},in(){return this},order(){return this},
-   eq(k,v){if(k==='user_id')owner=v;return this;},
+   eq(k,v){if(k==='user_id')owner=v;if(k==='novel_id')novel=v;return this;},
+   delete(){remove=true;return this;},
+   upsert(p,o){upsert={p,o};return this;},
    insert(p){insert=p;return this;},
    then(resolve,reject){return (async()=>{
     if(insert){
@@ -36,7 +42,22 @@ export const getSupabase=()=>({
     if(table==='sinjira_novels')return {data:[
       {id:'fixture-novel-local',slug:'fixture-local',title:'Roman fictif local',status:'published',demo_path:'/projets/sinjira/romans/lire-demo.html?lang=fr&edition=demo',public_path:'/projets/sinjira/romans/'},
       {id:'fixture-novel-blocked',slug:'fixture-blocked',title:'Roman fictif <b>non fiable</b>',status:'announced',demo_path:'javascript:alert(1)',public_path:'//evil.invalid/'}],error:null};
-    if(table==='sinjira_reader_library'&&owner==='fixture-user')return {data:[{novel_id:'fixture-novel-local',last_page:7,progress_percent:42}],error:null};
+    if(table==='sinjira_reader_library'){
+     if(remove||upsert){
+      const target=remove?novel:upsert.p.novel_id;
+      if((remove?owner:upsert.p.user_id)!=='fixture-user'||!['fixture-novel-local','fixture-novel-blocked'].includes(target))throw Error('Invalid reader mutation scope');
+      if(upsert&&(upsert.o.onConflict!=='user_id,novel_id'||upsert.o.ignoreDuplicates!==true))throw Error('Invalid upsert options');
+      window.fixtureReaderWrites++;
+      await new Promise(resolve=>{window.fixtureReaderRelease=resolve;});
+      if(window.fixtureReaderMode==='write-error')return {error:Error('fixture write')};
+      if(remove)readerRows=readerRows.filter(r=>r.novel_id!==target);
+      else if(!readerRows.some(r=>r.novel_id===target))readerRows.push({novel_id:target,last_page:1,progress_percent:0});
+      return {error:null};
+     }
+     if(owner!=='fixture-user')throw Error('Missing reader owner');
+     if(window.fixtureReaderMode==='refresh-error'&&window.fixtureReaderWrites)return {error:Error('fixture refresh')};
+     return {data:readerRows,error:null};
+    }
     if(table==='projects')return {data:[{id:'fixture-game',name:'Projet fictif',description:'X'.repeat(180),slug:'fracture-du-reseau-mere',public_path:'/projets/sinjira/jeux/',play_path:'/compte/projet.html',allow_tester_requests:true}],error:null};
     if(owner!=='fixture-user')throw Error('Missing user');
     return {data:[],error:null};
@@ -45,6 +66,60 @@ export const getSupabase=()=>({
  }
 });
 """
+
+def check_reader_mutations(page):
+    """Real DOM, fake server, deterministic network release; never use production."""
+    for mode in ("ok", "write-error", "refresh-error"):
+        page.goto(urljoin(BASE,"compte/mes-lectures.html"),wait_until="load")
+        page.set_viewport_size({"width":390,"height":780})
+        collection=page.locator("[data-reader-library]")
+        status=page.locator("[data-v18-status]")
+        local=collection.locator("[data-v2461-novel=fixture-novel-local]")
+        blocked=collection.locator("[data-v2461-novel=fixture-novel-blocked]")
+        add=blocked.locator("[data-v2461-add-read]")
+        remove=blocked.locator("[data-v2461-remove-read]")
+        expect(collection).to_have_attribute("aria-busy","false")
+        page.evaluate("mode=>window.fixtureReaderMode=mode",mode)
+        add.focus()
+        add.press("Enter")
+        page.wait_for_function("typeof window.fixtureReaderRelease === 'function'")
+        expect(collection).to_have_attribute("aria-busy","true")
+        expect(add).to_be_disabled()
+        expect(local.locator("[data-v2461-remove-read]")).to_be_disabled()
+        # Dispatch a duplicate event while the write is unresolved, including
+        # synthetic events that bypass the browser's disabled-button guard.
+        add.evaluate("el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        assert page.evaluate("window.fixtureReaderWrites")==1
+        page.evaluate("window.fixtureReaderRelease();window.fixtureReaderRelease=null")
+        expect(collection).to_have_attribute("aria-busy","false")
+        if mode!="ok":
+            expect(add).to_be_disabled()
+            expect(local.locator("[data-v2461-remove-read]")).to_be_disabled()
+            expect(status).to_have_attribute("role","alert")
+            expect(status).to_contain_text("Modification non confirmée" if mode=="write-error" else "Modification confirmée, mais collection non actualisée")
+            expect(status).to_be_focused()
+            add.evaluate("el=>el.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+            assert page.evaluate("window.fixtureReaderWrites")==1
+            continue
+        expect(remove).to_be_enabled()
+        expect(remove).to_be_focused()
+        expect(local.get_by_role("progressbar")).to_have_attribute("value","42")
+        page.once("dialog",lambda d:d.dismiss())
+        remove.press("Enter")
+        expect(remove).to_be_enabled()
+        assert page.evaluate("window.fixtureReaderWrites")==1
+        page.once("dialog",lambda d:d.accept())
+        remove.press("Enter")
+        page.wait_for_function("typeof window.fixtureReaderRelease === 'function'")
+        expect(remove).to_be_disabled()
+        assert page.evaluate("window.fixtureReaderWrites")==2
+        page.evaluate("window.fixtureReaderRelease();window.fixtureReaderRelease=null")
+        expect(add).to_be_enabled()
+        expect(add).to_be_focused()
+        expect(local.get_by_role("progressbar")).to_have_attribute("value","42")
+        expect(status).to_contain_text("Roman retiré")
+        print("OK mutations navigateur: ajout, annulation, retrait et progression préservée")
+    print("OK mutations navigateur: erreurs écriture/actualisation et verrou conservé")
 
 def run():
     assert urlparse(BASE).hostname in {"127.0.0.1","localhost"}
@@ -94,6 +169,7 @@ def run():
                     link.focus()
                     expect(link).to_be_focused()
                 assert page.evaluate("window.fixtureWrites")==0
+            check_reader_mutations(page)
             page.goto(urljoin(BASE,"compte/bibliotheque-jeux.html"),wait_until="load")
             start=page.locator("[data-request-tester]")
             form=page.locator("[data-tester-form]")
