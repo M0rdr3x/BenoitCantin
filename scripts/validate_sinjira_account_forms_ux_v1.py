@@ -40,11 +40,11 @@ def check_page(path, expected):
     if auth_nav and 'data-backend-state role="status" aria-atomic="true"' not in text:
         errors.append(f"{path}: état du service non annoncé")
     css_version = "1.0.3" if auth_nav else "1.0.5"
-    if auth_nav and "/assets/js/sinjira-form-feedback-v1.js?v=1.0.3" not in text:
+    if auth_nav and "/assets/js/sinjira-form-feedback-v1.js?v=1.0.4" not in text:
         errors.append(f"{path}: aide de validation absente")
     if f"/assets/css/sinjira-forms-ux-v1.css?v={css_version}" not in text:
         errors.append(f"{path}: style responsive manquant")
-    if auth_nav and 'sinjira-auth-nav-v1.js?v=1.0.1' not in text:
+    if auth_nav and 'sinjira-auth-nav-v1.js?v=1.0.2' not in text:
         errors.append(f"{path}: commandes de navigation Auth absentes")
     found = list(FIELD.finditer(text))
     if len(found) != expected:
@@ -141,7 +141,7 @@ def main():
     if forbidden_feedback.search(feedback):
         problems.append("Aide de validation : aucune lecture de valeur ni transmission autorisée")
     auth_script = (ROOT / "assets/js/sinjira-auth-nav-v1.js").read_text("utf-8")
-    for marker in ("function focusSafely", "function revealLink", "scroll.addEventListener('focusin'", "if(reduce)scroll.scrollLeft=target", "focused===forward", "focused===back"):
+    for marker in ("function focusSafely", "function revealLink", "scroll.addEventListener('focusin'", "if(reduce)scroll.scrollLeft=target", "focused===forward", "focused===back", "window.addEventListener('pageshow'", "observer.observe(link)", "document.fonts.ready.then(onLayoutChange)"):
         if marker not in auth_script:
             problems.append("Navigation Auth : continuité clavier absente " + marker)
     if re.search(r'\b(localStorage|sessionStorage|indexedDB|fetch\s*\(|sendBeacon|XMLHttpRequest)\b', auth_script):

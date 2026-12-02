@@ -8,7 +8,8 @@ const code = source.replace(/^import .*;\n/m, '')
   .replace('export async function', 'async function')
   .replaceAll('token: string, userId: string', 'token, userId')
   .replace('token: string)', 'token)')
-  .replace('new Set<string>()', 'new Set()') +
+  .replace('new Set<string>()', 'new Set()')
+  .replace('new Promise<never>', 'new Promise') +
   '\nglobalThis.gate = requireActiveAal2Session;';
 const uid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const sid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -17,9 +18,14 @@ const current = {id: sid, is_current: true, aal: 'aal2', not_after: null};
 const token = claims => 'synthetic.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.synthetic';
 const validToken = token({sub:uid, aal:'aal2', session_id:sid});
 const anonKey = token({role:'anon'});
-function harness(response, env = {}, reject = false) {
-  let calls = 0, clients = 0;
-  const sandbox = {atob, TextDecoder, Uint8Array, Date,
+function harness(response, env = {}, reject = false, hang = false) {
+  let calls = 0, clients = 0, signal, clears = 0;
+  const sandbox = {atob, TextDecoder, Uint8Array, Date, AbortController,
+    setTimeout: (fn, ms) => {
+      assert.equal(ms, 8000);
+      return setTimeout(fn, hang ? 5 : ms);
+    },
+    clearTimeout: timer => { clears++; clearTimeout(timer); },
     Deno: {env: {get: key => ({SUPABASE_URL:'https://local.invalid', SUPABASE_ANON_KEY:anonKey, ...env})[key]}},
     createClient: (url, key, options) => {
       clients++;
@@ -28,19 +34,24 @@ function harness(response, env = {}, reject = false) {
       assert.equal(options.global.headers.Authorization, 'Bearer ' + validToken);
       assert.equal(options.auth.persistSession, false);
       assert.equal(options.auth.autoRefreshToken, false);
-      return {rpc: async name => {
+      return {rpc: name => {
         calls++; assert.equal(name, 'security_list_sessions');
-        if (reject) throw new Error('synthetic provider detail');
-        return response;
+        return {abortSignal: async provided => {
+          signal = provided;
+          assert.equal(signal.aborted, false);
+          if (hang) return new Promise(() => {});
+          if (reject) throw new Error('synthetic provider detail');
+          return response;
+        }};
       }};
     }};
   vm.runInNewContext(code, sandbox, {timeout:1000});
-  return {gate: sandbox.gate, calls:()=>calls, clients:()=>clients};
+  return {gate: sandbox.gate, calls:()=>calls, clients:()=>clients, signal:()=>signal, clears:()=>clears};
 }
 async function main() {
   for (const rows of [[current], [current,{id:other,is_current:false,aal:'aal1',not_after:null}],
     [{...current,not_after:'2099-01-01T00:00:00Z'}]]) {
-    const h=harness({error:null,data:rows}); await h.gate(validToken,uid); assert.equal(h.calls(),1);
+    const h=harness({error:null,data:rows}); await h.gate(validToken,uid); assert.equal(h.calls(),1); assert.equal(h.clears(),1); assert.equal(h.signal().aborted,false);
   }
   const modern=harness({error:null,data:[current]},{SUPABASE_PUBLISHABLE_KEYS:'{"default":"sb_publishable_synthetic"}'});
   await modern.gate(validToken,uid);
@@ -90,6 +101,12 @@ async function main() {
   }
   const offline=harness(null,{},true);
   await assert.rejects(offline.gate(validToken,uid),{message:'SECURITY_DECISION_INVALID'});
-  console.log('PASS: active AAL2 session contract, 44 negative cases and 5 positive cases.');
+  assert.equal(offline.clears(),1);
+  const stalled=harness(null,{},false,true);
+  await assert.rejects(stalled.gate(validToken,uid),{message:'SECURITY_DECISION_INVALID'});
+  assert.equal(stalled.calls(),1);
+  assert.equal(stalled.signal().aborted,true);
+  assert.equal(stalled.clears(),1);
+  console.log('PASS: active AAL2 session contract, including bounded cancellation and timer cleanup.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

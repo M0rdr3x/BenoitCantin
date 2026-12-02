@@ -7,15 +7,34 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:4173/").rstrip("/")
 ENGINE = os.environ.get("BROWSER", "chromium")
+
+
+def isolate(context):
+    # Le test de navigation publique ne doit contacter aucun service externe.
+    def route_request(route):
+        url = urlsplit(route.request.url)
+        base = urlsplit(BASE)
+        if (url.scheme, url.netloc) != (base.scheme, base.netloc):
+            return route.abort()
+        if route.request.resource_type == "script" and url.path != "/assets/js/sinjira-universe-nav-v2.js":
+            return route.fulfill(status=200, content_type="text/javascript", body="/* isolé */")
+        return route.continue_()
+    context.route("**/*", route_request)
+
 PAGES = (
     "/projets/sinjira/",
     "/projets/sinjira/romans/",
     "/projets/sinjira/jeux/",
+    "/projets/sinjira/registre/",
+    "/projets/sinjira/communaute/",
+    "/projets/sinjira/monde-parallele/",
+    "/projets/sinjira/codex/",
 )
 WIDTHS = (240, 320, 390, 768, 1440)
 DESTINATIONS = (
@@ -37,7 +56,7 @@ def test_sources() -> None:
         source = ROOT / page.lstrip("/") / "index.html"
         html = source.read_text(encoding="utf-8")
         assert html.count("sinjira-universe-nav-v2.css?v=2.0.2") == 1, page
-        assert html.count("sinjira-universe-nav-v2.js?v=2.0.1") == 1, page
+        assert html.count("sinjira-universe-nav-v2.js?v=2.0.2") == 1, page
         assert 'class="universe-subnav"' in html, page
         assert 'aria-current="page"' in html, page
     assert "démo de validation de 62 pages" not in (ROOT / "projets/sinjira/index.html").read_text("utf-8")
@@ -54,8 +73,9 @@ def main() -> None:
                 for width in WIDTHS:
                     context = browser.new_context(
                         viewport={"width": width, "height": 820},
-                        reduced_motion="reduce",
+                        reduced_motion="reduce", service_workers="block",
                     )
+                    isolate(context)
                     try:
                         page = context.new_page()
                         response = page.goto(BASE + path, wait_until="domcontentloaded")
@@ -91,6 +111,16 @@ def main() -> None:
                         following = nav.locator("button.universe-scroll-button").nth(1)
                         assert previous.get_attribute("aria-controls") == strip.get_attribute("id")
                         assert following.get_attribute("aria-controls") == strip.get_attribute("id")
+                        # Les raccourcis ne doivent pas modifier la navigation
+                        # native Tab, ni déclencher une navigation de page.
+                        links.first.focus()
+                        links.first.press("End")
+                        assert links.last.evaluate("(e) => document.activeElement === e"), (path, width, "Fin")
+                        links.last.press("Home")
+                        assert links.first.evaluate("(e) => document.activeElement === e"), (path, width, "Début")
+                        links.first.press("Control+End")
+                        assert links.first.evaluate("(e) => document.activeElement === e"), (path, width, "raccourci navigateur")
+                        current.focus()
                         metrics = strip.evaluate(
                             "(e) => ({overflow:e.scrollWidth-e.clientWidth>3,"
                             "left:e.scrollLeft,width:e.clientWidth,total:e.scrollWidth})"
@@ -121,6 +151,15 @@ def main() -> None:
                                 const a=e.getBoundingClientRect(),b=e.closest('.container').getBoundingClientRect();
                                 return a.left<b.right-1&&a.right>b.left+1;
                             }"""),(path,width,"lien focalisé hors écran")
+                            strip.evaluate("""e=>{
+                                e.scrollLeft=0;
+                                window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+                            }""")
+                            page.wait_for_function("""() => {
+                                const e=document.activeElement,b=e.closest('.container')?.getBoundingClientRect();
+                                const a=e.getBoundingClientRect();
+                                return b&&a.left<b.right-1&&a.right>b.left+1;
+                            }""",timeout=5000)
                             page.set_viewport_size({"width":1440,"height":820})
                             page.wait_for_function("""() => {
                                 const e=document.activeElement;
@@ -133,10 +172,11 @@ def main() -> None:
                         context.close()
 
             # Dégradation progressive : les sept rubriques restent accessibles
-            # sur les trois pages, même lorsque JavaScript est désactivé.
+            # sur les sept pages, même lorsque JavaScript est désactivé.
             context = browser.new_context(
-                viewport={"width": 240, "height": 820}, java_script_enabled=False
+                viewport={"width": 240, "height": 820}, java_script_enabled=False, service_workers="block"
             )
+            isolate(context)
             try:
                 page = context.new_page()
                 for path in PAGES:

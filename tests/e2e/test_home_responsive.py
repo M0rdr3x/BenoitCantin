@@ -516,6 +516,39 @@ def test_home_partial_stylesheet_failure(browser):
         finally:
             context.close()
 
+def test_home_base_navigation(browser):
+    """Les deux couches UX peuvent être indisponibles au premier rendu."""
+    for js_enabled in (False, True):
+        context=browser.new_context(java_script_enabled=js_enabled,
+            viewport={"width":390,"height":844},has_touch=True,
+            service_workers="block",locale="fr-CA",reduced_motion="reduce")
+        try:
+            for asset in ("site-ux-sinjira-v1.css","home-sinjira-only-v1.css"):
+                context.route("**/assets/css/"+asset+"*",lambda route:route.abort())
+            page=context.new_page()
+            page.goto(BASE,wait_until="domcontentloaded",timeout=30000)
+            nav=page.locator("[data-main-nav]")
+            toggle=page.locator("[data-menu-toggle]")
+            if js_enabled:
+                verify(toggle.is_visible() and nav.is_hidden(),"menu de base non replié")
+                toggle.click()
+            verify(nav.is_visible(),"liens de base indisponibles")
+            for width in (240,320,390,768,1020):
+                page.set_viewport_size({"width":width,"height":844})
+                bounds=nav.evaluate("""el=>[...el.querySelectorAll('a')].map(a=>{
+                    const r=a.getBoundingClientRect();
+                    return r.left>=-2&&r.right<=innerWidth+2&&r.height>=47.5;
+                })""")
+                verify(len(bounds)==len(NAV_PATHS) and all(bounds),
+                       f"liens de base hors écran à {width}px : {bounds}")
+            if js_enabled:
+                page.keyboard.press("Escape")
+                verify(nav.is_hidden() and toggle.get_attribute("aria-expanded")=="false",
+                       "menu de base non refermé")
+        finally:
+            context.close()
+
+
 def test_home_session_intent(browser):
     """Aucune personnalisation pendant la lecture; module fictif, sans compte réel."""
     context = browser.new_context(
@@ -676,6 +709,7 @@ def run():
             test_without_javascript(browser)
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
+            test_home_base_navigation(browser)
             test_home_session_intent(browser)
             test_home_session_visibility(browser)
             test_touch_tablet_rendering(browser)

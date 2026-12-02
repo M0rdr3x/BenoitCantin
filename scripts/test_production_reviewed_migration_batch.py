@@ -16,6 +16,40 @@ def git_blob_sha1(data: bytes) -> str:
     return hashlib.sha1(header + data).hexdigest()
 
 
+class HistoricalMigrationGuardTests(unittest.TestCase):
+    def test_nul_diff_rejects_historical_changes_and_ambiguous_paths(self):
+        from validate_production_migration_ledger import historical_diff_errors
+        future = b'supabase/migrations/20990101000000_future.sql'
+        old = b'supabase/migrations/20260101000000_baseline.sql'
+        self.assertEqual(historical_diff_errors(b''), [])
+        self.assertEqual(historical_diff_errors(b'A\0' + future + b'\0'), [])
+        for raw in (
+            b'M\0' + old + b'\0',
+            b'D\0' + old + b'\0A\0' + future + b'\0',
+            b'T\0' + old + b'\0',
+            b'M\0' + future,
+            b'M\0',
+            b'R100\0' + old + b'\0' + future + b'\0',
+            b'M\0supabase/migrations/20990101000000_bad\tname.sql\0',
+            b'M\0supabase/migrations/20990101000000_bad\nname.sql\0',
+            b'M\0supabase/migrations/20990101000000_\xff.sql\0',
+            b'M\0supabase/migrations/20990101000000_nested/name.sql\0',
+        ):
+            with self.subTest(raw=raw):
+                self.assertTrue(historical_diff_errors(raw))
+
+    def test_ledger_parser_rejects_ambiguous_physical_lines(self):
+        from validate_production_migration_ledger import parse_ledger_text
+        self.assertEqual(parse_ledger_text('# note\n20260101000000 baseline\n', 'test'),
+                         [('20260101000000', 'baseline')])
+        for raw in ('20260101000000 baseline\r\n', '20260101000000 bad/name',
+                    '20260101000000 bad name', '٢٠٢٦٠١٠١٠٠٠٠٠٠ baseline',
+                    '20260101000000\u00a0baseline', '# note\u2028\n20260101000000 baseline'):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    parse_ledger_text(raw, 'test')
+
+
 class ReviewedProductionMigrationBatchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='sinjira-reviewed-batch-test-')
@@ -70,7 +104,12 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             'life-story-delivery': (
                 'allowedOrigin(req)', 'sha256Hex', 'token_hash',
                 'service_life_story_register_download', 'MAX_PDF_BYTES',
-                'await readLimitedUtf8Body(',
+                "import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';",
+                'await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+                "limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413",
+                'if (actualDigest !== record.sha256) return errorResponse(req, 410);',
+                'countError !== null || !receipt',
+                "receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'",
             ),
         }
         for slug, guards in other_guards.items():
@@ -147,6 +186,102 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, self.output(proc))
             self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
+
+    def test_reviewed_batch_cannot_bypass_life_story_quarantine_contract(self):
+        version, name = '20260102000000', 'future_reviewed'
+        content = b'select 1;\n'
+        self.write_migration(version, name, content.decode())
+        self.write_batch([(version, name, git_blob_sha1(content))])
+        source = self.supabase / 'functions/life-story-delivery/index.ts'
+        baseline = source.read_text('utf-8')
+        mutations = (
+            ('await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'await readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'),
+            ('await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 30000)'),
+            ('if (actualDigest !== record.sha256) return errorResponse(req, 410);',
+             'REMOVED_BY_TEST'),
+            ('countError !== null || !receipt', 'REMOVED_BY_TEST'),
+        )
+        for old, new in mutations:
+            with self.subTest(marker=old, replacement=new):
+                self.assertIn(old, baseline)
+                mutated = baseline.replace(old, new, 1)
+                source.write_text(mutated, encoding='utf-8')
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('Contrat public life-story-delivery modifié', self.output(proc))
+                self.assertFalse((out / 'migrations' / f'{version}_{name}.sql').exists())
+                self.assertEqual(source.read_text('utf-8'), mutated)
+        source.write_text(baseline, encoding='utf-8')
+        proc, out = self.run_builder()
+        self.assertEqual(proc.returncode, 0, self.output(proc))
+        self.assertFalse((out / 'functions/life-story-delivery').exists())
+        self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
+
+    def test_malformed_ledger_is_rejected_before_workspace_creation(self):
+        self.write_batch([])
+        ledger = self.supabase / 'production-migration-ledger.txt'
+        for raw in (
+            b'20260101000000 nested/name\n',
+            b'20260101000000 name with spaces\n',
+            b'20260101000000 name.sql\n',
+            '٢٠٢٦٠١٠١٠٠٠٠٠٠ baseline\n'.encode('utf-8'),
+            b'20260101000000 baseline\r\n',
+            b'20260101000000 baseline\x00\n',
+            '# comment\u2028\n20260101000000 baseline\n'.encode('utf-8'),
+            b'\xff',
+        ):
+            with self.subTest(raw=raw):
+                ledger.write_bytes(raw)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(out.exists())
+                self.assertEqual(ledger.read_bytes(), raw)
+
+    def test_malformed_batch_is_rejected_before_workspace_creation(self):
+        batch = self.supabase / 'production-reviewed-migration-batch.txt'
+        for raw in (
+            b'20260102000000 nested/name ' + b'0' * 40 + b'\n',
+            '٢٠٢٦٠١٠٢٠٠٠٠٠٠ future '.encode('utf-8') + b'0' * 40 + b'\n',
+            b'20260102000000 future\v' + b'0' * 40 + b'\n',
+            b'20260102000000 future ' + b'0' * 40 + b'\r\n',
+        ):
+            with self.subTest(raw=raw):
+                batch.write_bytes(raw)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(out.exists())
+
+    def test_invalid_historical_migration_filename_is_rejected(self):
+        self.write_batch([])
+        for name in ('bad.name', 'bad name', 'bad-name'):
+            with self.subTest(name=name):
+                src = self.write_migration('20260101000000', name)
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('Nom ou type de migration invalide', self.output(proc))
+                self.assertFalse(out.exists())
+                src.unlink()
+
+    def test_source_ledger_link_is_rejected_before_reading(self):
+        self.write_batch([])
+        ledger = self.supabase / 'production-migration-ledger.txt'
+        ledger.unlink()
+        ledger.symlink_to(self.root / 'absent-synthetic-source.txt')
+        proc, out = self.run_builder()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('Lien symbolique interdit', self.output(proc))
+        self.assertFalse(out.exists())
+
+    def test_source_migration_link_is_rejected_before_hashing(self):
+        self.write_batch([('20260102000000', 'future', '0' * 40)])
+        (self.migrations / '20260102000000_future.sql').symlink_to(
+            self.root / 'absent-synthetic-source.sql')
+        proc, out = self.run_builder()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('Lien symbolique interdit', self.output(proc))
+        self.assertFalse(out.exists())
 
     def test_workspace_cannot_delete_an_unrelated_output(self):
         outside = self.root / 'private-unrelated'
