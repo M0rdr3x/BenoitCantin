@@ -43,7 +43,7 @@ async function run(){
     const attributes = new Map();
     const box = {innerHTML:'',setAttribute:(k,v)=>attributes.set(k,v),querySelectorAll:()=>[],addEventListener(){}};
     const status = {};
-    const novel = {id,slug:id==='first'?'la-cendre-du-jugement':id,title:'<script>test</script>',status:'published',demo_path,public_path};
+    const novel = {id,slug:id==='first'?'la-cendre-du-jugement':id,title:'<script>test</script> "citation" & suite',status:'published',demo_path,public_path};
     const library = [{novel_id:id,progress_percent:42,last_page:7}];
     const queries = [];
     const ctx = {URL, location:{origin:'https://www.benoitcantin.com'},document:{
@@ -66,6 +66,7 @@ async function run(){
     eq(box.innerHTML.includes('progression enregistrée 42% (édition non identifiée)'),true,id+' legacy progress');
     eq(box.innerHTML.includes('<script>test</script>'),false,id+' escaped title');
     eq(box.innerHTML.includes('&lt;script&gt;test&lt;/script&gt;'),true,id+' visible escaped title');
+    eq(Array.from(box.innerHTML.matchAll(/<button[^>]*aria-label="([^"]*)"/g),m=>m[1]),['Retirer de ma bibliothèque : &lt;script&gt;test&lt;/script&gt; &quot;citation&quot; &amp; suite'],id+' unique escaped action name');
   }
   console.log('PASS: '+checks+' assertions, '+cases.length+' synthetic catalogue scenarios');
 }

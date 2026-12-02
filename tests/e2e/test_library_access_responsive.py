@@ -103,6 +103,7 @@ def check_reader_mutations(page):
             continue
         expect(remove).to_be_enabled()
         expect(remove).to_be_focused()
+        expect(remove).to_have_accessible_name("Retirer de ma bibliothèque : Roman fictif <b>non fiable</b>")
         expect(local.get_by_role("progressbar")).to_have_attribute("value","42")
         page.once("dialog",lambda d:d.dismiss())
         remove.press("Enter")
@@ -116,6 +117,7 @@ def check_reader_mutations(page):
         page.evaluate("window.fixtureReaderRelease();window.fixtureReaderRelease=null")
         expect(add).to_be_enabled()
         expect(add).to_be_focused()
+        expect(add).to_have_accessible_name("Ajouter à ma bibliothèque : Roman fictif <b>non fiable</b>")
         expect(local.get_by_role("progressbar")).to_have_attribute("value","42")
         expect(status).to_contain_text("Roman retiré")
         print("OK mutations navigateur: ajout, annulation, retrait et progression préservée")
@@ -160,6 +162,8 @@ def run():
                 expect(blocked.get_by_role("link",name="Page du roman",exact=True)).to_have_attribute("href","/projets/sinjira/romans/")
                 expect(blocked.locator("h2")).to_have_text("Roman fictif <b>non fiable</b>")
                 expect(blocked.locator("h2 b")).to_have_count(0)
+                expect(local.get_by_role("button",name="Retirer de ma bibliothèque : Roman fictif local",exact=True)).to_have_count(1)
+                expect(blocked.get_by_role("button",name="Ajouter à ma bibliothèque : Roman fictif <b>non fiable</b>",exact=True)).to_have_count(1)
                 for width in (320,390,768,1440):
                     page.set_viewport_size({"width":width,"height":780})
                     for card in cards.all():

@@ -60,7 +60,7 @@ async function load(){
         <div class="hero-actions">
           ${isFirst?'<a class="btn btn-primary" href="/projets/sinjira/romans/lire-demo.html">Voir le statut de la démo</a>':demoPath?`<a class="btn btn-primary" href="${escapeHtml(demoPath)}">Lire la démo</a>`:''}${isFirst?'<a class="btn btn-secondary" href="/compte/liseuse.html?edition=integrale">Vérifier mon accès à l’intégrale</a>':''}
           <a class="btn btn-secondary" href="${escapeHtml(publicPath)}">Page du roman</a>
-          ${saved?`<button class="btn btn-secondary" type="button" data-v2461-remove-read="${id}">Retirer de ma bibliothèque</button>`:`<button class="btn btn-secondary" type="button" data-v2461-add-read="${id}">Ajouter à ma bibliothèque</button>`}
+          ${saved?`<button class="btn btn-secondary" type="button" data-v2461-remove-read="${id}" aria-label="Retirer de ma bibliothèque : ${escapeHtml(novel.title)}">Retirer de ma bibliothèque</button>`:`<button class="btn btn-secondary" type="button" data-v2461-add-read="${id}" aria-label="Ajouter à ma bibliothèque : ${escapeHtml(novel.title)}">Ajouter à ma bibliothèque</button>`}
         </div>
       </article>`;
     }).join('')||'<div class="notice"><strong>Aucun roman disponible pour le moment.</strong></div>';
