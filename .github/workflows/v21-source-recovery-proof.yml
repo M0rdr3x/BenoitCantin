@@ -66,7 +66,11 @@ jobs:
                   mode, oid = expected[info.filename]
                   raw = z.read(info)
                   actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-                  if actual != oid or stat.S_IMODE(info.external_attr >> 16) != int(mode[-3:], 8):
+                  archived_mode = stat.S_IMODE(info.external_attr >> 16)
+                  # git archive ZIP represents ordinary files with DOS attributes.
+                  mode_ok = (archived_mode == int(mode[-3:], 8) or
+                             (mode == "100644" and info.create_system == 0 and archived_mode == 0))
+                  if actual != oid or not mode_ok:
                       raise SystemExit("Blob or mode mismatch")
                   if raw.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
                       raise SystemExit("LFS pointer requires separate recovery")
