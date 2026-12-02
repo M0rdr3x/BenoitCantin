@@ -124,6 +124,7 @@ def tracked_files() -> list[Path]:
         cwd=ROOT,
         check=True,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
     return [ROOT / item.decode('utf-8') for item in result.stdout.split(b'\0') if item]
 
@@ -148,8 +149,16 @@ def read_text(path: Path) -> str | None:
         return None
 
 
+def filename_contains_secret(relative_path: str) -> bool:
+    """Inspect the full relative path without ever returning its contents."""
+    return (any(pattern.search(relative_path) for _, pattern in SECRET_PATTERNS)
+            or bool(leaked_privileged_jwt_positions(relative_path)))
+
+
 def inspect_file(path: Path, rel: Path) -> list[str]:
     """Refuser tout fichier texte suivi qui n'a pas pu être inspecté."""
+    if filename_contains_secret(rel.as_posix()):
+        return ['Nom ou chemin de fichier contenant un secret potentiel']
     if is_forbidden_env_file(path):
         return [f'{rel}: fichier d’environnement réel versionné']
     # Un lien suivi par Git peut pointer hors du dépôt ou vers une source
@@ -188,13 +197,17 @@ def inspect_file(path: Path, rel: Path) -> list[str]:
 
 def main() -> int:
     findings: list[str] = []
-    for path in tracked_files():
-        findings.extend(inspect_file(path, path.relative_to(ROOT)))
+    try:
+        for path in tracked_files():
+            findings.extend(inspect_file(path, path.relative_to(ROOT)))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print('ECHEC: inventaire ou inspection Git incomplet; détails masqués.')
+        return 1
 
     if findings:
-        print('ECHEC: secret potentiel ou fichier non inspecté dans les fichiers suivis par Git.')
-        for finding in findings:
-            print(f'- {finding}')
+        # Paths are attacker-controlled; they may contain secrets, newlines
+        # or CI command syntax. Never print raw findings in public CI logs.
+        print(f'ECHEC: {len(findings)} risque(s) dans les fichiers suivis par Git; détails masqués.')
         print('Retirez/révoquez tout secret exposé et rendez les fichiers source inspectables avant fusion.')
         return 1
 

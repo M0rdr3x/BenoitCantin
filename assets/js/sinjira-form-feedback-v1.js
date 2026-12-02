@@ -99,7 +99,9 @@
         var described=field.getAttribute('aria-describedby')||'';
         field.setAttribute('aria-describedby',(described+' '+id).trim());
       }
-      entry.note.textContent=message(field);
+      var text=message(field);
+      // Éviter une boucle MutationObserver lorsque le message est inchangé.
+      if(entry.note.textContent!==text)entry.note.textContent=text;
       field.setAttribute('aria-invalid','true');
       field.setAttribute('data-sinjira-invalid','');
     }
@@ -116,11 +118,21 @@
       // Respecter une réinitialisation annulée par un autre gestionnaire.
       Promise.resolve().then(function(){if(!event.defaultPrevented)active.forEach(function(_,field){clear(field);});});
     });
-    if(typeof MutationObserver!=='undefined'){
-      new MutationObserver(function(){
-        active.forEach(function(_,field){if(!form.contains(field)||!eligible(field)||field.validity.valid)clear(field);});
-      }).observe(form,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','required','type']});
+    // Réévaluer uniquement les champs déjà signalés : ne pas afficher de
+    // nouvelles erreurs avant une interaction de validation de l'utilisateur.
+    function reconcile(){
+      active.forEach(function(_,field){
+        if(!form.contains(field)||!eligible(field)||field.validity.valid)clear(field);
+        else show(field);
+      });
     }
+    if(typeof MutationObserver!=='undefined'){
+      new MutationObserver(reconcile).observe(form,{subtree:true,childList:true,attributes:true,
+        attributeFilter:['disabled','required','type','pattern','min','max','step','minlength','maxlength','multiple','readonly']});
+    }
+    window.addEventListener('pageshow',function(event){
+      if(event.persisted)reconcile();
+    });
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});
   else initialize();

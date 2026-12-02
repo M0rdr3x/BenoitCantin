@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { readLimitedUtf8Body } from '../supabase/functions/_shared/limited-body.mjs';
+import { readLimitedUtf8BodyWithDeadline } from '../supabase/functions/_shared/read-chunk-deadline.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const encoder = new TextEncoder();
@@ -49,13 +50,24 @@ async function run() {
   const empty = new Request('https://example.invalid/edge', { method: 'POST' });
   assert.deepEqual(await readLimitedUtf8Body(empty, 8), { ok: true, raw: '' });
 
-  for (const [path, marker] of [
-    ['supabase/functions/get-document-url/index.ts', 'readLimitedUtf8Body(req,MAX_REQUEST_BYTES)'],
-    ['supabase/functions/send-game-report/index.ts', 'readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'],
-    ['supabase/functions/life-story-delivery/index.ts', 'readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'],
+  const deadlineValid = streamRequest([encoder.encode('{"ok":true}')]);
+  assert.deepEqual(await readLimitedUtf8BodyWithDeadline(deadlineValid, 11, 1000), { ok: true, raw: '{"ok":true}' });
+  const deadlineExcess = streamRequest([encoder.encode('123456789')], { 'content-length': '1' });
+  assert.deepEqual(await readLimitedUtf8BodyWithDeadline(deadlineExcess, 8, 1000), { ok: false, reason: 'REQUEST_TOO_LARGE' });
+  const deadlineInvalidUtf8 = streamRequest([new Uint8Array([0xc3])]);
+  assert.deepEqual(await readLimitedUtf8BodyWithDeadline(deadlineInvalidUtf8, 8, 1000), { ok: false, reason: 'INVALID_BODY' });
+  const stalled = new Request('https://example.invalid/edge', {
+    method: 'POST', duplex: 'half', body: new ReadableStream({ pull() { return new Promise(() => {}); }, cancel() { return new Promise(() => {}); } })
+  });
+  assert.deepEqual(await readLimitedUtf8BodyWithDeadline(stalled, 8, 50), { ok: false, reason: 'REQUEST_TIMEOUT' });
+
+  for (const [path, helper, marker] of [
+    ['supabase/functions/get-document-url/index.ts', 'limited-body.mjs', 'readLimitedUtf8Body(req,MAX_REQUEST_BYTES)'],
+    ['supabase/functions/send-game-report/index.ts', 'limited-body.mjs', 'readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'],
+    ['supabase/functions/life-story-delivery/index.ts', 'read-chunk-deadline.mjs', 'readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)'],
   ]) {
     const source = readFileSync(resolve(root, path), 'utf8');
-    assert.ok(source.includes("limited-body.mjs"), path + ': import absent');
+    assert.ok(source.includes(helper), path + ': import absent');
     assert.ok(source.includes(marker), path + ': stream non limité');
     assert.ok(!source.includes('await req.text()'), path + ': lecture non bornée');
     assert.ok(!source.includes('await req.json()'), path + ': JSON non borné');
