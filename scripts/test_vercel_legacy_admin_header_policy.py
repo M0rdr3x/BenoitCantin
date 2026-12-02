@@ -79,6 +79,22 @@ class LegacyAdminHeaderSecurityTests(unittest.TestCase):
             with self.subTest(duplicate=key):
                 self.assertTrue(validator.contains_unsafe_legacy_admin_link("vercel.json", json.dumps(doc)))
 
+    def test_ambiguous_json_and_duplicate_rules_are_rejected(self) -> None:
+        safe = json.dumps(base())
+        ambiguous = [
+            '{"headers": [], ' + safe[1:],
+            safe.replace('"source": "/Admin/(.*)"', '"source": "/other", "source": "/Admin/(.*)"', 1),
+            safe.replace('"key": "Cache-Control"', '"key": "Other", "key": "Cache-Control"', 1),
+            safe[:-1] + ', "test": NaN}',
+            safe[:-1] + ', "test": Infinity}',
+            safe[:-1] + ', "test": -Infinity}',
+            json.dumps({"headers": base()["headers"] * 2}),
+        ]
+        for document in ambiguous:
+            with self.subTest(document=document):
+                self.assertTrue(validator.contains_unsafe_legacy_admin_link("vercel.json", document))
+        self.assertFalse(validator.contains_unsafe_legacy_admin_link("vercel.json", safe))
+
     def test_malformed_document_and_unprotected_rule_denied(self) -> None:
         self.assertTrue(validator.contains_unsafe_legacy_admin_link("vercel.json", "{invalid-json"))
         doc = base()
