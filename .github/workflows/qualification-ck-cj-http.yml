@@ -1,0 +1,34 @@
+name: Qualification isolée du moniteur HTTP CJ — CK
+on:
+  push:
+    branches: ['qualification/ck-cj-http-ci-20261206']
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/ck-cj-http-ci-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Vérifier le périmètre
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = c788a38564df70ba1d433216befd7c57219a34b2
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/qualification-ck-cj-http.yml'
+          test "$(git rev-parse HEAD:scripts/validate_publication_live_boundary.py)" = 8285c1848402718445939c5549165640a4f3173b
+          test "$(git rev-parse HEAD:scripts/test_publication_live_boundary.py)" = bf2af3269a18530755e69ec0a839666fd906b34d
+      - name: Configurer Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - name: Auto-tester le contrat HTTP
+        run: python3 scripts/validate_publication_live_boundary.py --self-test
+      - name: Tester les contrats CSP et les refus HTTP simulés
+        run: python3 scripts/test_publication_live_boundary.py
