@@ -179,7 +179,7 @@ class PublicationMonitorSecurityTests(unittest.TestCase):
             "Pragma": "no-cache",
             "X-Content-Type-Options": "nosniff",
             "Strict-Transport-Security": "max-age=31536000",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; script-src-attr 'none'; object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self'; script-src-attr 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'; upgrade-insecure-requests",
         }
         def make_headers(values):
             message = Message()
@@ -222,6 +222,66 @@ class PublicationMonitorSecurityTests(unittest.TestCase):
         self.assertFalse(response.read_called)
         self.assertEqual([r.full_url for r, _ in opener.requests],
                          [boundary.BASE_URL + route for route in boundary.PRIVATE_HEADER_ROUTES] * 2)
+
+    def cj_headers(self, policy):
+        headers = Message()
+        for key, value in {
+            "Cache-Control": "private, no-store, max-age=0",
+            "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            "Pragma": "no-cache", "X-Content-Type-Options": "nosniff",
+            "Strict-Transport-Security": "max-age=31536000",
+            "Content-Security-Policy": policy,
+        }.items():
+            headers[key] = value
+        return headers
+
+    def cj_policy(self):
+        return ("default-src 'self'; script-src 'self'; script-src-attr 'none'; "
+                "object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests; "
+                "base-uri 'self'; form-action 'self' https://formspree.io; "
+                "connect-src 'self' https://gpvivleexywljowcqkru.supabase.co; "
+                "frame-src 'self'; worker-src 'self' blob:")
+
+    def test_cj_missing_network_directives(self):
+        policy = self.cj_policy()
+        self.assertEqual(boundary.validate_private_headers(200, self.cj_headers(policy)), [])
+        for name in ("default-src", "base-uri", "form-action", "connect-src", "frame-src"):
+            with self.subTest(name=name):
+                altered = ';'.join(x for x in policy.split(';') if not x.strip().startswith(name+' '))
+                self.assertTrue(boundary.validate_private_headers(200, self.cj_headers(altered)))
+
+    def test_cj_unapproved_network_sources(self):
+        policy = self.cj_policy()
+        for name in ("default-src", "base-uri", "form-action", "connect-src", "frame-src", "worker-src"):
+            for value in ("*", "https:", "https://example.invalid", "'none' 'self'", ""):
+                with self.subTest(name=name, value=value):
+                    altered = ';'.join(name+' '+value if x.strip().startswith(name+' ') else x for x in policy.split(';'))
+                    self.assertTrue(boundary.validate_private_headers(200, self.cj_headers(altered)))
+
+    def test_cj_history_policy(self):
+        route = "/histoire-de-vie/remise.html"
+        policy = ("default-src 'none'; script-src 'self'; script-src-attr 'none'; "
+                  "object-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests; "
+                  "base-uri 'none'; form-action 'none'; "
+                  "connect-src https://gpvivleexywljowcqkru.supabase.co; frame-src 'none'")
+        self.assertEqual(boundary.validate_private_headers(200, self.cj_headers(policy), route=route), [])
+        for old, new in (("default-src 'none'", "default-src 'self'"),
+                         ("base-uri 'none'", "base-uri 'self'"),
+                         ("form-action 'none'", "form-action 'self'"),
+                         ("frame-src 'none'", "frame-src 'self'"),
+                         ("connect-src https://", "connect-src 'self' https://"),
+                         ("script-src 'self'", "script-src 'self' https://cdn.jsdelivr.net"),
+                         ("frame-src 'none'", "frame-src 'none'; worker-src blob:"),
+                         ("frame-src 'none'", "frame-src 'none'; child-src 'self'")):
+            with self.subTest(old=old, new=new):
+                self.assertTrue(boundary.validate_private_headers(200, self.cj_headers(policy.replace(old,new)), route=route))
+
+    def test_cj_live_propagates_route(self):
+        response = FakeResponse(self.cj_headers(self.cj_policy()))
+        response.status = 200
+        with patch.object(boundary, "build_opener", return_value=FakeOpener(response)), redirect_stdout(StringIO()):
+            self.assertEqual(boundary.live_private_headers(), 1)
+        self.assertFalse(response.read_called)
 
     def test_redirect_is_never_followed(self):
         handler = boundary.RefuseRedirect()

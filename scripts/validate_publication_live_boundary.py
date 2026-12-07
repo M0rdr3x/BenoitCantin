@@ -206,7 +206,7 @@ PRIVATE_HEADER_ROUTES = (
 )
 
 
-def validate_private_headers(status: int, headers) -> list[str]:
+def validate_private_headers(status: int, headers, *, route: str | None = None) -> list[str]:
     """Contrat HTTP effectif, pas une preuve dérivée des fichiers de configuration."""
     if status != 200:
         return ["HTTP 200 attendu sur la page canonique"]
@@ -244,6 +244,38 @@ def validate_private_headers(status: int, headers) -> list[str]:
             errors.append("Content-Security-Policy: script-src non conforme")
         if "script-src-elem" in directives and directives["script-src-elem"] != scripts:
             errors.append("Content-Security-Policy: script-src-elem divergent")
+        # Les directives sans repli (base-uri, form-action) et les canaux
+        # réseau doivent être bornés explicitement, pas seulement script-src.
+        supabase = "https://gpvivleexywljowcqkru.supabase.co"
+        strict = route == "/histoire-de-vie/remise.html"
+        bounds = {
+            "default-src": {"'none'"} if strict else {"'self'", "'none'"},
+            "base-uri": {"'none'"} if strict else {"'self'", "'none'"},
+            "form-action": {"'none'"} if strict else {"'self'", "https://formspree.io", "'none'"},
+            "connect-src": {supabase, "'none'"} if strict else {
+                "'self'", supabase, "wss://gpvivleexywljowcqkru.supabase.co",
+                "https://challenges.cloudflare.com", "'none'"},
+            "frame-src": {"'none'"} if strict else {
+                "'self'", supabase, "https://challenges.cloudflare.com", "'none'"},
+        }
+        for key, allowed in bounds.items():
+            values = directives.get(key, [])
+            if (not values or not set(values) <= allowed or
+                    ("'none'" in values and values != ["'none'"]) or
+                    len(values) != len(set(values)) or
+                    (key in ("default-src", "base-uri") and len(values) != 1)):
+                errors.append(f"Content-Security-Policy: {key} non conforme")
+        if strict and scripts != ["'self'"]:
+            errors.append("Content-Security-Policy: script-src Histoire de vie non conforme")
+        if "worker-src" in directives:
+            values = directives["worker-src"]
+            allowed = {"'none'"} if strict else {"'self'", "blob:", "'none'"}
+            if (not values or not set(values) <= allowed or
+                    ("'none'" in values and values != ["'none'"])):
+                errors.append("Content-Security-Policy: worker-src non conforme")
+        if strict and "child-src" in directives:
+            if directives["child-src"] != ["'none'"]:
+                errors.append("Content-Security-Policy: child-src Histoire de vie non conforme")
         if directives.get("upgrade-insecure-requests") != []:
             errors.append("Content-Security-Policy: upgrade-insecure-requests obligatoire")
     hsts = headers.get_all("Strict-Transport-Security", [])
@@ -266,7 +298,7 @@ def live_private_headers() -> int:
         })
         try:
             with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                errors = validate_private_headers(int(response.status), response.headers)
+                errors = validate_private_headers(int(response.status), response.headers, route=route)
         except HTTPError as error:
             error.close()
             errors = [f"HTTP {error.code}: réponse canonique non confirmée"]
