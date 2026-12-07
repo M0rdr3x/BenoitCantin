@@ -10,6 +10,8 @@ on:
       - 'supabase/production-migration-ledger.txt'
       - 'scripts/validate_parallel_world_admin_v24_4_92.py'
       - 'scripts/validate_production_migration_ledger.py'
+      - 'scripts/validate_parallel_world_rpc_contract.cjs'
+      - 'scripts/test_parallel_world_rpc_contract.cjs'
       - '.github/workflows/validate-parallel-world-v24-4-92.yml'
   push:
     branches: [main]
@@ -20,6 +22,9 @@ on:
       - 'supabase/production-migration-ledger.txt'
       - 'scripts/validate_parallel_world_admin_v24_4_92.py'
       - 'scripts/validate_production_migration_ledger.py'
+      - 'scripts/validate_parallel_world_rpc_contract.cjs'
+      - 'scripts/test_parallel_world_rpc_contract.cjs'
+      - '.github/workflows/validate-parallel-world-v24-4-92.yml'
 
 permissions:
   contents: read
@@ -40,6 +45,10 @@ jobs:
           python-version: '3.12.14'
       - name: Valider l’administration du Monde parallèle
         run: python scripts/validate_parallel_world_admin_v24_4_92.py
+      - name: Auto-tester le contrat renforcé des RPC Monde parallèle
+        run: node --test scripts/test_parallel_world_rpc_contract.cjs
+      - name: Vérifier la migration historique et les gardes RPC individuelles
+        run: node scripts/validate_parallel_world_rpc_contract.cjs supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql
       - name: Valider le ledger production
         run: python scripts/validate_production_migration_ledger.py
       - name: Vérifier la syntaxe JavaScript
