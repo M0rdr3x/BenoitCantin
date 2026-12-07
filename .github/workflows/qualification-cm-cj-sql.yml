@@ -14,16 +14,18 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Vérifier le périmètre et le contrat historique
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = c788a38564df70ba1d433216befd7c57219a34b2
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 2
-          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cm-cj-sql.yml' ':!supabase/tests/admin_parallel_acl_cm.test.sql'
+          test "$(git rev-parse HEAD^)" = f6fc883026b88410f15ea897fd7a251adacaf248
+          test "$(git rev-parse HEAD^^)" = c788a38564df70ba1d433216befd7c57219a34b2
+          test "$(git diff --name-only HEAD^^ HEAD | wc -l)" -eq 2
+          git diff --exit-code HEAD^^ HEAD -- . ':!.github/workflows/qualification-cm-cj-sql.yml' ':!supabase/tests/admin_parallel_acl_cm.test.sql'
           test "$(git rev-parse HEAD:supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql)" = df0d9c5070eb2576848a82f03add4fd0d5800855
+          test "$(git rev-parse HEAD:supabase/migrations/20260822200413_sinjira_v24_5_9_global_admin_rpc_boundary.sql)" = 06c169b068c5f8490bc8ec7019c9f832ed130fa6
           test ! -e supabase/.temp/project-ref
           python3 scripts/validate_recovery_drill_security.py
           python3 scripts/test_recovery_drill_security.py
