@@ -1,0 +1,63 @@
+name: Qualification de la restauration AAL2 — CO
+on:
+  push:
+    branches: ['qualification/co-cm-garde-aal2-20261206']
+permissions:
+  contents: read
+jobs:
+  local-sql:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/co-cm-garde-aal2-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Contrôler le périmètre et les migrations historiques
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 5e6741920c785b5d6457abd5d4ae616d4e46505f
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 3
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-co-restore-aal2.yml' ':!scripts/qualification/co/restore_admin_aal2.sql' ':!scripts/qualification/co/admin_parallel_behavior_co.test.sql'
+          test "$(git rev-parse HEAD:supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql)" = df0d9c5070eb2576848a82f03add4fd0d5800855
+          test ! -e supabase/.temp/project-ref
+          python3 scripts/validate_recovery_drill_security.py
+          python3 scripts/test_recovery_drill_security.py
+      - name: Installer Supabase CLI épinglée
+        uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf
+        with:
+          version: 2.111.0
+      - name: Vérifier les commandes locales
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          supabase db reset --help | grep -- '--local'
+          supabase test db --help | grep -- '--local'
+      - name: Générer une migration additive éphémère via la CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e supabase/.temp/project-ref
+          supabase migration new co_restore_admin_aal2
+          mapfile -t paths < <(find supabase/migrations -maxdepth 1 -type f -name '*_co_restore_admin_aal2.sql')
+          test "${#paths[@]}" -eq 1
+          test ! -s "${paths[0]}"
+          cp scripts/qualification/co/restore_admin_aal2.sql "${paths[0]}"
+          cp scripts/qualification/co/admin_parallel_behavior_co.test.sql supabase/tests/admin_parallel_behavior_co.test.sql
+          git diff --exit-code -- supabase/migrations supabase/tests
+          echo "CO migration locale: ${paths[0]}"
+      - name: Démarrer une pile locale jetable
+        run: supabase start
+      - name: Reconstruire uniquement la base locale
+        run: supabase db reset --local
+      - name: Tester tous les contrats locaux y compris CO
+        run: supabase test db --local
+      - name: Supprimer la pile locale
+        if: always()
+        run: supabase stop --no-backup
