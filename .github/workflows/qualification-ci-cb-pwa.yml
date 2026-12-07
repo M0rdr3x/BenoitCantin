@@ -1,0 +1,36 @@
+name: Qualification PWA isolée CB — CI
+on:
+  push:
+    branches: ['qualification/ci-cb-pwa-cache-20261206']
+permissions:
+  contents: read
+jobs:
+  pwa:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/ci-cb-pwa-cache-20261206'
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.61.0-noble@sha256:a9731514f24121d1dcd25d58d0a38146646d290a5998fd80d3e533e7b5e21c69
+      options: --user 1001
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le candidat
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Contrôler le périmètre
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = a05ba6341efea05d2bd03c67df001606f9910ced
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 2
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-ci-cb-pwa.yml' ':!tests/e2e/test_cache_reel_ci.py'
+      - name: Installer Playwright épinglé
+        run: python -m pip install --disable-pip-version-check "playwright==1.61.0"
+      - name: Construire l’artefact preview
+        env:
+          CONTEXT: deploy-preview
+          SINJIRA_RELEASE_SHA: a05ba6341efea05d2bd03c67df001606f9910ced
+        run: python scripts/build_netlify_public.py --standalone-netlify --output /tmp/sinjira-ci-site
+      - name: Vérifier CacheStorage et mode hors ligne
+        run: python tests/e2e/test_cache_reel_ci.py --root /tmp/sinjira-ci-site
