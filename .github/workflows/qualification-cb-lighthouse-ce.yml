@@ -1,0 +1,59 @@
+name: Qualification Lighthouse isolée CB — CE
+on:
+  push:
+    branches: ['qualification/ce-cb-lighthouse-20261206']
+permissions:
+  contents: read
+jobs:
+  lighthouse:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/ce-cb-lighthouse-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Vérifier le parent et le périmètre
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = a05ba6341efea05d2bd03c67df001606f9910ced
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/qualification-cb-lighthouse-ce.yml'
+          test "$(git rev-parse HEAD:assets/js/sinjira-admin-parallel-v24.js)" = 98f71d5fd34651aa929e1eba47af1a3d15ba21d9
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          python3 scripts/validate_e2e_workflow_security.py --self-test
+          python3 scripts/validate_e2e_workflow_security.py
+      - name: Configurer Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.2'
+      - name: Démarrer le site statique local
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m http.server 4173 --bind 127.0.0.1 > /tmp/sinjira-http.log 2>&1 &
+          echo $! > /tmp/sinjira-http.pid
+          for i in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/sinjira-http.log
+          exit 1
+      - name: Auditer l’accueil local en profil mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes lighthouse@13.4.1 http://127.0.0.1:4173/ \
+            --quiet \
+            --output=json \
+            --output-path=/tmp/lighthouse-mobile.json \
+            --only-categories=performance,accessibility,best-practices,seo \
+            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"
+          python scripts/check_lighthouse.py /tmp/lighthouse-mobile.json
+      - name: Arrêter le serveur local
+        if: always()
+        run: |
+          if [ -f /tmp/sinjira-http.pid ]; then kill "$(cat /tmp/sinjira-http.pid)" || true; fi
