@@ -14,15 +14,16 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Contrôler le périmètre et les migrations historiques
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 76beba079cd270c6c130018ffdc949e4de826294
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 3
-          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cq-reconciliation.yml' ':!scripts/qualification/cq/reconcile_admin_aal2.sql' ':!scripts/qualification/cq/test_reconciliation_cq.template.sql'
+          test "$(git rev-parse HEAD^)" = 2002a767ffad32cf8148d6196a2f4551f4672b37
+          test "$(git rev-parse HEAD^^)" = 76beba079cd270c6c130018ffdc949e4de826294
+          test "$(git diff --name-only HEAD^^ HEAD | wc -l)" -eq 3
+          git diff --exit-code HEAD^^ HEAD -- . ':!.github/workflows/qualification-cq-reconciliation.yml' ':!scripts/qualification/cq/reconcile_admin_aal2.sql' ':!scripts/qualification/cq/test_reconciliation_cq.template.sql'
           test "$(git rev-parse HEAD:supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql)" = df0d9c5070eb2576848a82f03add4fd0d5800855
           test ! -e supabase/.temp/project-ref
           python3 scripts/validate_recovery_drill_security.py
@@ -55,27 +56,16 @@ jobs:
           sql=Path('scripts/qualification/cq/reconcile_admin_aal2.sql').read_text()
           template=Path('scripts/qualification/cq/test_reconciliation_cq.template.sql').read_text()
           assert template.count('@@GUARD@@') == 4
-          assert '$cq_test
+          assert '$cq_test$' not in sql
+          Path('supabase/tests/reconciliation_cq.test.sql').write_text(template.replace('@@GUARD@@',sql))
+          PY
+          git diff --exit-code -- supabase/migrations supabase/tests
           echo "CQ migration locale: ${paths[0]}"
       - name: Démarrer une pile locale jetable
         run: supabase start
       - name: Reconstruire uniquement la base locale
         run: supabase db reset --local
       - name: Tester tous les contrats locaux y compris CO et CQ
-        run: supabase test db --local
-      - name: Supprimer la pile locale
-        if: always()
-        run: supabase stop --no-backup
- not in sql
-          Path('supabase/tests/reconciliation_cq.test.sql').write_text(template.replace('@@GUARD@@',sql))
-          PY
-          git diff --exit-code -- supabase/migrations supabase/tests
-          echo "CO migration locale: ${paths[0]}"
-      - name: Démarrer une pile locale jetable
-        run: supabase start
-      - name: Reconstruire uniquement la base locale
-        run: supabase db reset --local
-      - name: Tester tous les contrats locaux y compris CO
         run: supabase test db --local
       - name: Supprimer la pile locale
         if: always()
