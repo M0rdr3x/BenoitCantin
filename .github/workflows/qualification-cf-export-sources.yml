@@ -1,0 +1,80 @@
+name: Export vérifié des sources V25 et CB — CF
+on:
+  push:
+    branches: ['qualification/cf-export-sources-20261206']
+permissions:
+  contents: read
+jobs:
+  export:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/cf-export-sources-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer les trois commits exacts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Exporter uniquement les arbres Git publics attendus
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = a05ba6341efea05d2bd03c67df001606f9910ced
+          test "$(git rev-parse HEAD^^)" = 468a8708d5af8b6f9de45724cf98a4ea5bbc20f6
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/qualification-cf-export-sources.yml'
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, zipfile
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          target = pathlib.Path(os.environ['RUNNER_TEMP']) / 'sinjira-cf'
+          target.mkdir()
+          manifest = []
+          for name, commit, tree, count in [
+              ('V25', '468a8708d5af8b6f9de45724cf98a4ea5bbc20f6', 'ebda6a862a1db1c241e7e7355ca00f98050e1762', 2313),
+              ('CB', 'a05ba6341efea05d2bd03c67df001606f9910ced', '83a721ce3e5f2eba49373800ce6303b2a26d6a3d', 2315),
+          ]:
+              assert git('rev-parse', commit+'^{tree}').decode().strip() == tree
+              expected = {}
+              for line in git('ls-tree','-rz','--full-tree',commit).split(b'\0'):
+                  if not line:
+                      continue
+                  meta, path = line.split(b'\t',1)
+                  mode, kind, sha = meta.decode().split()
+                  assert kind == 'blob' and mode in ('100644','100755')
+                  expected[path.decode('utf-8')] = (mode, sha)
+              assert len(expected) == count
+              prefix = 'BenoitCantin-'+commit+'/'
+              archive = target / ('SINJIRA_SOURCE_'+name+'.zip')
+              subprocess.run(['git','archive','--format=zip','--prefix='+prefix,'--output='+str(archive),commit],check=True)
+              seen = set()
+              total = 0
+              with zipfile.ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  for item in z.infolist():
+                      if item.is_dir():
+                          continue
+                      assert item.filename.startswith(prefix)
+                      path = item.filename[len(prefix):]
+                      assert path in expected and path not in seen
+                      mode, sha = expected[path]
+                      data = z.read(item)
+                      actual = hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                      assert actual == sha, path
+                      assert bool((item.external_attr >> 16) & 0o111) == (mode == '100755'), path
+                      seen.add(path)
+                      total += len(data)
+              assert seen == set(expected)
+              row = dict(name=name, commit=commit, tree=tree, files=count, source_bytes=total, archive=archive.name, archive_bytes=archive.stat().st_size, sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+              manifest.append(row)
+              print('CF_EXPORT_OK '+json.dumps(row,sort_keys=True),flush=True)
+          (target/'MANIFESTE_CF.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+          PY
+      - name: Conserver les deux ZIP vérifiés
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SINJIRA_SOURCES_V25_CB_CF
+          path: ${{ runner.temp }}/sinjira-cf/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
