@@ -1,0 +1,82 @@
+name: Qualification de la réconciliation AAL2 — CQ
+on:
+  push:
+    branches: ['qualification/cq-garde-reconciliation-20261206']
+permissions:
+  contents: read
+jobs:
+  local-sql:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/cq-garde-reconciliation-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Contrôler le périmètre et les migrations historiques
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 76beba079cd270c6c130018ffdc949e4de826294
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 3
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cq-reconciliation.yml' ':!scripts/qualification/cq/reconcile_admin_aal2.sql' ':!scripts/qualification/cq/test_reconciliation_cq.template.sql'
+          test "$(git rev-parse HEAD:supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql)" = df0d9c5070eb2576848a82f03add4fd0d5800855
+          test ! -e supabase/.temp/project-ref
+          python3 scripts/validate_recovery_drill_security.py
+          python3 scripts/test_recovery_drill_security.py
+      - name: Installer Supabase CLI épinglée
+        uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf
+        with:
+          version: 2.111.0
+      - name: Vérifier les commandes locales
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration new --help
+          supabase db reset --help | grep -- '--local'
+          supabase test db --help | grep -- '--local'
+      - name: Générer une migration additive éphémère via la CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e supabase/.temp/project-ref
+          supabase migration new cq_reconcile_admin_aal2
+          mapfile -t paths < <(find supabase/migrations -maxdepth 1 -type f -name '*_cq_reconcile_admin_aal2.sql')
+          test "${#paths[@]}" -eq 1
+          test ! -s "${paths[0]}"
+          cp scripts/qualification/cq/reconcile_admin_aal2.sql "${paths[0]}"
+          cp scripts/qualification/co/admin_parallel_behavior_co.test.sql supabase/tests/admin_parallel_behavior_co.test.sql
+          python3 - <<'PY'
+          from pathlib import Path
+          sql=Path('scripts/qualification/cq/reconcile_admin_aal2.sql').read_text()
+          template=Path('scripts/qualification/cq/test_reconciliation_cq.template.sql').read_text()
+          assert template.count('@@GUARD@@') == 4
+          assert '$cq_test
+          echo "CQ migration locale: ${paths[0]}"
+      - name: Démarrer une pile locale jetable
+        run: supabase start
+      - name: Reconstruire uniquement la base locale
+        run: supabase db reset --local
+      - name: Tester tous les contrats locaux y compris CO et CQ
+        run: supabase test db --local
+      - name: Supprimer la pile locale
+        if: always()
+        run: supabase stop --no-backup
+ not in sql
+          Path('supabase/tests/reconciliation_cq.test.sql').write_text(template.replace('@@GUARD@@',sql))
+          PY
+          git diff --exit-code -- supabase/migrations supabase/tests
+          echo "CO migration locale: ${paths[0]}"
+      - name: Démarrer une pile locale jetable
+        run: supabase start
+      - name: Reconstruire uniquement la base locale
+        run: supabase db reset --local
+      - name: Tester tous les contrats locaux y compris CO
+        run: supabase test db --local
+      - name: Supprimer la pile locale
+        if: always()
+        run: supabase stop --no-backup
