@@ -1,0 +1,51 @@
+name: Qualification isolée CB — CC
+
+on:
+  push:
+    branches: ['qualification/cc-cb-ci-20261206']
+
+permissions:
+  contents: read
+
+jobs:
+  qualification-cb:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/cc-cb-ci-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Vérifier le périmètre et les empreintes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = a05ba6341efea05d2bd03c67df001606f9910ced
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/qualification-cb-isolee-cc.yml'
+          test "$(git rev-parse HEAD:assets/js/sinjira-admin-parallel-v24.js)" = 98f71d5fd34651aa929e1eba47af1a3d15ba21d9
+          test "$(git rev-parse HEAD:.github/workflows/validate-parallel-world-v24-4-92.yml)" = da34d52cc33cd7e3db5e2a35e80f659f8caef9c1
+          test "$(git rev-parse HEAD:scripts/test_parallel_world_rpc_contract.cjs)" = 2b1a7311ba5c9c29da0ffd05027819fe0e54e3c4
+          test "$(git rev-parse HEAD:scripts/validate_parallel_world_rpc_contract.cjs)" = e97cdd7cd2a02f8a25107503d2beb96842139082
+          test "$(git rev-parse HEAD:supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql)" = df0d9c5070eb2576848a82f03add4fd0d5800855
+      - name: Configurer Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - name: Contrat historique et ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/validate_parallel_world_admin_v24_4_92.py
+          python scripts/validate_production_migration_ledger.py
+      - name: Contrat RPC renforcé et syntaxe
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          node --test scripts/test_parallel_world_rpc_contract.cjs
+          node scripts/validate_parallel_world_rpc_contract.cjs supabase/migrations/20260821012018_sinjira_v24_4_92_parallel_world_admin.sql
+          node --check assets/js/sinjira-admin-parallel-v24.js
+          node --check assets/js/sinjira-admin-social-v20.js
