@@ -12,6 +12,8 @@ let countdownTimer=null;
 let expiryTimer=null;
 let hiddenLockTimer=null;
 let busy=false;
+let lockEpoch=0;
+let hiddenSince=null;
 
 const q=(selector)=>document.querySelector(selector);
 
@@ -60,7 +62,7 @@ function status(message,type='info'){
 
 function setBusy(value){
   busy=Boolean(value);
-  document.querySelectorAll('[data-vault-action]').forEach(node=>{node.disabled=busy});
+  document.querySelectorAll('[data-vault-action]').forEach(node=>{node.disabled=busy&&!node.matches('[data-vault-lock]')});
 }
 
 async function errorPayload(error,data){
@@ -136,6 +138,8 @@ function clearTimers(){
 
 function clearSensitiveDom(){
   entries=[];
+  const count=q('[data-vault-entry-count]');
+  if(count)count.textContent='0';
   const list=q('[data-vault-entries]');
   if(list)list.innerHTML='<div class="conscience-empty">Le contenu privé est masqué tant que le coffre est verrouillé.</div>';
   const form=q('[data-vault-entry-form]');
@@ -151,6 +155,7 @@ function clearSensitiveDom(){
 }
 
 function localLock(message='Registre verrouillé.',announce=true){
+  lockEpoch++;
   vaultSessionId=null;
   vaultExpiresAt=0;
   clearTimers();
@@ -165,9 +170,20 @@ function localLock(message='Registre verrouillé.',announce=true){
   if(announce)status(message,'info');
 }
 
+function currentOperation(epoch,sessionId=null){
+  if(epoch!==lockEpoch)return false;
+  if(hiddenSince!==null&&Date.now()-hiddenSince>=HIDDEN_LOCK_DELAY_MS){localLock('Registre verrouillé après une minute hors de cette page.',true);return false}
+  if(sessionId!==null){
+    if(sessionId!==vaultSessionId)return false;
+    if(Date.now()>=vaultExpiresAt){localLock('La session privée a expiré. Le contenu a été masqué.',true);return false}
+  }
+  return true;
+}
+
 function updateCountdown(){
   const node=q('[data-vault-countdown]');
   if(!node||!vaultSessionId)return;
+  if(!currentOperation(lockEpoch,vaultSessionId))return;
   const remaining=Math.max(0,Math.ceil((vaultExpiresAt-Date.now())/1000));
   const minutes=Math.floor(remaining/60);
   const seconds=String(remaining%60).padStart(2,'0');
@@ -212,19 +228,25 @@ function renderEntries(){
 
 async function loadEntries(){
   const sessionId=requireVaultSession();
+  const epoch=lockEpoch;
   const result=await invokeVault({action:'list_entries',vault_session_id:sessionId});
+  if(!currentOperation(epoch,sessionId))return false;
   entries=Array.isArray(result.entries)?result.entries:[];
   renderEntries();
+  return true;
 }
 
 async function openVault(){
   if(busy)return;
   setBusy(true);
+  const epoch=lockEpoch;
   resetChallenge();
   status('Vérification des protections du coffre…','info');
   try{
     const meta=deviceMetadata();
     const result=await invokeVault({action:'open_session',...meta,ttl_seconds:VAULT_TTL_SECONDS});
+    if(!currentOperation(epoch))return;
+    if(document.hidden){localLock('Registre verrouillé pendant l’absence.',true);return}
     if(!result.vault_session_id)throw Object.assign(new Error('Session privée absente.'),{code:'VAULT_OPERATION_REFUSED'});
     armVaultSession(result.vault_session_id,result.expires_in_seconds);
     const locked=q('[data-vault-locked]');
@@ -236,9 +258,10 @@ async function openVault(){
       const score=Number(result.security?.risk_score);
       risk.textContent=Number.isInteger(score)?`Protection V25 · risque ${score}/100`:'Protection V25 active';
     }
-    await loadEntries();
+    if(!await loadEntries()||!currentOperation(epoch,result.vault_session_id))return;
     status('Registre personnel ouvert. La capacité reste uniquement en mémoire et expirera automatiquement.','success');
   }catch(error){
+    if(!currentOperation(epoch))return;
     localLock('',false);
     if(error?.code==='SECURITY_CHALLENGE_REQUIRED')showChallenge(error);
     status(friendlyVaultError(error),'error');
@@ -248,13 +271,14 @@ async function openVault(){
 async function revokeAndLock(message='Registre verrouillé.'){
   const sessionId=vaultSessionId;
   localLock(message,false);
+  status(message,'success');
   if(sessionId){
     try{await invokeVault({action:'revoke_session',vault_session_id:sessionId})}catch{}
   }
-  status(message,'success');
 }
 
 function startEdit(entryId){
+  if(!vaultSessionId||!currentOperation(lockEpoch,vaultSessionId))return;
   const entry=entries.find(item=>item.id===entryId);
   if(!entry)return;
   const id=q('[data-vault-entry-id]');
@@ -286,6 +310,7 @@ function cancelEdit(){
 
 async function saveEntry(form){
   const sessionId=requireVaultSession();
+  const epoch=lockEpoch;
   const data=new FormData(form);
   const entryId=String(data.get('entry_id')||'').trim();
   const entryType=String(data.get('entry_type')||'reflection').trim().slice(0,64);
@@ -295,9 +320,11 @@ async function saveEntry(form){
 
   if(entryId){
     await invokeVault({action:'update_entry',vault_session_id:sessionId,entry_id:entryId,entry_type:entryType,content_payload:content});
+    if(!currentOperation(epoch,sessionId))return;
     status('Entrée mise à jour dans votre coffre privé.','success');
   }else{
     await invokeVault({action:'create_entry',vault_session_id:sessionId,entry_type:entryType,content_payload:content});
+    if(!currentOperation(epoch,sessionId))return;
     status('Entrée enregistrée dans votre coffre privé.','success');
   }
   cancelEdit();
@@ -307,7 +334,9 @@ async function saveEntry(form){
 async function deleteEntry(entryId){
   if(!globalThis.confirm('Supprimer définitivement cette entrée du Registre personnel ? Cette action ne crée pas de copie dans l’Histoire de vie.'))return;
   const sessionId=requireVaultSession();
+  const epoch=lockEpoch;
   await invokeVault({action:'delete_entry',vault_session_id:sessionId,entry_id:entryId,human_confirmed_delete:true});
+  if(!currentOperation(epoch,sessionId))return;
   entries=entries.filter(item=>item.id!==entryId);
   renderEntries();
   cancelEdit();
@@ -315,7 +344,7 @@ async function deleteEntry(entryId){
 }
 
 function handleVaultFailure(error){
-  if(error?.code==='VAULT_SESSION_INVALID'||error?.code==='VAULT_SESSION_REQUIRED')localLock('',false);
+  if(['VAULT_SESSION_INVALID','VAULT_SESSION_REQUIRED','AUTH_REQUIRED','MFA_REQUIRED','MFA_SETUP_REQUIRED','MFA_STATE_UNAVAILABLE','SECURITY_DECISION_INVALID','SECURITY_BLOCKED'].includes(error?.code))localLock('',false);
   status(friendlyVaultError(error),'error');
 }
 
@@ -328,7 +357,8 @@ function wireEvents(){
     event.preventDefault();
     if(busy)return;
     setBusy(true);
-    try{await saveEntry(event.currentTarget)}catch(error){handleVaultFailure(error)}finally{setBusy(false)}
+    const epoch=lockEpoch;
+    try{await saveEntry(event.currentTarget)}catch(error){if(currentOperation(epoch))handleVaultFailure(error)}finally{setBusy(false)}
   });
   q('[data-vault-entries]')?.addEventListener('click',async event=>{
     const button=event.target.closest('button');
@@ -336,16 +366,22 @@ function wireEvents(){
     if(button.dataset.vaultEdit){startEdit(button.dataset.vaultEdit);return}
     if(button.dataset.vaultDelete){
       setBusy(true);
-      try{await deleteEntry(button.dataset.vaultDelete)}catch(error){handleVaultFailure(error)}finally{setBusy(false)}
+      const epoch=lockEpoch;
+      try{await deleteEntry(button.dataset.vaultDelete)}catch(error){if(currentOperation(epoch))handleVaultFailure(error)}finally{setBusy(false)}
     }
   });
 
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
-      hiddenLockTimer=setTimeout(()=>localLock('Registre verrouillé après une minute hors de cette page.',true),HIDDEN_LOCK_DELAY_MS);
-    }else if(hiddenLockTimer){
-      clearTimeout(hiddenLockTimer);
+      if(hiddenSince===null)hiddenSince=Date.now();
+      if(!hiddenLockTimer)hiddenLockTimer=setTimeout(()=>localLock('Registre verrouillé après une minute hors de cette page.',true),HIDDEN_LOCK_DELAY_MS);
+    }else{
+      const elapsed=hiddenSince===null?0:Date.now()-hiddenSince;
+      hiddenSince=null;
+      if(hiddenLockTimer)clearTimeout(hiddenLockTimer);
       hiddenLockTimer=null;
+      if(elapsed>=HIDDEN_LOCK_DELAY_MS)localLock('Registre verrouillé après une minute hors de cette page.',true);
+      else if(vaultSessionId)currentOperation(lockEpoch,vaultSessionId);
     }
   });
   globalThis.addEventListener('pagehide',()=>localLock('',false));
