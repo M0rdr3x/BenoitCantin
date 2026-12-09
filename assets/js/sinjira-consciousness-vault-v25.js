@@ -6,7 +6,8 @@ const MAX_CONTENT_BYTES=1024*1024;
 const HIDDEN_LOCK_DELAY_MS=60_000;
 
 let vaultSessionId=null;
-let vaultExpiresAt=0;
+let vaultStartedAt=null;
+let vaultTtlMs=0;
 let entries=[];
 let countdownTimer=null;
 let expiryTimer=null;
@@ -17,6 +18,13 @@ let hiddenSince=null;
 let authIdentity=null;
 
 const q=(selector)=>document.querySelector(selector);
+
+// The server remains authoritative. Use the earlier local request start and
+// both clocks so network delay or a backward wall-clock adjustment never
+// grants a fresh full local TTL.
+function clockStamp(){return {wall:Date.now(),mono:performance.now()}}
+function elapsedSince(stamp){return Math.max(0,Date.now()-stamp.wall,performance.now()-stamp.mono)}
+function remainingVaultMs(){return vaultStartedAt?Math.max(0,vaultTtlMs-elapsedSince(vaultStartedAt)):0}
 
 function randomDeviceKey(){
   if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();
@@ -165,7 +173,8 @@ function localLock(message='Registre verrouillé.',announce=true,restoreFocus=tr
     ((!workspace?.hidden&&workspace?.contains(active))||(!challenge?.hidden&&challenge?.contains(active)));
   lockEpoch++;
   vaultSessionId=null;
-  vaultExpiresAt=0;
+  vaultStartedAt=null;
+  vaultTtlMs=0;
   clearTimers();
   clearSensitiveDom();
   resetChallenge();
@@ -180,10 +189,10 @@ function localLock(message='Registre verrouillé.',announce=true,restoreFocus=tr
 
 function currentOperation(epoch,sessionId=null){
   if(epoch!==lockEpoch)return false;
-  if(hiddenSince!==null&&Date.now()-hiddenSince>=HIDDEN_LOCK_DELAY_MS){localLock('Registre verrouillé après une minute hors de cette page.',true);return false}
+  if(hiddenSince!==null&&elapsedSince(hiddenSince)>=HIDDEN_LOCK_DELAY_MS){localLock('Registre verrouillé après une minute hors de cette page.',true);return false}
   if(sessionId!==null){
     if(sessionId!==vaultSessionId)return false;
-    if(Date.now()>=vaultExpiresAt){localLock('La session privée a expiré. Le contenu a été masqué.',true);return false}
+    if(remainingVaultMs()<=0){localLock('La session privée a expiré. Le contenu a été masqué.',true);return false}
   }
   return true;
 }
@@ -192,24 +201,31 @@ function updateCountdown(){
   const node=q('[data-vault-countdown]');
   if(!node||!vaultSessionId)return;
   if(!currentOperation(lockEpoch,vaultSessionId))return;
-  const remaining=Math.max(0,Math.ceil((vaultExpiresAt-Date.now())/1000));
+  const remaining=Math.ceil(remainingVaultMs()/1000);
   const minutes=Math.floor(remaining/60);
   const seconds=String(remaining%60).padStart(2,'0');
   node.textContent=`Verrouillage dans ${minutes}:${seconds}`;
 }
 
-function armVaultSession(sessionId,expiresInSeconds){
+function armVaultSession(sessionId,expiresInSeconds,startedAt=clockStamp()){
+  if(!Number.isInteger(expiresInSeconds)||expiresInSeconds<1||expiresInSeconds>VAULT_TTL_SECONDS){
+    localLock('Durée de session privée invalide. Aucun contenu affiché.',true);return false;
+  }
   vaultSessionId=sessionId;
-  vaultExpiresAt=Date.now()+Math.max(1,Number(expiresInSeconds)||VAULT_TTL_SECONDS)*1000;
+  vaultStartedAt=startedAt;
+  vaultTtlMs=expiresInSeconds*1000;
   clearTimers();
+  if(!currentOperation(lockEpoch,sessionId))return false;
   updateCountdown();
   countdownTimer=setInterval(updateCountdown,1000);
-  expiryTimer=setTimeout(()=>localLock('La session privée a expiré. Le contenu a été masqué.',true),Math.max(1,vaultExpiresAt-Date.now()));
+  expiryTimer=setTimeout(()=>localLock('La session privée a expiré. Le contenu a été masqué.',true),Math.max(1,remainingVaultMs()));
+  return true;
 }
 
 function requireVaultSession(){
-  if(!vaultSessionId||Date.now()>=vaultExpiresAt){
-    localLock('La session privée a expiré. Ouvrez de nouveau le coffre.',true);
+  const sessionId=vaultSessionId;
+  if(!sessionId)localLock('La session privée a expiré. Ouvrez de nouveau le coffre.',true);
+  if(!sessionId||!currentOperation(lockEpoch,sessionId)){
     const error=new Error('Session de coffre invalide.');
     error.code='VAULT_SESSION_INVALID';
     throw error;
@@ -254,11 +270,12 @@ async function openVault(){
   status('Vérification des protections du coffre…','info');
   try{
     const meta=deviceMetadata();
+    const startedAt=clockStamp();
     const result=await invokeVault({action:'open_session',...meta,ttl_seconds:VAULT_TTL_SECONDS});
     if(!currentOperation(epoch))return;
     if(document.hidden){localLock('Registre verrouillé pendant l’absence.',true);return}
     if(!result.vault_session_id)throw Object.assign(new Error('Session privée absente.'),{code:'VAULT_OPERATION_REFUSED'});
-    armVaultSession(result.vault_session_id,result.expires_in_seconds);
+    if(!armVaultSession(result.vault_session_id,result.expires_in_seconds,startedAt))return;
     const locked=q('[data-vault-locked]');
     const workspace=q('[data-vault-workspace]');
     const shouldMoveFocus=!document.hidden&&locked?.contains(document.activeElement);
@@ -407,10 +424,10 @@ function wireEvents(){
 
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
-      if(hiddenSince===null)hiddenSince=Date.now();
+      if(hiddenSince===null)hiddenSince=clockStamp();
       if(!hiddenLockTimer)hiddenLockTimer=setTimeout(()=>localLock('Registre verrouillé après une minute hors de cette page.',true),HIDDEN_LOCK_DELAY_MS);
     }else{
-      const elapsed=hiddenSince===null?0:Date.now()-hiddenSince;
+      const elapsed=hiddenSince===null?0:elapsedSince(hiddenSince);
       hiddenSince=null;
       if(hiddenLockTimer)clearTimeout(hiddenLockTimer);
       hiddenLockTimer=null;

@@ -6,7 +6,7 @@ const path=require('node:path');
 const source=fs.readFileSync(process.env.VAULT_TEST_SOURCE||path.join(__dirname,'../assets/js/sinjira-consciousness-vault-v25.js'),'utf8');
 function harness(){
   const nodes=new Map(), events={}, pending=[], status=[];
-  let now=100000, nextTimer=0;
+  let now=100000, mono=100000, nextTimer=0;
   let active=null;
   function node(selector){
     if(!nodes.has(selector))nodes.set(selector,{hidden:false,innerHTML:'',textContent:'',value:'',disabled:false,
@@ -14,7 +14,7 @@ function harness(){
     return nodes.get(selector);
   }
   const document={hidden:false,get activeElement(){return active},querySelector:node,querySelectorAll:()=>[node('[data-vault-lock]'),node('[data-vault-open]')],addEventListener(n,f){events[n]=f}};
-  const ctx={document,atob,Date:class extends Date{static now(){return now}},TextEncoder,
+  const ctx={document,atob,performance:{now:()=>mono},Date:class extends Date{static now(){return now}},TextEncoder,
     navigator:{userAgent:'',platform:''},crypto:{randomUUID:()=> 'synthetic-device-key'},localStorage:{getItem:()=>null,setItem(){}},
     setTimeout:()=>++nextTimer,clearTimeout(){},setInterval:()=>++nextTimer,clearInterval(){},
     getSupabase:()=>({functions:{invoke:(_name,{body})=>new Promise((resolve,reject)=>pending.push({body,resolve,reject}))}}),
@@ -23,7 +23,7 @@ function harness(){
     addEventListener(n,f){events[n]=f}};
   const code=source.replace(/^import .*;\n/,'').replace(/\nboot\(\);\s*$/,'')+'\nObject.assign(globalThis,{openVault,loadEntries,localLock,armVaultSession,saveEntry,deleteEntry,revokeAndLock,wireEvents,handleVaultFailure,setBusy,observeAuthChange});';
   vm.runInNewContext(code,ctx);ctx.wireEvents();ctx.localLock('',false);
-  return {ctx,node,events,status,document,tick:n=>{now+=n},take(action){const p=pending.shift();assert.equal(p?.body.action,action);return p},pending};
+  return {ctx,node,events,status,document,tick:n=>{now+=n;mono+=n},wall:n=>{now+=n},take(action){const p=pending.shift();assert.equal(p?.body.action,action);return p},pending};
 }
 const ok=(p,data={})=>p.resolve({data:{ok:true,...data},error:null});
 const sample={id:'entry',entry_type:'note',content_payload:'SYNTHETIC_PRIVATE'};
@@ -68,6 +68,22 @@ async function main(){
   {const h=harness();const outside=h.node('outside');outside.focus();h.ctx.localLock();assert.equal(h.document.activeElement,outside);}
   {const h=harness();const lockedPanel=h.node('[data-vault-locked]');const heading=h.node('[data-vault-locked-heading]');heading.parent=lockedPanel;const open=h.node('[data-vault-open]');open.parent=lockedPanel;open.focus();
     const op=h.ctx.openVault();assert.equal(h.document.activeElement,heading);ok(h.take('open_session'),{vault_session_id:'a',expires_in_seconds:300});await new Promise(setImmediate);assert.equal(h.document.activeElement,h.node('[data-vault-open-heading]'));ok(h.take('list_entries'),{entries:[]});await op;}
-  console.log('PASS: 23 vault lock race, fail-closed and focus scenarios');
+  // A malformed or oversized TTL must never open the private workspace.
+  for(const ttl of [undefined,null,0,-1,301,'300',Infinity,1.5]){
+    const h=harness();const op=h.ctx.openVault();ok(h.take('open_session'),{vault_session_id:'a',expires_in_seconds:ttl});await op;
+    locked(h);assert.equal(h.pending.length,0);
+  }
+  // Network delay consumes the local TTL, including complete expiry before reply.
+  {const h=harness();const op=h.ctx.openVault();const p=h.take('open_session');h.tick(300001);
+    ok(p,{vault_session_id:'a',expires_in_seconds:300});await op;locked(h);assert.equal(h.pending.length,0);}
+  {const h=harness();const op=h.ctx.openVault();const p=h.take('open_session');h.tick(240000);
+    ok(p,{vault_session_id:'a',expires_in_seconds:300});await new Promise(setImmediate);const read=h.take('list_entries');h.tick(60001);ok(read,{entries:[sample]});await op;locked(h);}
+  // A backward wall-clock change cannot extend the lease or hidden interval.
+  {const h=harness();h.ctx.armVaultSession('a',300);const op=h.ctx.loadEntries(),p=h.take('list_entries');h.tick(300001);h.wall(-600000);ok(p,{entries:[sample]});await op;locked(h);}
+  {const h=harness();h.ctx.armVaultSession('a',300);h.document.hidden=true;h.events.visibilitychange();h.tick(60001);h.wall(-600000);h.document.hidden=false;h.events.visibilitychange();locked(h);}
+  {const h=harness();h.ctx.armVaultSession('a',300);h.document.hidden=true;h.events.visibilitychange();h.tick(60001);await assert.rejects(h.ctx.saveEntry({}),/Session de coffre invalide/);locked(h);assert.equal(h.pending.length,0);}
+  // Wall time still protects on platforms whose monotonic clock stops in sleep.
+  {const h=harness();h.ctx.armVaultSession('a',300);const op=h.ctx.loadEntries(),p=h.take('list_entries');h.wall(300001);ok(p,{entries:[sample]});await op;locked(h);}
+  console.log('PASS: 37 vault lock race, fail-closed, focus and lifetime scenarios');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
