@@ -101,6 +101,10 @@ jobs:
           sleep 2
           run_suite
 
+      - name: Tester le focus et la confidentialité du coffre hors ligne
+        if: matrix.browser == 'chromium'
+        run: python scripts/test_vault_accessibility_dh.py
+
       - name: Tester le site public déployé avec ${{ matrix.browser }}
         if: github.event_name != 'pull_request'
         env:
