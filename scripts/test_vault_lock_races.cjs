@@ -86,4 +86,5 @@ async function main(){
   {const h=harness();h.ctx.armVaultSession('a',300);const op=h.ctx.loadEntries(),p=h.take('list_entries');h.wall(300001);ok(p,{entries:[sample]});await op;locked(h);}
   console.log('PASS: 37 vault lock race, fail-closed, focus and lifetime scenarios');
 }
-main().catch(e=>{console.error(e);process.exitCode=1});
+const watchdog=setTimeout(()=>{console.error('FAIL: unresolved vault test promise');process.exit(1)},5000);
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>clearTimeout(watchdog));
