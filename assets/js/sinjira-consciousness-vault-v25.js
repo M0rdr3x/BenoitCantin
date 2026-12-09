@@ -139,6 +139,8 @@ function clearTimers(){
 
 function clearSensitiveDom(){
   entries=[];
+  const risk=q('[data-vault-risk]');
+  if(risk)risk.textContent='Protection V25 active';
   const count=q('[data-vault-entry-count]');
   if(count)count.textContent='0';
   const list=q('[data-vault-entries]');
@@ -155,7 +157,12 @@ function clearSensitiveDom(){
   if(cancel)cancel.hidden=true;
 }
 
-function localLock(message='Registre verrouillé.',announce=true){
+function localLock(message='Registre verrouillé.',announce=true,restoreFocus=true){
+  const workspace=q('[data-vault-workspace]');
+  const challenge=q('[data-vault-challenge]');
+  const active=document.activeElement;
+  const shouldRestore=restoreFocus&&!document.hidden&&active&&
+    ((!workspace?.hidden&&workspace?.contains(active))||(!challenge?.hidden&&challenge?.contains(active)));
   lockEpoch++;
   vaultSessionId=null;
   vaultExpiresAt=0;
@@ -163,9 +170,9 @@ function localLock(message='Registre verrouillé.',announce=true){
   clearSensitiveDom();
   resetChallenge();
   const locked=q('[data-vault-locked]');
-  const workspace=q('[data-vault-workspace]');
   if(locked)locked.hidden=false;
   if(workspace)workspace.hidden=true;
+  if(shouldRestore)q('[data-vault-locked-heading]')?.focus();
   const countdown=q('[data-vault-countdown]');
   if(countdown)countdown.textContent='Verrouillé';
   if(announce)status(message,'info');
@@ -239,6 +246,8 @@ async function loadEntries(){
 
 async function openVault(){
   if(busy)return;
+  const lockedPanel=q('[data-vault-locked]');
+  if(!document.hidden&&lockedPanel?.contains(document.activeElement))q('[data-vault-locked-heading]')?.focus();
   setBusy(true);
   const epoch=lockEpoch;
   resetChallenge();
@@ -252,8 +261,10 @@ async function openVault(){
     armVaultSession(result.vault_session_id,result.expires_in_seconds);
     const locked=q('[data-vault-locked]');
     const workspace=q('[data-vault-workspace]');
+    const shouldMoveFocus=!document.hidden&&locked?.contains(document.activeElement);
     if(locked)locked.hidden=true;
     if(workspace)workspace.hidden=false;
+    if(shouldMoveFocus)q('[data-vault-open-heading]')?.focus();
     const risk=q('[data-vault-risk]');
     if(risk){
       const score=Number(result.security?.risk_score);
@@ -407,7 +418,7 @@ function wireEvents(){
       else if(vaultSessionId)currentOperation(lockEpoch,vaultSessionId);
     }
   });
-  globalThis.addEventListener('pagehide',()=>localLock('',false));
+  globalThis.addEventListener('pagehide',()=>localLock('',false,false));
 }
 
 async function boot(){

@@ -7,12 +7,13 @@ const source=fs.readFileSync(process.env.VAULT_TEST_SOURCE||path.join(__dirname,
 function harness(){
   const nodes=new Map(), events={}, pending=[], status=[];
   let now=100000, nextTimer=0;
+  let active=null;
   function node(selector){
     if(!nodes.has(selector))nodes.set(selector,{hidden:false,innerHTML:'',textContent:'',value:'',disabled:false,
-      reset(){},focus(){},matches(s){return s===selector},addEventListener(n,f){events[selector+':'+n]=f}});
+      reset(){},focus(){active=this},contains(other){return this===other||other?.parent===this},matches(s){return s===selector},addEventListener(n,f){events[selector+':'+n]=f}});
     return nodes.get(selector);
   }
-  const document={hidden:false,querySelector:node,querySelectorAll:()=>[node('[data-vault-lock]'),node('[data-vault-open]')],addEventListener(n,f){events[n]=f}};
+  const document={hidden:false,get activeElement(){return active},querySelector:node,querySelectorAll:()=>[node('[data-vault-lock]'),node('[data-vault-open]')],addEventListener(n,f){events[n]=f}};
   const ctx={document,atob,Date:class extends Date{static now(){return now}},TextEncoder,
     navigator:{userAgent:'',platform:''},crypto:{randomUUID:()=> 'synthetic-device-key'},localStorage:{getItem:()=>null,setItem(){}},
     setTimeout:()=>++nextTimer,clearTimeout(){},setInterval:()=>++nextTimer,clearInterval(){},
@@ -57,6 +58,16 @@ async function main(){
     assert.ok(h.node('[data-vault-entries]').innerHTML.includes(sample.content_payload));}
   {const h=harness();h.ctx.observeAuthChange('INITIAL_SESSION',auth());const op=h.ctx.openVault();const p=h.take('open_session');
     h.ctx.observeAuthChange('SIGNED_OUT',null);ok(p,{vault_session_id:'a',expires_in_seconds:300});await op;locked(h);assert.equal(h.pending.length,0);}
-  console.log('PASS: 18 vault lock race and fail-closed scenarios');
+  // Focus stays usable without exposing private data, including during busy operations.
+  {const h=harness();h.ctx.armVaultSession('a',300);const panel=h.node('[data-vault-workspace]');panel.hidden=false;
+    const input=h.node('[data-vault-entry-content]');input.parent=panel;input.focus();h.ctx.setBusy(true);
+    h.node('[data-vault-risk]').textContent='Protection V25 · risque 42/100';h.ctx.localLock();locked(h);
+    assert.equal(h.document.activeElement,h.node('[data-vault-locked-heading]'));assert.equal(h.node('[data-vault-risk]').textContent,'Protection V25 active');}
+  {const h=harness();const panel=h.node('[data-vault-workspace]');panel.hidden=false;const input=h.node('[data-vault-entry-content]');input.parent=panel;input.focus();h.document.hidden=true;h.ctx.localLock();assert.equal(h.document.activeElement,input);}
+  {const h=harness();const panel=h.node('[data-vault-workspace]');panel.hidden=false;const input=h.node('[data-vault-entry-content]');input.parent=panel;input.focus();h.events.pagehide();assert.equal(h.document.activeElement,input);locked(h);}
+  {const h=harness();const outside=h.node('outside');outside.focus();h.ctx.localLock();assert.equal(h.document.activeElement,outside);}
+  {const h=harness();const lockedPanel=h.node('[data-vault-locked]');const heading=h.node('[data-vault-locked-heading]');heading.parent=lockedPanel;const open=h.node('[data-vault-open]');open.parent=lockedPanel;open.focus();
+    const op=h.ctx.openVault();assert.equal(h.document.activeElement,heading);ok(h.take('open_session'),{vault_session_id:'a',expires_in_seconds:300});await new Promise(setImmediate);assert.equal(h.document.activeElement,h.node('[data-vault-open-heading]'));ok(h.take('list_entries'),{entries:[]});await op;}
+  console.log('PASS: 23 vault lock race, fail-closed and focus scenarios');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
