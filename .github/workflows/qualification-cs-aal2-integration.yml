@@ -1,0 +1,58 @@
+name: Qualification intégration AAL2 — CS
+on:
+  push:
+    branches: ['qualification/cs-cj-aal2-integration-20261208']
+permissions:
+  contents: read
+jobs:
+  local-sql:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/cs-cj-aal2-integration-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Récupérer le candidat exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Contrôler le périmètre et le verrou de production
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = c788a38564df70ba1d433216befd7c57219a34b2
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 5
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cs-aal2-integration.yml' ':!supabase/migrations/20261207045528_cq_reconcile_admin_aal2.sql' ':!supabase/tests/admin_parallel_acl_cm.test.sql' ':!supabase/tests/admin_parallel_behavior_co.test.sql' ':!supabase/tests/reconciliation_cq.test.sql'
+          test "$(git rev-parse HEAD:supabase/migrations/20261207045528_cq_reconcile_admin_aal2.sql)" = 48e57fdd869dc560c8a92049c64ebfc972778f67
+          test ! -e supabase/.temp/project-ref
+          python3 scripts/validate_recovery_drill_security.py
+          python3 scripts/test_recovery_drill_security.py
+          python3 - <<'PY'
+          import pathlib, subprocess, sys, tempfile
+          with tempfile.TemporaryDirectory(prefix='sinjira-ledger-') as tmp:
+              out = pathlib.Path(tmp) / 'supabase'
+              result = subprocess.run([sys.executable, 'scripts/build_supabase_production_workspace.py', '--output', str(out)], capture_output=True, text=True)
+              expected = 'non revue(s): 20261207045528_cq_reconcile_admin_aal2.sql'
+              assert result.returncode != 0 and expected in result.stderr and not out.exists(), 'CS verrou de revue non confirmé'
+              print('CS_PRODUCTION_BLOCK_OK : migration non revue exclue, aucun workspace créé')
+          PY
+      - name: Installer Supabase CLI épinglée
+        uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf
+        with:
+          version: 2.111.0
+      - name: Vérifier les commandes locales
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase db reset --help | grep -- '--local'
+          supabase test db --help | grep -- '--local'
+      - name: Démarrer une pile locale jetable
+        run: supabase start
+      - name: Reconstruire depuis les migrations versionnées locales
+        run: supabase db reset --local
+      - name: Exécuter tous les contrats locaux
+        run: supabase test db --local
+      - name: Arrêter la pile locale sans sauvegarde
+        if: always()
+        run: supabase stop --no-backup
