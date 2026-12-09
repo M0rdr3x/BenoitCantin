@@ -78,6 +78,8 @@ jobs:
         run: python scripts/validate_performance_budget.py
       - name: Tester les interactions précoces de la session accueil
         run: node scripts/test_home_session_lazy.cjs
+      - name: Tester le cycle de vie du chargement PWA accueil
+        run: node scripts/test_home_pwa_lifecycle.cjs
       - name: Vérifier la conservation de la saisie du profil privé
         run: node scripts/test_private_profile_save_ux.cjs
       - name: Tester le parcours d’export des licences administratives
@@ -183,6 +185,7 @@ jobs:
           node scripts/test_admin_form_lock.cjs
           node scripts/test_personal_ai_browser_security.cjs
           node scripts/test_active_aal2_session_contract.cjs
+          node scripts/test_vault_lock_races.cjs
       - name: Auto-tester la confidentialité et les purges admin V18
         run: python scripts/validate_admin_v18_privacy_security.py --self-test
       - name: Vérifier la confidentialité et les purges admin V18

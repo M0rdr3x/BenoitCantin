@@ -93,7 +93,7 @@ def main() -> int:
     for marker in ("@media(min-width:701px) and (max-width:1020px) and (pointer:coarse)", "@media(hover:none)", "transform:none;transition:none"):
         if marker not in css:
             errors.append("Rendu tactile ou mouvement réduit absent : " + marker)
-    if "home-sinjira-only-v1.css?v=1.1.10" not in home:
+    if "home-sinjira-only-v1.css?v=1.1.11" not in home:
         errors.append("Version CSS accueil non actualisée.")
     if '<main id="contenu" tabindex="-1">' not in home or '#contenu:focus-visible' not in css:
         errors.append("Lien d'évitement de l'accueil : cible non focalisable.")
