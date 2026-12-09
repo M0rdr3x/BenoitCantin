@@ -1,0 +1,73 @@
+name: Export vérifié source CS — DG
+on:
+  push:
+    branches: ['qualification/dg-export-cs-20261209']
+permissions:
+  contents: read
+jobs:
+  export:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/dg-export-cs-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le commit CS exact
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1c61a254a6e94a22945ad367d5f8552cb6facb55
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Vérifier les blobs et exporter le seul arbre Git public CS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, zipfile
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          commit = '1c61a254a6e94a22945ad367d5f8552cb6facb55'
+          assert git('rev-parse', 'HEAD').decode().strip() == commit
+          tree = git('rev-parse', 'HEAD^{tree}').decode().strip()
+          expected = {}
+          for line in git('ls-tree','-rz','--full-tree',commit).split(b'\0'):
+              if not line:
+                  continue
+              meta, path = line.split(b'\t',1)
+              mode, kind, sha = meta.decode().split()
+              assert kind == 'blob' and mode in ('100644','100755')
+              expected[path.decode('utf-8')] = (mode, sha)
+          assert len(expected) == 2320, len(expected)
+          target = pathlib.Path(os.environ['RUNNER_TEMP']) / 'sinjira-dg'
+          target.mkdir()
+          prefix = 'BenoitCantin-'+commit+'/'
+          archive = target / 'SINJIRA_SOURCE_CS.zip'
+          subprocess.run(['git','archive','--format=zip','--prefix='+prefix,'--output='+str(archive),commit],check=True)
+          seen = set()
+          total = 0
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              for item in z.infolist():
+                  if item.is_dir():
+                      continue
+                  assert item.filename.startswith(prefix)
+                  path = item.filename[len(prefix):]
+                  assert path in expected and path not in seen
+                  mode, sha = expected[path]
+                  data = z.read(item)
+                  actual = hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                  assert actual == sha, path
+                  assert bool((item.external_attr >> 16) & 0o111) == (mode == '100755'), path
+                  seen.add(path)
+                  total += len(data)
+          assert seen == set(expected)
+          row = dict(name='CS', commit=commit, tree=tree, files=len(seen), source_bytes=total, archive=archive.name, archive_bytes=archive.stat().st_size, sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+          (target/'MANIFESTE_CS.json').write_text(json.dumps(row,indent=2)+'\n',encoding='utf-8')
+          print('DG_EXPORT_OK '+json.dumps(row,sort_keys=True),flush=True)
+          PY
+      - name: Conserver l’archive vérifiée
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SINJIRA_SOURCE_CS_DG
+          path: ${{ runner.temp }}/sinjira-dg/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
