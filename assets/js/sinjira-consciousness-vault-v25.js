@@ -14,6 +14,7 @@ let hiddenLockTimer=null;
 let busy=false;
 let lockEpoch=0;
 let hiddenSince=null;
+let authIdentity=null;
 
 const q=(selector)=>document.querySelector(selector);
 
@@ -348,6 +349,28 @@ function handleVaultFailure(error){
   status(friendlyVaultError(error),'error');
 }
 
+// JWT claims are used only to invalidate the local view, never to grant access.
+function observedAuthIdentity(session){
+  try{
+    const userId=session?.user?.id;
+    const parts=session?.access_token?.split('.');
+    if(typeof userId!=='string'||!userId||parts?.length!==3)return null;
+    const claims=JSON.parse(atob(parts[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if(claims.sub!==userId||typeof claims.session_id!=='string'||!claims.session_id||claims.aal!=='aal2')return null;
+    return JSON.stringify([userId,claims.session_id]);
+  }catch{return null}
+}
+
+function observeAuthChange(event,session){
+  const next=event==='SIGNED_OUT'?null:observedAuthIdentity(session);
+  const changed=next!==authIdentity;
+  authIdentity=next;
+  // No asynchronous Supabase call inside the auth callback.
+  if((vaultSessionId||busy||!q('[data-vault-challenge]')?.hidden)&&(!next||changed)){
+    localLock('Votre session de compte a changé. Le Registre personnel a été verrouillé.',true);
+  }
+}
+
 function wireEvents(){
   q('[data-vault-open]')?.addEventListener('click',openVault);
   q('[data-vault-retry]')?.addEventListener('click',openVault);
@@ -391,6 +414,7 @@ async function boot(){
   wireEvents();
   localLock('',false);
   try{
+    getSupabase().auth.onAuthStateChange(observeAuthChange);
     await requireUser();
     status('Coffre verrouillé. Ouvrez-le seulement lorsque vous souhaitez consulter ou écrire une entrée privée.','info');
   }catch{}

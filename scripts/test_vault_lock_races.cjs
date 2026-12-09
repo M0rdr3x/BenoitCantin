@@ -13,14 +13,14 @@ function harness(){
     return nodes.get(selector);
   }
   const document={hidden:false,querySelector:node,querySelectorAll:()=>[node('[data-vault-lock]'),node('[data-vault-open]')],addEventListener(n,f){events[n]=f}};
-  const ctx={document,Date:class extends Date{static now(){return now}},TextEncoder,
+  const ctx={document,atob,Date:class extends Date{static now(){return now}},TextEncoder,
     navigator:{userAgent:'',platform:''},crypto:{randomUUID:()=> 'synthetic-device-key'},localStorage:{getItem:()=>null,setItem(){}},
     setTimeout:()=>++nextTimer,clearTimeout(){},setInterval:()=>++nextTimer,clearInterval(){},
     getSupabase:()=>({functions:{invoke:(_name,{body})=>new Promise((resolve,reject)=>pending.push({body,resolve,reject}))}}),
     escapeHtml:s=>String(s),formatDate:s=>String(s),setStatus:(_n,s)=>status.push(s),confirm:()=>true,
     FormData:class{get(k){return {entry_id:'',entry_type:'note',content_payload:'synthetic'}[k]}},
     addEventListener(n,f){events[n]=f}};
-  const code=source.replace(/^import .*;\n/,'').replace(/\nboot\(\);\s*$/,'')+'\nObject.assign(globalThis,{openVault,loadEntries,localLock,armVaultSession,saveEntry,deleteEntry,revokeAndLock,wireEvents,handleVaultFailure,setBusy});';
+  const code=source.replace(/^import .*;\n/,'').replace(/\nboot\(\);\s*$/,'')+'\nObject.assign(globalThis,{openVault,loadEntries,localLock,armVaultSession,saveEntry,deleteEntry,revokeAndLock,wireEvents,handleVaultFailure,setBusy,observeAuthChange});';
   vm.runInNewContext(code,ctx);ctx.wireEvents();ctx.localLock('',false);
   return {ctx,node,events,status,document,tick:n=>{now+=n},take(action){const p=pending.shift();assert.equal(p?.body.action,action);return p},pending};
 }
@@ -41,6 +41,22 @@ async function main(){
   for(const action of ['create_entry','delete_entry']){const h=harness();h.ctx.armVaultSession('a',300);const op=action==='create_entry'?h.ctx.saveEntry({}):h.ctx.deleteEntry('entry');const p=h.take(action);h.ctx.localLock();const before=h.status.length;ok(p);await op;locked(h);assert.equal(h.status.length,before);assert.equal(h.pending.length,0);}
   {const h=harness();h.ctx.setBusy(true);assert.equal(h.node('[data-vault-lock]').disabled,false);assert.equal(h.node('[data-vault-open]').disabled,true);}
   {const h=harness();h.ctx.armVaultSession('a',300);h.ctx.handleVaultFailure({code:'AUTH_REQUIRED'});locked(h);}
-  console.log('PASS: 11 vault lock race and fail-closed scenarios');
+  // Account/session changes and AAL downgrades invalidate private DOM and pending reads.
+  function auth(user='u',sid='s',aal='aal2'){
+    const payload=Buffer.from(JSON.stringify({sub:user,session_id:sid,aal})).toString('base64url');
+    return {user:{id:user},access_token:`header.${payload}.signature`};
+  }
+  for(const [event,session] of [['SIGNED_OUT',null],['SIGNED_IN',auth('v')],['SIGNED_IN',auth('u','t')],['TOKEN_REFRESHED',auth('u','s','aal1')],['TOKEN_REFRESHED',{user:{id:'u'},access_token:'invalid'}]]){
+    const h=harness();h.ctx.observeAuthChange('INITIAL_SESSION',auth());h.ctx.armVaultSession('a',300);
+    const first=h.ctx.loadEntries();ok(h.take('list_entries'),{entries:[sample]});await first;
+    const late=h.ctx.loadEntries(),p=h.take('list_entries');h.ctx.observeAuthChange(event,session);locked(h);
+    ok(p,{entries:[sample]});await late;locked(h);
+  }
+  {const h=harness();h.ctx.observeAuthChange('INITIAL_SESSION',auth());h.ctx.armVaultSession('a',300);
+    const op=h.ctx.loadEntries();h.ctx.observeAuthChange('TOKEN_REFRESHED',auth());ok(h.take('list_entries'),{entries:[sample]});await op;
+    assert.ok(h.node('[data-vault-entries]').innerHTML.includes(sample.content_payload));}
+  {const h=harness();h.ctx.observeAuthChange('INITIAL_SESSION',auth());const op=h.ctx.openVault();const p=h.take('open_session');
+    h.ctx.observeAuthChange('SIGNED_OUT',null);ok(p,{vault_session_id:'a',expires_in_seconds:300});await op;locked(h);assert.equal(h.pending.length,0);}
+  console.log('PASS: 18 vault lock race and fail-closed scenarios');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
