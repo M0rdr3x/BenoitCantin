@@ -1,0 +1,86 @@
+name: Qualification capture ACL avant-après — CZ
+on:
+  push:
+    branches: ['qualification/cz-capture-acl-20261208']
+permissions:
+  contents: read
+jobs:
+  local-catalogue:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/cz-capture-acl-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Vérifier le périmètre
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 56d5cd79b7822b5142fb111d87f58ee3f94ae58b
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 3
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cz-capture-acl.yml' ':!scripts/qualification/cz/capture_acl_cy.sql' ':!scripts/qualification/cz/comparer_acl_cy.py'
+          test ! -e supabase/.temp/project-ref
+          echo '66ca4bc9b76105b967b3b82ee32f36a0e20491cf81f2be690ce07c55fe7e05ba  scripts/qualification/cz/capture_acl_cy.sql' | sha256sum -c -
+          echo 'a7236132f9b32712c890e87eed4d9469942b33c337c6cf87cdfc5e0cc2bf5a57  scripts/qualification/cz/comparer_acl_cy.py' | sha256sum -c -
+          echo '9f77166a8e87388b2ec37595dbe25916f81ed7b58368608104f1bf26961f5821  supabase/migrations/20261127230813_sinjira_pg17_maintain_least_privilege.sql' | sha256sum -c -
+      - uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf
+        with:
+          version: 2.111.0
+      - name: Démarrer une pile locale
+        run: supabase start
+      - name: Reconstruire la base locale
+        run: supabase db reset --local
+      - name: Capturer et comparer une transaction locale
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_')
+          test "${#dbs[@]}" -eq 1
+          db="${dbs[0]}"
+          {
+            cat <<'SQL'
+          begin;
+          set local role postgres;
+          create table public.cz_acl_probe(id integer, note text);
+          alter table public.cz_acl_probe enable row level security;
+          alter table public.cz_acl_probe force row level security;
+          create policy cz_read on public.cz_acl_probe for select to authenticated using (false);
+          grant maintain on public.cz_acl_probe to anon, authenticated, service_role;
+          grant select(id) on public.cz_acl_probe to authenticated;
+          alter default privileges for role postgres in schema public grant maintain on tables to anon, service_role;
+          SQL
+            cat scripts/qualification/cz/capture_acl_cy.sql
+            cat supabase/migrations/20261127230813_sinjira_pg17_maintain_least_privilege.sql
+            cat scripts/qualification/cz/capture_acl_cy.sql
+            echo 'rollback;'
+          } > "$tmp/probe.sql"
+          docker exec -i "$db" psql -X -w -U postgres -d postgres -qAt -v ON_ERROR_STOP=1 < "$tmp/probe.sql" > "$tmp/captures.jsonl"
+          PYTHONPATH=scripts/qualification/cz python3 - "$tmp/captures.jsonl" <<'PY'
+          import copy, json, sys
+          from pathlib import Path
+          from comparer_acl_cy import compare
+          before, after = [json.loads(x) for x in Path(sys.argv[1]).read_text().splitlines() if x.strip()]
+          result = compare(before, after)
+          assert result['catalogue_compliant'], result['errors']
+          assert not result['production_authorized']
+          assert result['affected_before'] >= 1
+          assert result['expected_table_acl_removals'] >= 2
+          assert result['expected_default_acl_removals'] >= 1
+          print('CZ_REAL_CAPTURE_OK', json.dumps({k:v for k,v in result.items() if k not in ('errors','limitation')}))
+          changed=copy.deepcopy(after)
+          t=next(t for t in changed['tables'] if t['schema']=='public' and t['name']=='cz_acl_probe')
+          t['effective_maintain']['service_role']=False
+          assert not compare(before,changed)['catalogue_compliant']
+          print('CZ_REAL_CAPTURE_NEGATIVE_OK')
+          PY
+          test "$(docker exec "$db" psql -X -w -U postgres -d postgres -qAt -c "select to_regclass('public.cz_acl_probe') is null")" = t
+          echo 'CZ_ROLLBACK_OK'
+      - name: Arrêter la pile sans sauvegarde
+        if: always()
+        run: supabase stop --no-backup
