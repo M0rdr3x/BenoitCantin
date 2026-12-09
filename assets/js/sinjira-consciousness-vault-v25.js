@@ -92,7 +92,7 @@ async function invokeVault(body){
     wrapped.security=payload?.security||null;
     throw wrapped;
   }
-  if(!data?.ok){
+  if(data?.ok!==true){
     const wrapped=new Error(String(data?.error||'Opération du coffre refusée.'));
     wrapped.code=String(data?.code||'VAULT_OPERATION_REFUSED');
     wrapped.security=data?.security||null;
@@ -130,6 +130,8 @@ function friendlyVaultError(error){
   if(code==='SECURITY_BLOCKED')return 'La protection du compte bloque temporairement l’accès au coffre. Consultez Ma sécurité avant de réessayer.';
   if(code==='VAULT_SESSION_REQUIRED'||code==='VAULT_SESSION_INVALID')return 'La session privée du Registre a expiré. Ouvrez de nouveau le coffre.';
   if(code==='REQUEST_TOO_LARGE'||code==='VAULT_ENTRY_CONTENT_INVALID')return 'Cette entrée est trop volumineuse. Le contenu d’une entrée est limité à 1 Mio.';
+  if(code==='VAULT_MUTATION_UNCONFIRMED')return 'Le serveur n’a pas confirmé cette opération. Vérifiez votre Registre avant de réessayer.';
+  if(code==='VAULT_RESPONSE_INVALID')return 'La réponse du coffre est invalide. Le Registre a été verrouillé.';
   if(code==='VAULT_DELETE_CONFIRMATION_REQUIRED')return 'La suppression définitive doit être confirmée explicitement.';
   if(code==='AUTH_REQUIRED')return 'Reconnectez-vous avant d’ouvrir le Registre personnel.';
   if(code==='SECURITY_DECISION_INVALID'||code==='MFA_STATE_UNAVAILABLE')return 'La protection du Registre ne peut pas être vérifiée pour le moment. Aucun accès n’a été accordé.';
@@ -255,7 +257,8 @@ async function loadEntries(){
   const epoch=lockEpoch;
   const result=await invokeVault({action:'list_entries',vault_session_id:sessionId});
   if(!currentOperation(epoch,sessionId))return false;
-  entries=Array.isArray(result.entries)?result.entries:[];
+  if(!Array.isArray(result.entries))throw Object.assign(new Error('Réponse du coffre invalide.'),{code:'VAULT_RESPONSE_INVALID'});
+  entries=result.entries;
   renderEntries();
   return true;
 }
@@ -348,12 +351,14 @@ async function saveEntry(form){
   if(textBytes(content)>MAX_CONTENT_BYTES)throw Object.assign(new Error('Entrée trop volumineuse.'),{code:'VAULT_ENTRY_CONTENT_INVALID'});
 
   if(entryId){
-    await invokeVault({action:'update_entry',vault_session_id:sessionId,entry_id:entryId,entry_type:entryType,content_payload:content});
+    const result=await invokeVault({action:'update_entry',vault_session_id:sessionId,entry_id:entryId,entry_type:entryType,content_payload:content});
     if(!currentOperation(epoch,sessionId))return;
+    if(result.updated!==true)throw Object.assign(new Error('Modification non confirmée.'),{code:'VAULT_MUTATION_UNCONFIRMED'});
     status('Entrée mise à jour dans votre coffre privé.','success');
   }else{
-    await invokeVault({action:'create_entry',vault_session_id:sessionId,entry_type:entryType,content_payload:content});
+    const result=await invokeVault({action:'create_entry',vault_session_id:sessionId,entry_type:entryType,content_payload:content});
     if(!currentOperation(epoch,sessionId))return;
+    if(typeof result.entry_id!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.entry_id))throw Object.assign(new Error('Création non confirmée.'),{code:'VAULT_MUTATION_UNCONFIRMED'});
     status('Entrée enregistrée dans votre coffre privé.','success');
   }
   cancelEdit();
@@ -364,8 +369,9 @@ async function deleteEntry(entryId){
   if(!globalThis.confirm('Supprimer définitivement cette entrée du Registre personnel ? Cette action ne crée pas de copie dans l’Histoire de vie.'))return;
   const sessionId=requireVaultSession();
   const epoch=lockEpoch;
-  await invokeVault({action:'delete_entry',vault_session_id:sessionId,entry_id:entryId,human_confirmed_delete:true});
+  const result=await invokeVault({action:'delete_entry',vault_session_id:sessionId,entry_id:entryId,human_confirmed_delete:true});
   if(!currentOperation(epoch,sessionId))return;
+  if(result.deleted!==true)throw Object.assign(new Error('Suppression non confirmée.'),{code:'VAULT_MUTATION_UNCONFIRMED'});
   entries=entries.filter(item=>item.id!==entryId);
   renderEntries();
   cancelEdit();
@@ -373,7 +379,7 @@ async function deleteEntry(entryId){
 }
 
 function handleVaultFailure(error){
-  if(['VAULT_SESSION_INVALID','VAULT_SESSION_REQUIRED','AUTH_REQUIRED','MFA_REQUIRED','MFA_SETUP_REQUIRED','MFA_STATE_UNAVAILABLE','SECURITY_DECISION_INVALID','SECURITY_BLOCKED'].includes(error?.code))localLock('',false);
+  if(['VAULT_RESPONSE_INVALID','VAULT_SESSION_INVALID','VAULT_SESSION_REQUIRED','AUTH_REQUIRED','MFA_REQUIRED','MFA_SETUP_REQUIRED','MFA_STATE_UNAVAILABLE','SECURITY_DECISION_INVALID','SECURITY_BLOCKED'].includes(error?.code))localLock('',false);
   status(friendlyVaultError(error),'error');
 }
 
