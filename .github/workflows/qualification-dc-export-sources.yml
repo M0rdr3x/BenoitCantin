@@ -1,0 +1,82 @@
+name: Export vérifié des sources MAIN et DB — DC
+on:
+  push:
+    branches: ['qualification/dc-export-main-db-20261208']
+permissions:
+  contents: read
+jobs:
+  export:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qualification/dc-export-main-db-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer les trois commits exacts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Exporter uniquement les arbres Git publics attendus
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = fb0e17ac4fd3a37de1f7ef898fcf50fa14d9e272
+          test "$(git rev-parse HEAD^^)" = eb4977aae2168c1e4fa1b985cdf0bf1f89187e7c
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/qualification-dc-export-sources.yml'
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, zipfile
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          target = pathlib.Path(os.environ['RUNNER_TEMP']) / 'sinjira-dc'
+          target.mkdir()
+          manifest = []
+          for name, commit, tree, count in [
+              ('MAIN', 'eb4977aae2168c1e4fa1b985cdf0bf1f89187e7c', 'bcc49c79ad2c22493e3fe4ffd1617be5845fc34c', 2308),
+              ('DB', 'fb0e17ac4fd3a37de1f7ef898fcf50fa14d9e272', '80d63269370f0146828684e0a0df86421a5f657d', 2312),
+          ]:
+              assert git('rev-parse', commit+'^{tree}').decode().strip() == tree
+              expected = {}
+              for line in git('ls-tree','-rz','--full-tree',commit).split(b'\0'):
+                  if not line:
+                      continue
+                  meta, path = line.split(b'\t',1)
+                  mode, kind, sha = meta.decode().split()
+                  assert kind == 'blob' and mode in ('100644','100755')
+                  expected[path.decode('utf-8')] = (mode, sha)
+              assert len(expected) == count
+              prefix = 'BenoitCantin-'+commit+'/'
+              archive = target / ('SINJIRA_SOURCE_'+name+'.zip')
+              subprocess.run(['git','archive','--format=zip','--prefix='+prefix,'--output='+str(archive),commit],check=True)
+              seen = set()
+              total = 0
+              with zipfile.ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  for item in z.infolist():
+                      if item.is_dir():
+                          continue
+                      assert item.filename.startswith(prefix)
+                      path = item.filename[len(prefix):]
+                      assert path in expected and path not in seen
+                      mode, sha = expected[path]
+                      data = z.read(item)
+                      actual = hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                      assert actual == sha, path
+                      assert bool((item.external_attr >> 16) & 0o111) == (mode == '100755'), path
+                      seen.add(path)
+                      total += len(data)
+              assert seen == set(expected)
+              assert total == {'MAIN': 54018598, 'DB': 54035335}[name]
+              assert sum(mode == '100755' for mode, _ in expected.values()) == 3
+              row = dict(name=name, commit=commit, tree=tree, files=count, source_bytes=total, archive=archive.name, archive_bytes=archive.stat().st_size, sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+              manifest.append(row)
+              print('DC_EXPORT_OK '+json.dumps(row,sort_keys=True),flush=True)
+          (target/'MANIFESTE_DC.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+          PY
+      - name: Conserver les deux ZIP vérifiés
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SINJIRA_SOURCES_MAIN_DB_DC
+          path: ${{ runner.temp }}/sinjira-dc/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
