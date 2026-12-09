@@ -14,15 +14,16 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Contrôler le périmètre et le verrou de production
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 1c61a254a6e94a22945ad367d5f8552cb6facb55
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 2
-          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/qualification-cw-maintain.yml' ':!scripts/qualification/cw/maintain_failclosed.template.sql'
+          test "$(git rev-parse HEAD^)" = 58007d1254f07475db4135aa18e15318dd7745e0
+          test "$(git rev-parse HEAD^^)" = 1c61a254a6e94a22945ad367d5f8552cb6facb55
+          test "$(git diff --name-only HEAD^^ HEAD | wc -l)" -eq 2
+          git diff --exit-code HEAD^^ HEAD -- . ':!.github/workflows/qualification-cw-maintain.yml' ':!scripts/qualification/cw/maintain_failclosed.template.sql'
           test "$(git rev-parse HEAD:supabase/migrations/20261207045528_cq_reconcile_admin_aal2.sql)" = 48e57fdd869dc560c8a92049c64ebfc972778f67
           test ! -e supabase/.temp/project-ref
           python3 scripts/validate_recovery_drill_security.py

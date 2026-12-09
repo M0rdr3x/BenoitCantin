@@ -10,14 +10,21 @@ alter table public.cw_maintain_probe enable row level security;
 grant maintain on public.cw_maintain_probe to anon, service_role;
 
 create role cw_fixture_owner nologin;
+grant cw_fixture_owner to postgres with set true;
+grant usage, create on schema private to cw_fixture_owner;
+set local role cw_fixture_owner;
 create table private.cw_owner_probe(id integer);
 alter table private.cw_owner_probe enable row level security;
-alter table private.cw_owner_probe owner to cw_fixture_owner;
 grant maintain on private.cw_owner_probe to authenticated;
+set local role postgres;
 select throws_ok($cw_test$@@CANONICAL@@$cw_test$,'P0001','UNEXPECTED_TABLE_OWNER','CW propriétaire divergent refusé');
 select ok(has_table_privilege('anon','public.cw_maintain_probe','MAINTAIN'),'CW droit témoin intact après refus propriétaire');
 select ok(has_table_privilege('authenticated','private.cw_owner_probe','MAINTAIN'),'CW objet divergent intact');
+set local role cw_fixture_owner;
 drop table private.cw_owner_probe;
+set local role postgres;
+revoke usage, create on schema private from cw_fixture_owner;
+revoke cw_fixture_owner from postgres;
 drop role cw_fixture_owner;
 
 alter default privileges for role postgres grant maintain on tables to anon;
@@ -27,7 +34,7 @@ select ok(has_table_privilege('anon','public.cw_maintain_probe','MAINTAIN'),'CW 
 alter default privileges for role postgres revoke maintain on tables from anon;
 
 create role cw_fixture_inherited nologin;
-grant cw_fixture_inherited to authenticated;
+grant cw_fixture_inherited to authenticated with inherit true;
 grant maintain on public.cw_maintain_probe to cw_fixture_inherited;
 select ok(has_table_privilege('authenticated','public.cw_maintain_probe','MAINTAIN'),'CW droit hérité effectivement présent');
 select throws_ok($cw_test$@@CANONICAL@@$cw_test$,'P0001','EFFECTIVE_MAINTAIN_REMAINS','CW droit hérité résiduel refusé');
