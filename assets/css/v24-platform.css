@@ -55,3 +55,8 @@
 @media(min-width:901px){.account-nav-scroll{overflow:visible!important}.account-nav{min-width:0!important;display:flex!important;flex-wrap:wrap!important;justify-content:flex-start}.account-nav a,.account-nav button{flex:0 0 auto}}
 @media(max-width:900px){.account-nav-scroll{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.account-nav-scroll::-webkit-scrollbar{display:none}.account-nav{min-width:max-content}}
 @media(max-width:760px){.v24-scale-grid,.v24-choice-grid{grid-template-columns:1fr}.v24-scale{grid-template-columns:minmax(0,1fr) 82px}}
+
+/* SINJIRA overview: preserve intrinsic book proportions. */
+body.sinjira-page .v24-hero-grid > img.v24-cover{width:min(100%,320px);height:auto;max-height:440px;aspect-ratio:1103/1426;object-fit:contain;align-self:center;justify-self:center;}
+body.sinjira-page .v24-hero{padding:clamp(28px,4vw,56px) 0 32px;}
+@media(max-width:850px){body.sinjira-page .v24-hero-grid > img.v24-cover{width:min(65vw,240px);max-height:320px;}}
