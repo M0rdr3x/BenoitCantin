@@ -278,7 +278,7 @@ def self_test() -> None:
             path.unlink()
 
         for name in SINJIRA_DOCUMENT_BASENAMES:
-            for collision in ("private-temp/" + name, "private-temp/" + name + ".bak"):
+            for collision in ("collision-fixture/" + name, "collision-fixture/" + name + ".bak"):
                 assert document_name_collisions((collision,)) == [collision]
                 path = root / collision
                 path.parent.mkdir(parents=True, exist_ok=True)
