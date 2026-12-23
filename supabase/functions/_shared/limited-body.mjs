@@ -1,3 +1,8 @@
+import { readChunkWithDeadline } from './read-chunk-deadline.mjs';
+
+const REQUEST_BODY_TIMEOUT_MS = 8000;
+const BINARY_BODY_TIMEOUT_MS = 15000;
+
 /**
  * Read a public Edge request incrementally. Never call Request.text()/json()
  * before enforcing a byte ceiling: Content-Length is optional and untrusted.
@@ -30,15 +35,18 @@ export async function readLimitedUtf8Body(req, maxBytes) {
     }
   }
 
+  if (req.signal?.aborted) return { ok: false };
   if (!req.body) return { ok: true, raw: '' };
   const reader = req.body.getReader();
+  const deadlineAt = performance.now() + REQUEST_BODY_TIMEOUT_MS;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let byteCount = 0;
   let text = '';
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunkWithDeadline(reader, req.signal, deadlineAt);
       if (done) break;
+      if (!(value instanceof Uint8Array)) throw new TypeError('INVALID_BODY');
       byteCount += value.byteLength;
       if (byteCount > maxBytes) {
         cancelReaderWithoutWaiting(reader);
@@ -52,7 +60,7 @@ export async function readLimitedUtf8Body(req, maxBytes) {
     cancelReaderWithoutWaiting(reader);
     return { ok: false };
   } finally {
-    reader.releaseLock();
+    try { reader.releaseLock(); } catch { /* A pending read must not mask refusal. */ }
   }
 }
 
@@ -82,11 +90,12 @@ export async function readLimitedBinaryResponse(response, maxBytes) {
 
   if (!response.body) return { ok: false };
   const reader = response.body.getReader();
+  const deadlineAt = performance.now() + BINARY_BODY_TIMEOUT_MS;
   const chunks = [];
   let byteCount = 0;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunkWithDeadline(reader, undefined, deadlineAt);
       if (done) break;
       if (!(value instanceof Uint8Array) ||
           value.byteLength > maxBytes - byteCount) {
@@ -109,6 +118,6 @@ export async function readLimitedBinaryResponse(response, maxBytes) {
     cancelReaderWithoutWaiting(reader);
     return { ok: false };
   } finally {
-    reader.releaseLock();
+    try { reader.releaseLock(); } catch { /* A pending read must not mask refusal. */ }
   }
 }

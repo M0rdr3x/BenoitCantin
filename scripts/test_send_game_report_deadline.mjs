@@ -188,3 +188,40 @@ test('une origine externe ne déclenche aucun téléchargement PDF', async () =>
   await assert.rejects(pdf.fetchTemplateBytes(), /REPORT_TEMPLATE_URL_NOT_ALLOWED/);
   assert.equal(called, false);
 });
+
+
+test('téléchargement roman : JSON strict, plafond 2 KiB et délai absolu', async () => {
+  const novel = readFileSync(resolve(root, 'supabase/functions/get-novel-file-url/index.ts'), 'utf8');
+  const start = novel.indexOf('async function readBoundedJson(');
+  const end = novel.indexOf('\nDeno.serve(', start);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(novel.includes('const MAX_REQUEST_BYTES=2048;'));
+  const parser = vm.runInNewContext(
+    'const MAX_REQUEST_BYTES=2048;\n' + novel.slice(start,end)
+      .replace('req:Request','req')
+      .replace('let body:unknown;','let body;')
+      .replace('body as Record<string,unknown>','body') + '\nreadBoundedJson',
+    {readLimitedUtf8BodyWithDeadline:(req,max,ms)=>{
+      assert.equal(max,2048);
+      assert.equal(ms,8000);
+      return readLimitedUtf8BodyWithDeadline(req,max,50);
+    }},
+    {timeout:1000}
+  );
+  assert.equal((await parser(request('{"slug":"roman-fictif"}','application/json; charset=utf-8'))).slug,'roman-fictif');
+  for(const type of ['text/plain','application/jsonp','application/json-sequence']){
+    await assert.rejects(parser(request('{}',type)),{message:'JSON_REQUIRED'});
+  }
+  for(const body of ['', 'null', '[]', '42', '{"slug":']){
+    await assert.rejects(parser(request(body)),{message:'INVALID_JSON'});
+  }
+  await assert.rejects(parser(request('x'.repeat(2049))),{message:'REQUEST_TOO_LARGE'});
+  await assert.rejects(parser(request('{}','application/json',{headers:{'content-length':'2049'}})),{message:'REQUEST_TOO_LARGE'});
+  await assert.rejects(parser(request(new Uint8Array([0xff]))),{message:'INVALID_BODY'});
+  await assert.rejects(parser(request(neverEndingStream())),{message:'REQUEST_TIMEOUT'});
+  const ac=new AbortController();ac.abort();
+  await assert.rejects(parser(request(neverEndingStream(),'application/json',{signal:ac.signal})),{message:'REQUEST_TIMEOUT'});
+  assert.ok(novel.indexOf('await requiredUser(req)')<novel.indexOf('await readBoundedJson(req)'));
+  assert.ok(novel.indexOf('await readBoundedJson(req)')<novel.indexOf('const service=serviceClient()'));
+  assert.ok(novel.includes("typeof body.slug==='string'"));
+});

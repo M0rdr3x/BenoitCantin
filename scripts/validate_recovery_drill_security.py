@@ -77,6 +77,12 @@ def validate_text(text: str) -> None:
         'continue-on-error: true',
         'set -x',
     ]
+    # Les corps Auth, même synthétiques, peuvent contenir des jetons.
+    require(
+        not re.search(r'(?m)^\s*(?:cat|tee|head|tail|less|more)\s+[^\n]*auth-(?:weak|strong)\.json', active),
+        'Les réponses Auth brutes ne doivent jamais être journalisées.',
+    )
+
     found = [marker for marker in forbidden if marker in active]
     require(not found, f'Surface non déterministe ou distante interdite: {found}')
 

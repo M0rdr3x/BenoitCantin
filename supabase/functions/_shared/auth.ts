@@ -63,6 +63,23 @@ function edgeFunctionName(req: Request) {
   }
 }
 
+const AUTH_DECISION_TIMEOUT_MS = 8000;
+
+// La décision d'accès doit rester bornée même si le fournisseur ne répond
+// jamais. Une réponse tardive ne peut pas modifier un refus déjà prononcé.
+// Cette échéance n'annule pas le transport SDK.
+async function boundedAuthDecision<T>(work: () => PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('AUTH_DECISION_TIMEOUT')), AUTH_DECISION_TIMEOUT_MS);
+    });
+    return await Promise.race([Promise.resolve().then(work), deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function authenticatedContext(req: Request) {
   const token = bearerToken(req);
   if (!token) throw new Error('AUTH_REQUIRED');
@@ -70,7 +87,7 @@ async function authenticatedContext(req: Request) {
   // les détails du fournisseur ni permettre de poursuivre sans identité.
   try {
     const service = serviceClient();
-    const { data, error } = await service.auth.getUser(token);
+    const { data, error } = await boundedAuthDecision(() => service.auth.getUser(token));
     // Le contrat SDK de succès exige error === null; un champ omis ou falsy
     // inattendu ne constitue pas une preuve d'identité.
     if (error !== null || !data?.user || typeof data.user.id !== 'string' ||
@@ -86,7 +103,7 @@ async function assuranceLevel(context: Awaited<ReturnType<typeof authenticatedCo
   // Une exception réseau/SDK est traitée comme un état MFA indisponible.
   // Ne jamais propager un message fournisseur ni accepter une réponse ambiguë.
   try {
-    const { data: aal, error: aalError } = await service.auth.mfa.getAuthenticatorAssuranceLevel(token);
+    const { data: aal, error: aalError } = await boundedAuthDecision(() => service.auth.mfa.getAuthenticatorAssuranceLevel(token));
     if (aalError !== null || !aal || typeof aal !== 'object' || Array.isArray(aal) || !['aal1', 'aal2'].includes(aal.currentLevel ?? '') ||
         !['aal1', 'aal2'].includes(aal.nextLevel ?? '')) throw new Error('MFA_STATE_UNAVAILABLE');
     return aal;
@@ -98,9 +115,9 @@ async function assuranceLevel(context: Awaited<ReturnType<typeof authenticatedCo
 async function assertAdminMfa(context: Awaited<ReturnType<typeof authenticatedContext>>) {
   const { user, service } = context;
   try {
-    const { data: isAdmin, error: adminError } = await service.rpc('is_sinjira_admin', {
+    const { data: isAdmin, error: adminError } = await boundedAuthDecision(() => service.rpc('is_sinjira_admin', {
       p_user_id: user.id
-    });
+    }));
     if (adminError !== null || isAdmin !== true) throw new Error('ADMIN_REQUIRED');
   } catch {
     throw new Error('ADMIN_REQUIRED');
@@ -120,11 +137,11 @@ async function assertAdminMfa(context: Awaited<ReturnType<typeof authenticatedCo
 async function sensitiveStepUpEnabled(context: Awaited<ReturnType<typeof authenticatedContext>>) {
   const { user, service } = context;
   try {
-    const { data, error } = await service
+    const { data, error } = await boundedAuthDecision(() => service
       .from('security_user_settings')
       .select('user_id,sensitive_step_up')
       .eq('user_id', user.id)
-      .maybeSingle();
+      .maybeSingle());
     // Une absence de ligne conserve la protection par défaut. Seule une
     // préférence booléenne explicite appartenant au compte authentifié
     // peut désactiver le step-up sur les opérations où il est facultatif.

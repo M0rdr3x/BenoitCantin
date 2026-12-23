@@ -81,3 +81,7 @@ Ce test ne remplace pas une migration : aucun changement de droits n'est persist
 Le CLI Supabase a généré `20261127230813_sinjira_pg17_maintain_least_privilege.sql` pendant la répétition CI du lot #1328. Les 24 assertions pgTAP ont réussi sur la pile locale. La migration canonique reprend exactement le blob testé, et le workflow vérifie son SHA-256 avant de reconstruire la pile. Les postconditions sont désormais intégrées à `supabase/tests/postgres17_maintain_postcheck.test.sql`.
 
 **Statut : non appliquée en production.** Ne pas modifier le ledger de production avant confirmation réelle. Les ACL par défaut du rôle géré `supabase_admin` nécessitent une intervention autorisée distincte. Aucun accès à la production ni secret n'est nécessaire au workflow de répétition.
+
+## Frontière des rôles navigateur
+
+Le contrat local vérifie également que `anon` et `authenticated` ne disposent d'aucun attribut direct SUPERUSER, BYPASSRLS, CREATEROLE ou CREATEDB, et qu'ils ne bénéficient pas des privilèges effectifs des propriétaires des tables applicatives de `public` et `private`. Ces assertions complètent les tests RLS et ACL ; elles ne remplacent ni une revue des appartenances aux rôles ni des tests fonctionnels d'isolation. Aucun changement de schéma ou d'autorisation en production n'est nécessaire pour ces contrôles.

@@ -80,6 +80,18 @@
         var link=event.target.closest('a');
         if(link){revealLink(link);update();}
       });
+      // Navigation complémentaire au clavier, sans modifier l'ordre Tab
+      // ni intercepter les raccourcis du navigateur avec modificateurs.
+      strip.addEventListener('keydown',function(event){
+        if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+        if(event.key!=='Home'&&event.key!=='End')return;
+        if(!event.target.closest('a'))return;
+        var links=strip.querySelectorAll('a');
+        var target=links[event.key==='Home'?0:links.length-1];
+        if(!target)return;
+        event.preventDefault();
+        focusWithoutScroll(target);revealLink(target);update();
+      });
       strip.addEventListener('scroll', update, { passive: true });
       function resize(){
         // Recalculer la largeur naturelle lors d'un changement de viewport.
@@ -90,6 +102,9 @@
       window.addEventListener('resize', function(){
         resize();window.requestAnimationFrame(resize);
       }, { passive: true });
+      window.addEventListener('pageshow',function(event){
+        if(event.persisted){resize();window.requestAnimationFrame(resize);}
+      });
       if (typeof ResizeObserver === 'function') {
         var observer = new ResizeObserver(update);
         observer.observe(strip);

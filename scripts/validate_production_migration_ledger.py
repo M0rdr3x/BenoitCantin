@@ -11,8 +11,8 @@ DEPRECATED_SAFE_WORKFLOW = ROOT / '.github' / 'workflows' / 'supabase-production
 HISTORY_WORKFLOW = ROOT / '.github' / 'workflows' / 'sinjira-production-migration-history-guard-v25.yml'
 VALIDATION_WORKFLOW = ROOT / '.github' / 'workflows' / 'validate-production-ledger.yml'
 RUNBOOK = ROOT / 'docs' / 'SUPABASE_PRODUCTION_RUNBOOK.md'
-ROW_RE = re.compile(r'^(\d{14})\s+([a-zA-Z0-9_]+)$')
-FILE_RE = re.compile(r'^(\d{14})_(.+)\.sql$')
+ROW_RE = re.compile(r'([0-9]{14})[ \t]+([a-zA-Z0-9_]+)')
+FILE_RE = re.compile(r'([0-9]{14})_([a-zA-Z0-9_]+)\.sql')
 EXPECTED_COUNT = 186
 EXPECTED_FIRST = '20260809050252'
 EXPECTED_LAST = '20260906035442'
@@ -34,20 +34,23 @@ EXPECTED_TAIL = [
 
 def parse_ledger_text(text, source):
     out = []
-    for i, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
+    if any((ord(c) < 32 and c not in '\n\t') or 127 <= ord(c) <= 159
+           or c in '\u2028\u2029\ufeff' for c in text):
+        raise ValueError(f'Caractère de contrôle interdit dans le ledger {source}.')
+    for i, raw in enumerate(text.split('\n'), 1):
+        line = raw.strip(' \t')
         if not line or line.startswith('#'):
             continue
         m = ROW_RE.fullmatch(line)
         if not m:
-            raise ValueError(f'Ledger invalide {source} ligne {i}: {line}')
+            raise ValueError(f'Ledger invalide {source} ligne {i}.')
         out.append((m.group(1), m.group(2)))
     return out
 
 
 def ledger_rows():
     try:
-        return parse_ledger_text(LEDGER.read_text('utf-8'), 'courant')
+        return parse_ledger_text(LEDGER.read_bytes().decode('utf-8', errors='strict'), 'courant')
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
@@ -60,40 +63,46 @@ def migration_version(path_text):
     return m.group(1) if m else None
 
 
+def historical_diff_errors(raw):
+    # Git -z keeps paths unquoted and NUL-delimited. Treat renames as
+    # deletion + addition, so both names independently pass the same guard.
+    if not raw:
+        return []
+    if not raw.endswith(b'\0'):
+        return ['Diff Git migration incomplet.']
+    fields = raw[:-1].split(b'\0')
+    if len(fields) % 2:
+        return ['Diff Git migration malformé.']
+    errors = []
+    for status, path in zip(fields[::2], fields[1::2]):
+        if status not in (b'A', b'D', b'M', b'T'):
+            errors.append('Statut Git migration inattendu.')
+            continue
+        try:
+            name = path.decode('ascii', errors='strict')
+        except UnicodeError:
+            errors.append('Chemin Git migration non ASCII.')
+            continue
+        version = migration_version(name)
+        if version is None or not re.fullmatch(r'supabase/migrations/[0-9]{14}_[a-zA-Z0-9_]+\.sql', name):
+            errors.append('Chemin Git migration non canonique.')
+        elif version <= EXPECTED_LAST:
+            errors.append(f'Migration historique immuable modifiée: {name}')
+    return errors
+
+
 def validate_historical_migration_diff(errors, base_ref):
     if not base_ref:
         return
     proc = subprocess.run(
-        ['git', 'diff', '--name-status', '--find-renames', base_ref, 'HEAD', '--', 'supabase/migrations'],
+        ['git', 'diff', '--name-status', '-z', '--no-renames', base_ref, 'HEAD', '--', 'supabase/migrations'],
         cwd=ROOT,
         capture_output=True,
-        text=True,
     )
     if proc.returncode:
-        errors.append('Impossible de comparer les migrations au commit de base: ' + (proc.stderr or proc.stdout).strip())
+        errors.append('Impossible de comparer les migrations au commit de base.')
         return
-
-    for raw in proc.stdout.splitlines():
-        if not raw.strip():
-            continue
-        parts = raw.split('\t')
-        status = parts[0]
-        paths = parts[1:]
-        if not paths:
-            errors.append(f'Diff Git migration illisible: {raw}')
-            continue
-
-        historical = []
-        for path_text in paths:
-            version = migration_version(path_text)
-            if version and version <= EXPECTED_LAST:
-                historical.append(path_text)
-
-        if historical:
-            errors.append(
-                f'Migration(s) historique(s) immuable(s) modifiée(s) depuis {base_ref} '
-                f'[{status}]: ' + ', '.join(historical)
-            )
+    errors.extend(historical_diff_errors(proc.stdout))
 
 
 def validate_ledger_append_only(errors, base_ref, current_rows):
@@ -103,13 +112,12 @@ def validate_ledger_append_only(errors, base_ref, current_rows):
         ['git', 'show', f'{base_ref}:supabase/production-migration-ledger.txt'],
         cwd=ROOT,
         capture_output=True,
-        text=True,
     )
     if proc.returncode:
-        errors.append('Impossible de lire le ledger du commit de base: ' + (proc.stderr or proc.stdout).strip())
+        errors.append('Impossible de lire le ledger du commit de base.')
         return
     try:
-        base_rows = parse_ledger_text(proc.stdout, f'base {base_ref}')
+        base_rows = parse_ledger_text(proc.stdout.decode('utf-8', errors='strict'), f'base {base_ref}')
     except ValueError as exc:
         errors.append(str(exc))
         return
@@ -321,12 +329,21 @@ def main():
                     errors.append(f'Fichier workspace invalide: {path.name}')
                     continue
                 generated.append((m.group(1), path.name))
-            if [v for v, _ in generated] != versions + [v for v, _ in future]: errors.append('Le workspace lié ne reproduit pas exactement le ledger + migrations futures.')
-            for _, name in generated[:len(rows)]:
-                text = (out / 'migrations' / name).read_text('utf-8', errors='ignore')
-                if 'Marqueur de déploiement lié uniquement' not in text: errors.append(f'Version déjà appliquée contient du DDL dans le workspace: {name}')
+            expected_files = [(v, f'{v}_{name}.sql') for v, name in rows] + future
+            if generated != expected_files:
+                errors.append('Le workspace lié ne reproduit pas exactement les noms et versions du ledger + migrations futures.')
+            for version, name in rows:
+                marker = out / 'migrations' / f'{version}_{name}.sql'
+                expected = (
+                    f'-- Ledger production SINJIRA™ : migration {version}_{name} déjà appliquée.\n'
+                    '-- Marqueur de déploiement lié uniquement; ne contient volontairement aucun DDL.\n'
+                ).encode('utf-8')
+                if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != expected:
+                    errors.append('Marqueur historique non canonique dans le workspace.')
             for _, name in future:
-                if not (out / 'migrations' / name).exists(): errors.append(f'Migration future absente du workspace: {name}')
+                copied = out / 'migrations' / name
+                if copied.is_symlink() or not copied.is_file() or copied.read_bytes() != (MIG / name).read_bytes():
+                    errors.append(f'Migration future absente ou modifiée dans le workspace: {name}')
 
     validate_production_workflow(errors)
     validate_runbook(errors)

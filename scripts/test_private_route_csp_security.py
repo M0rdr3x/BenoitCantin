@@ -202,6 +202,35 @@ class PrivateRoutesCspSecurityTests(unittest.TestCase):
             self.netlify,
         ))
 
+    def test_fallback_refuse_les_directives_csp_ambigues_ou_non_approuvees(self) -> None:
+        rel = Path("compte/test-synthetique.html")
+        html = "<!doctype html><html><head></head><body></body></html>"
+        safe = ("default-src 'self'; script-src 'self'; script-src-attr 'none'; "
+                "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
+                "upgrade-insecure-requests")
+        def config(policy):
+            return {"headers": [{"for": "/compte/*", "values": {"Content-Security-Policy": policy}}]}
+
+        self.assertEqual(private_csp_output_errors(rel, harden_private_html(rel, html, config(safe)), config(safe)), [])
+        mutants = [
+            safe + "; SCRIPT-SRC 'self'",
+            safe.replace("script-src 'self'", "script-src 'unsafe-inline' 'self'"),
+            safe.replace("script-src 'self'", "script-src 'self' https:"),
+            safe.replace("script-src 'self'", "script-src 'self' https://example.invalid"),
+            safe + "; script-src-elem https:",
+            safe.replace("object-src 'none'", "object-src 'none' https:"),
+            safe.replace("script-src-attr 'none'", "script-src-attr 'none' 'unsafe-inline'"),
+            safe.replace("base-uri 'self'", "base-uri *"),
+            safe.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+            safe.replace("upgrade-insecure-requests", "upgrade-insecure-requests invalid"),
+            safe.replace("script-src 'self'", "default-src 'self'"),
+        ]
+        for policy in mutants:
+            with self.subTest(policy=policy), self.assertRaises(ValueError):
+                harden_private_html(rel, html, config(policy))
+        upper_frame = safe.replace("frame-ancestors", "FRAME-ANCESTORS")
+        self.assertNotIn("FRAME-ANCESTORS", harden_private_html(rel, html, config(upper_frame)))
+
     def test_module_admin_compte_est_externe_et_publie(self) -> None:
         html = (ROOT / "compte/index.html").read_text("utf-8")
         asset = ROOT / "assets/js/sinjira-account-admin-overview.js"

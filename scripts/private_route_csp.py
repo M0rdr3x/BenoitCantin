@@ -59,17 +59,32 @@ def policy_for(config: dict, rel: Path) -> str:
     if len(policies) != 1 or not isinstance(policies[0], str):
         raise ValueError(f"CSP privée Netlify absente ou ambiguë: {path}")
     policy = policies[0]
-    if ("script-src-attr 'none'" not in policy or
-            "object-src 'none'" not in policy or
-            "script-src 'self' 'unsafe-inline'" in policy or
-            "script-src 'self' 'unsafe-eval'" in policy):
+    directives: dict[str, list[str]] = {}
+    for part in policy.split(";"):
+        tokens = part.split()
+        if not tokens:
+            continue
+        name = tokens[0].lower()
+        if name in directives:
+            raise ValueError(f"CSP privée: directive dupliquée: {path}: {name}")
+        directives[name] = tokens[1:]
+    # Contrat des sources déjà approuvées; une nouvelle origine exige une revue.
+    approved_scripts = {"'self'", "https://cdn.jsdelivr.net", "https://challenges.cloudflare.com"}
+    scripts = directives.get("script-src", [])
+    if ("'self'" not in scripts or not set(scripts) <= approved_scripts
+            or "script-src-elem" in directives
+            or directives.get("script-src-attr") != ["'none'"]
+            or directives.get("object-src") != ["'none'"]
+            or directives.get("base-uri") != ["'self'"]
+            or directives.get("frame-ancestors") != ["'none'"]
+            or directives.get("upgrade-insecure-requests") != []):
         raise ValueError(f"CSP privée insuffisante: {path}")
     # frame-ancestors n'a aucun effet dans une CSP meta; l'en-tête HTTP reste
     # responsable de cette directive sur les hébergeurs compatibles.
     supported = [
         directive.strip()
         for directive in policy.split(";")
-        if directive.strip() and not directive.strip().startswith("frame-ancestors")
+        if directive.strip() and directive.strip().split()[0].lower() != "frame-ancestors"
     ]
     return "; ".join(supported)
 

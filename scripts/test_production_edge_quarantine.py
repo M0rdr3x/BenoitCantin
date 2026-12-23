@@ -79,7 +79,7 @@ class DeploymentQuarantineTests(unittest.TestCase):
             ('nova-civic-poll', 'if(!await confirmCaptcha(payload.captchaToken))'),
             ('get-document-url', 'await readLimitedUtf8Body'),
             ('send-game-report', 'await readLimitedBinaryResponse'),
-            ('life-story-delivery', 'await readLimitedUtf8Body'),
+            ('life-story-delivery', 'await readLimitedUtf8BodyWithDeadline'),
         ):
             with self.subTest(slug=slug), tempfile.TemporaryDirectory() as tmp:
                 workspace = make_workspace(Path(tmp))
@@ -89,6 +89,30 @@ class DeploymentQuarantineTests(unittest.TestCase):
                 entry.write_text(source.replace(marker, 'REMOVED_BY_TEST', 1), encoding='utf-8')
                 with self.assertRaises(SystemExit):
                     builder.quarantine_unreviewed_edge_deploys(workspace)
+
+    def test_life_story_deadline_digest_and_receipt_are_required(self):
+        for old, new in (
+            ('readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'),
+            ('readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 30000)'),
+            ("limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413", '413'),
+            ('if (actualDigest !== record.sha256) return errorResponse(req, 410);', ''),
+            ('countError !== null || !receipt', 'false || !receipt'),
+            ("receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'",
+             'false'),
+        ):
+            with self.subTest(marker=old, replacement=new), tempfile.TemporaryDirectory() as tmp:
+                workspace = make_workspace(Path(tmp))
+                entry = workspace / 'functions/life-story-delivery/index.ts'
+                source = entry.read_text('utf-8')
+                self.assertIn(old, source)
+                entry.write_text(source.replace(old, new, 1), encoding='utf-8')
+                with self.assertRaisesRegex(SystemExit, 'Contrat public life-story-delivery modifié'):
+                    builder.quarantine_unreviewed_edge_deploys(workspace)
+                # A refusal must leave the temporary quarantine inventory intact.
+                self.assertTrue(all((workspace / 'functions' / slug).is_dir()
+                                    for slug in QUARANTINED))
 
     def test_new_public_function_cannot_escape_quarantine(self):
         with tempfile.TemporaryDirectory() as tmp:

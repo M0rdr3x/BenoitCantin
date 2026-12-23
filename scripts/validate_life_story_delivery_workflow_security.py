@@ -11,6 +11,8 @@ WORKFLOW = Path('.github/workflows/sinjira-life-story-delivery-v24-5-50.yml')
 CHECKOUT_SHA = 'd23441a48e516b6c34aea4fa41551a30e30af803'
 SETUP_PYTHON_SHA = 'ece7cb06caefa5fff74198d8649806c4678c61a1'
 PYTHON_VERSION = '3.12.14'
+SETUP_NODE_SHA = '249970729cb0ef3589644e2896645e5dc5ba9c38'
+NODE_VERSION = '22.23.2'
 
 
 def fail(message: str) -> None:
@@ -26,6 +28,9 @@ def validate_text(text: str) -> None:
         'persist-credentials: false',
         f'uses: actions/setup-python@{SETUP_PYTHON_SHA}',
         f"python-version: '{PYTHON_VERSION}'",
+        f'uses: actions/setup-node@{SETUP_NODE_SHA}',
+        f"node-version: '{NODE_VERSION}'",
+        '        run: node --test scripts/test_life_story_delivery_receipt.mjs\n',
         '        run: python scripts/validate_life_story_delivery_workflow_security.py --self-test\n',
         '        run: python scripts/validate_life_story_delivery_workflow_security.py\n',
         '        run: python scripts/validate_life_story_delivery_error_security.py --self-test\n',
@@ -64,7 +69,7 @@ def validate_text(text: str) -> None:
         fail('permission GitHub en écriture détectée')
 
     uses_targets = re.findall(r'^\s*-?\s*uses:\s+(\S+)\s*$', text, flags=re.MULTILINE)
-    if len(uses_targets) != 2:
+    if len(uses_targets) != 3:
         fail(f'nombre inattendu d’actions réutilisables: {len(uses_targets)}')
     for target in uses_targets:
         if '@' not in target or not re.fullmatch(r'[0-9a-f]{40}', target.rsplit('@', 1)[1]):
@@ -73,6 +78,9 @@ def validate_text(text: str) -> None:
 
 def self_test(text: str) -> None:
     mutations = {
+        'setup-node mobile': text.replace(f'actions/setup-node@{SETUP_NODE_SHA}', 'actions/setup-node@v6', 1),
+        'version Node large': text.replace(f"node-version: '{NODE_VERSION}'", "node-version: '22'", 1),
+        'test comportemental retiré': text.replace('        run: node --test scripts/test_life_story_delivery_receipt.mjs\n', '', 1),
         'checkout mobile': text.replace(f'actions/checkout@{CHECKOUT_SHA}', 'actions/checkout@v6', 1),
         'setup-python mobile': text.replace(f'actions/setup-python@{SETUP_PYTHON_SHA}', 'actions/setup-python@v6', 1),
         'credentials persistés': text.replace('persist-credentials: false', 'persist-credentials: true', 1),

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import tempfile
 import unittest
@@ -149,6 +151,33 @@ class SecretGuardTests(unittest.TestCase):
             findings = guard.inspect_file(tracked, Path('tracked.js'))
             self.assertTrue(any('lien symbolique' in item for item in findings))
             self.assertEqual(target.read_text(encoding='utf-8'), 'synthetic content')
+
+    def test_secret_path_is_rejected_without_echoing_path(self):
+        name = 'sk-proj-' + ('a' * 32) + '.txt'
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / name
+            target.touch()
+            result = guard.inspect_file(target, Path(name))
+            self.assertEqual(len(result), 1)
+            self.assertNotIn(name, result[0])
+        self.assertTrue(guard.filename_contains_secret(name))
+        self.assertTrue(guard.filename_contains_secret(
+            'nested/' + self.synthetic_jwt('service_role') + '.txt'))
+        self.assertFalse(guard.filename_contains_secret('docs/README.md'))
+
+    def test_public_logs_redact_findings_and_scan_errors(self):
+        marker = 'SYNTHETIC_PRIVATE_PATH'
+        for error in (False, True):
+            output = StringIO()
+            with patch.object(guard, 'tracked_files',
+                              return_value=[guard.ROOT / 'sample.txt']), \
+                 patch.object(guard, 'inspect_file',
+                              side_effect=ValueError(marker) if error else None,
+                              return_value=[marker]), \
+                 redirect_stdout(output):
+                self.assertEqual(guard.main(), 1)
+            self.assertNotIn(marker, output.getvalue())
+            self.assertIn('masqués', output.getvalue())
 
     def test_big_binary_file_is_not_treated_as_text(self):
         with tempfile.TemporaryDirectory() as d:

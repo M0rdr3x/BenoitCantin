@@ -7,6 +7,9 @@ des réponses : uniquement les codes HTTP de chemins fixes approuvés.
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -46,7 +49,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def http_status(path: str) -> int:
     # Aucune URL dynamique : le moniteur ne sert pas de scanner générique.
-    assert path in FORBIDDEN or path in EXPECTED_PUBLIC
+    if path not in FORBIDDEN and path not in EXPECTED_PUBLIC:
+        raise ValueError("Chemin hors du périmètre de surveillance autorisé")
     request = urllib.request.Request(
         BASE + path,
         method="GET",
@@ -104,6 +108,38 @@ def self_test() -> None:
         attempt = {**safe, EXPECTED_PUBLIC[0]: status}
         assert validate_statuses(attempt), f"Panne publique {status} non détectée"
     assert not NoRedirect().redirect_request(None, None, 301, "", {}, "https://evil.example/")
+    # La restriction de périmètre doit rester active même sous Python -O.
+    with patch("urllib.request.build_opener") as opener:
+        try:
+            http_status("/unapproved")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Chemin hors périmètre accepté")
+        opener.assert_not_called()
+
+    # Une panne sur la première sonde ne doit pas masquer une exposition
+    # confirmée plus loin. Aucun appel réseau réel pendant cet auto-test.
+    visited: list[str] = []
+    def simulated_status(path: str) -> int:
+        visited.append(path)
+        if path == FORBIDDEN[0]:
+            raise TimeoutError("simulated")
+        if path == FORBIDDEN[1]:
+            return 200
+        return safe[path]
+
+    output = StringIO()
+    with patch(__name__ + ".http_status", side_effect=simulated_status):
+        with redirect_stdout(output):
+            result = check_live()
+    assert result == 1
+    assert visited == list(FORBIDDEN + EXPECTED_PUBLIC)
+    assert "INDETERMINE: " + FORBIDDEN[0] in output.getvalue()
+    assert "CHEMIN TECHNIQUE NON CONFINE : " + FORBIDDEN[1] + ", HTTP 200" in output.getvalue()
+    with patch(__name__ + ".http_status", side_effect=safe.__getitem__):
+        with redirect_stdout(StringIO()):
+            assert check_live() == 0
     print("OK frontière publique : 12 chemins privés, 4 pages publiques, refus des redirects et mutations HTTP.")
 
 
@@ -116,7 +152,9 @@ def check_live() -> int:
             # Indisponibilité ≠ absence de fuite : échouer sans exposer
             # l'exception réseau (proxy / en-têtes / autres détails).
             print(f"INDETERMINE: {path} ({type(exc).__name__})")
-            return 1
+            # Conserver le résultat manquant et poursuivre les autres sondes.
+            # validate_statuses échoue ensuite sur toute réponse indéterminée.
+            continue
         print(f"HTTP {statuses[path]} {path}")
     errors = validate_statuses(statuses)
     for error in errors:

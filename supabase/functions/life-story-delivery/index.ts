@@ -1,4 +1,4 @@
-import { readLimitedUtf8Body } from '../_shared/limited-body.mjs';
+import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
 const MAX_REQUEST_BYTES = 256;
@@ -78,10 +78,10 @@ Deno.serve(async (req) => {
     const requestUrl = new URL(req.url);
     if (requestUrl.search) return errorResponse(req, 400);
 
-    const type = (req.headers.get('content-type') || '').toLowerCase();
-    if (!type.startsWith('application/json')) return errorResponse(req, 415);
-    const limited = await readLimitedUtf8Body(req, MAX_REQUEST_BYTES);
-    if (!limited.ok) return errorResponse(req, 413);
+    const type = (req.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+    if (type !== 'application/json') return errorResponse(req, 415);
+    const limited = await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000);
+    if (!limited.ok) return errorResponse(req, limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413);
     const rawBody = limited.raw;
 
     let payload: unknown;
@@ -91,6 +91,9 @@ Deno.serve(async (req) => {
     if (Object.keys(body).length !== 1 || typeof body.token !== 'string') return errorResponse(req, 400);
     const token = body.token;
     if (!/^[a-f0-9]{64}$/.test(token)) return errorResponse(req);
+    // JSON.parse discards duplicate keys. Require exactly the reviewed wire
+    // format before looking up a private delivery, including an unescaped token.
+    if (!/^[\t\n\r ]*\{[\t\n\r ]*"token"[\t\n\r ]*:[\t\n\r ]*"[a-f0-9]{64}"[\t\n\r ]*\}[\t\n\r ]*$/.test(rawBody)) return errorResponse(req, 400);
 
     const hash = await sha256Hex(token);
     const service = serviceClient();
@@ -103,10 +106,12 @@ Deno.serve(async (req) => {
 
     const { data: record, error: exportError } = await service
       .from('life_story_exports')
-      .select('status,storage_bucket,storage_path,audience')
+      .select('status,storage_bucket,storage_path,audience,sha256')
       .eq('id', link.export_id)
       .maybeSingle();
     if (exportError || !record || !['generated', 'delivered'].includes(record.status) || record.storage_bucket !== 'sinjira-life-story-exports' || !record.storage_path) return errorResponse(req);
+
+    if (typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.sha256)) return errorResponse(req, 410);
 
     const { data: file, error: downloadError } = await service.storage.from('sinjira-life-story-exports').download(record.storage_path);
     if (downloadError || !file) return errorResponse(req, 410);
@@ -115,8 +120,14 @@ Deno.serve(async (req) => {
     const bytes = await file.arrayBuffer();
     if (bytes.byteLength <= 0 || bytes.byteLength > MAX_PDF_BYTES || !hasPdfSignature(bytes)) return errorResponse(req, 410);
 
-    const { error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
-    if (countError) return errorResponse(req, 410);
+    const actualDigest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    if (actualDigest !== record.sha256) return errorResponse(req, 410);
+
+    const { data: receipt, error: countError } = await service.rpc('service_life_story_register_download', { p_link_id: link.id });
+    if (countError !== null || !receipt || typeof receipt !== 'object' || Array.isArray(receipt)
+        || receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean') {
+      return errorResponse(req, 410);
+    }
 
     const filename = `histoire-de-vie-${String(record.audience || 'sinjira').replace(/[^a-z0-9-]/gi, '-')}.pdf`;
     return new Response(bytes, {

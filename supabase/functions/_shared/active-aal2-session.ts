@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
+const SESSION_DECISION_TIMEOUT_MS = 8000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Validate key class before handing configuration to the SDK. The legacy
@@ -59,7 +60,24 @@ export async function requireActiveAal2Session(token: string, userId: string) {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${token}` } },
     });
-    result = await client.rpc('security_list_sessions');
+    // Aucune décision d'accès ne doit attendre indéfiniment le service Auth.
+    // Annuler la requête et refuser même si le transport ignore l'annulation.
+    const controller = new AbortController();
+    let timer;
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('SECURITY_DECISION_INVALID'));
+          controller.abort();
+        }, SESSION_DECISION_TIMEOUT_MS);
+      });
+      result = await Promise.race([
+        client.rpc('security_list_sessions').abortSignal(controller.signal),
+        deadline,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     throw new Error('SECURITY_DECISION_INVALID');
   }
