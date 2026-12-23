@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import re
+from html import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "assets/js/site-personality-v25.js"
@@ -10,6 +12,8 @@ STYLE = ROOT / "assets/css/site-personality-v25.css"
 DOC = ROOT / "docs/SITE_PERSONALITY_V25.md"
 ARCH = ROOT / "ARCHITECTURE_DES_UNIVERS.md"
 LOADER = '<script defer src="/assets/js/site-personality-v25.js?v=25.0.0"></script>'
+HOME_STYLE = ROOT / "assets/css/home-sinjira-only-v1.css"
+HOME_MARKER = "/* DO — signature statique : copie exacte de site-personality-v25.css. */"
 PAGES = (
     ROOT / "index.html",
     ROOT / "projets/sinjira/index.html",
@@ -18,6 +22,23 @@ PAGES = (
     ROOT / "projets/lumina/index.html",
     ROOT / "projets/chroniques-des-mondes-fractures/index.html",
 )
+
+
+def portal_signature(module: str) -> str:
+    # Extract the fixed portal copy from the existing canonical module.
+    match = re.search(r"portal: \{(.*?)\n    \},", module, re.S)
+    if not match:
+        return ""
+    fields = re.findall(r"'([^']*)'", match.group(1))
+    if len(fields) != 8:
+        return ""
+    title, summary, *principles = map(escape, fields)
+    items = "".join(f'<li class="bc-personality-principle"><strong>{label}</strong><span>{body}</span></li>'
+                    for label, body in zip(principles[::2], principles[1::2]))
+    return ('<section class="bc-personality-signature" data-site-personality="portal" aria-labelledby="bc-personality-portal-title">'
+            '<div class="bc-personality-shell"><div class="bc-personality-copy"><span class="bc-personality-eyebrow">Signature de conception</span>'
+            f'<h2 class="bc-personality-title" id="bc-personality-portal-title">{title}</h2><p class="bc-personality-summary">{summary}</p>'
+            f'</div><ul class="bc-personality-principles">{items}</ul></div></section>')
 
 
 def errors(module: str, style: str, doc: str, arch: str, pages: dict[Path, str]) -> list[str]:
@@ -126,7 +147,15 @@ def errors(module: str, style: str, doc: str, arch: str, pages: dict[Path, str])
         out.append("pages: ensemble des six portes publiques inattendu")
     for path in PAGES:
         text = pages.get(path, "")
-        if text.count(LOADER) != 1:
+        if path == ROOT / "index.html":
+            signature = portal_signature(module)
+            if not signature or text.count(signature) != 1 or signature + "\n<footer" not in text:
+                out.append("accueil: signature statique canonique absente, modifiée ou déplacée")
+            if "site-personality-v25.js" in text or "site-personality-v25.css" in text:
+                out.append("accueil: chargement dynamique ou CSS en double interdit")
+            if text.count('data-site-personality="portal"') != 1:
+                out.append("accueil: signature dupliquée")
+        elif text.count(LOADER) != 1:
             out.append(f"page: chargeur personnalité attendu exactement une fois: {path.relative_to(ROOT)}")
         if "<main" not in text or "<footer" not in text:
             out.append(f"page: main/footer requis pour la signature: {path.relative_to(ROOT)}")
@@ -150,6 +179,10 @@ def load() -> tuple[str, str, str, str, dict[Path, str]]:
 
 def validate() -> None:
     found = errors(*load())
+    home_css = HOME_STYLE.read_text("utf-8")
+    style = STYLE.read_text("utf-8")
+    if home_css.count(HOME_MARKER) != 1 or not home_css.endswith(HOME_MARKER + "\n" + style):
+        found.append("accueil: copie CSS de la signature différente de la source canonique")
     if found:
         raise ValueError("\n - ".join(["contrat personnalité invalide", *found]))
 
@@ -203,10 +236,24 @@ def self_test() -> None:
 
     for path in PAGES:
         mutated_pages = dict(pages)
-        mutated_pages[path] = mutated_pages[path].replace(LOADER, "", 1)
+        target = portal_signature(module) if path == ROOT / "index.html" else LOADER
+        mutated_pages[path] = mutated_pages[path].replace(target, "", 1)
         if mutated_pages[path] == pages[path]:
             raise AssertionError(f"mutation inactive: chargeur {path.relative_to(ROOT)}")
         cases.append((f"retirer chargeur {path.relative_to(ROOT)}", module, style, doc, arch, mutated_pages))
+
+    for label, before, after in (
+        ("texte statique altéré", "Options ouvertes", "Options fermées"),
+        ("aria statique retiré", 'aria-labelledby="bc-personality-portal-title"', ''),
+        ("chargeur redondant", "</body>", LOADER + "</body>"),
+        ("signature dupliquée", "</body>", portal_signature(module) + "</body>"),
+    ):
+        mutated_pages = dict(pages)
+        home = ROOT / "index.html"
+        mutated_pages[home] = mutated_pages[home].replace(before, after, 1)
+        if mutated_pages[home] == pages[home]:
+            raise AssertionError(f"mutation inactive: {label}")
+        cases.append((label, module, style, doc, arch, mutated_pages))
 
     for label, mm, ss, dd, aa, pp in cases:
         if not errors(mm, ss, dd, aa, pp):

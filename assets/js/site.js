@@ -67,7 +67,15 @@
     var homeTimer = null;
     var homeIdle = null;
     var homeEligible = false;
+    var homeSuspended = false;
+    var homeGeneration = 0;
+    var path = window.location.pathname;
+    var isHome = path === '/' || path === '/index.html';
+    function homeVisible() {
+      return !homeSuspended && doc.visibilityState !== 'hidden';
+    }
     function cancelHomePwa() {
+      homeGeneration += 1;
       if (homeTimer !== null) { window.clearTimeout(homeTimer); homeTimer = null; }
       if (homeIdle !== null) {
         if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(homeIdle);
@@ -80,23 +88,37 @@
       cancelHomePwa();
       doc.removeEventListener('visibilitychange', scheduleHomePwa);
       window.removeEventListener('load', onHomeLoad);
+      window.removeEventListener('pagehide', suspendHomePwa);
+      window.removeEventListener('pageshow', resumeHomePwa);
       doc.head.appendChild(pwaScript);
     }
-    function startVisiblePwa() {
-      homeIdle = null;
-      if (doc.visibilityState !== 'hidden') startPwa();
+    function suspendHomePwa() {
+      homeSuspended = true;
+      cancelHomePwa();
+    }
+    function resumeHomePwa() {
+      homeSuspended = false;
+      if (doc.readyState === 'complete') homeEligible = true;
+      scheduleHomePwa();
     }
     function scheduleHomePwa() {
-      if (pwaStarted || !homeEligible) return;
-      if (doc.visibilityState === 'hidden') { cancelHomePwa(); return; }
-      if (homeTimer !== null || homeIdle !== null) return;
+      if (pwaStarted) return;
+      if (!homeVisible()) { cancelHomePwa(); return; }
+      if (pwaScript.sinjiraPendingInstallPrompt) { startPwa(); return; }
+      if (!homeEligible || homeTimer !== null || homeIdle !== null) return;
+      var generation = homeGeneration;
       homeTimer = window.setTimeout(function () {
+        if (generation !== homeGeneration) return;
         homeTimer = null;
-        if (pwaStarted || doc.visibilityState === 'hidden') return;
+        if (pwaStarted || !homeVisible()) return;
         if (typeof window.requestIdleCallback === 'function') {
-          homeIdle = window.requestIdleCallback(startVisiblePwa, {timeout: 1500});
+          homeIdle = window.requestIdleCallback(function () {
+            if (generation !== homeGeneration) return;
+            homeIdle = null;
+            if (homeVisible()) startPwa();
+          }, {timeout: 1500});
         } else {
-          startVisiblePwa();
+          startPwa();
         }
       }, 1200);
     }
@@ -107,7 +129,7 @@
     function captureInstallPrompt(event) {
       pwaScript.sinjiraPendingInstallPrompt = event;
       // Une vraie proposition du navigateur reste prioritaire sur le délai.
-      startPwa();
+      if (!isHome || homeVisible()) startPwa();
     }
     function releaseInstallPrompt() {
       window.removeEventListener('beforeinstallprompt', captureInstallPrompt);
@@ -118,11 +140,12 @@
     window.addEventListener('beforeinstallprompt', captureInstallPrompt);
     pwaScript.addEventListener('load', releaseInstallPrompt, {once:true});
     pwaScript.addEventListener('error', releaseInstallPrompt, {once:true});
-    var path = window.location.pathname;
-    if (path === '/' || path === '/index.html') {
+    if (isHome) {
       // L'accueil public doit afficher son contenu avant les fonctions
       // facultatives. Le prompt natif est capturé dès maintenant.
       doc.addEventListener('visibilitychange', scheduleHomePwa);
+      window.addEventListener('pagehide', suspendHomePwa);
+      window.addEventListener('pageshow', resumeHomePwa);
       if (doc.readyState === 'complete') onHomeLoad();
       else window.addEventListener('load', onHomeLoad, {once:true});
     } else {

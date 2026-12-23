@@ -124,6 +124,65 @@ def boot_costs(report, emit=print):
             emit(f"DIAGNOSTIC CPU {name}: {totals[name]:.2f} ms")
 
 
+# Catégories Lighthouse connues : les valeurs libres ne sont jamais affichées.
+MAIN_THREAD_GROUPS = ("scriptEvaluation", "scriptParseCompile", "styleLayout",
+                      "parseHTML", "paintCompositeRender", "garbageCollection", "other")
+
+
+def workload_costs(report, emit=print):
+    """Ventile les coûts sans publier d'URL, de labels libres ni de contenu DOM."""
+    from urllib.parse import urlsplit
+    audits = report.get("audits", {})
+    if not isinstance(audits, dict):
+        return
+
+    def items(audit_id):
+        audit = audits.get(audit_id, {})
+        details = audit.get("details", {}) if isinstance(audit, dict) else {}
+        values = details.get("items", []) if isinstance(details, dict) else []
+        return values[:200] if isinstance(values, list) else []
+
+    groups = {}
+    for item in items("mainthread-work-breakdown"):
+        if not isinstance(item, dict) or not valid_number(item.get("duration"), 120000):
+            continue
+        group = item.get("group")
+        key = group if isinstance(group, str) and group in MAIN_THREAD_GROUPS else "unclassified"
+        groups[key] = groups.get(key, 0) + item["duration"]
+    for key in (*MAIN_THREAD_GROUPS, "unclassified"):
+        if key in groups:
+            emit(f"DIAGNOSTIC thread {key}: {groups[key]:.2f} ms")
+
+    tasks = {}
+    for item in items("long-tasks"):
+        if not isinstance(item, dict) or not valid_number(item.get("duration"), 120000):
+            continue
+        duration = item["duration"]
+        if duration < 50:
+            continue
+        key = "unclassified"
+        url = item.get("url")
+        if isinstance(url, str) and len(url) <= 2048:
+            try:
+                parsed = urlsplit(url)
+                if (parsed.scheme in ("http", "https") and not parsed.username and not parsed.password
+                        and parsed.hostname in ("127.0.0.1", "localhost", "www.benoitcantin.com", "benoitcantin.com")):
+                    for name in PUBLIC_BOOT_SCRIPTS:
+                        path = "/sw.js" if name == "sw.js" else "/assets/js/" + name
+                        if parsed.path == path:
+                            key = name
+                            break
+            except ValueError:
+                pass
+        count, total, peak = tasks.get(key, (0, 0, 0))
+        tasks[key] = (count + 1, total + duration, max(peak, duration))
+    # Durée brute de tâches, non équivalente au TBT calculé par Lighthouse.
+    for key in (*PUBLIC_BOOT_SCRIPTS, "unclassified"):
+        if key in tasks:
+            count, total, peak = tasks[key]
+            emit(f"DIAGNOSTIC long-task {key}: count={count} total={total:.2f} ms max={peak:.2f} ms")
+
+
 def self_test():
     def good():
         return {
@@ -171,6 +230,34 @@ def self_test():
         {"url": "http://127.0.0.1:4173/sw.js", "total": True},
     ]}}}}, costs.append)
     assert costs == ["DIAGNOSTIC CPU site.js: 25.00 ms"]
+    workload = []
+    workload_costs({"audits": {
+        "mainthread-work-breakdown": {"details": {"items": [
+            {"group": "styleLayout", "duration": 80},
+            {"group": "styleLayout", "duration": 20},
+            {"group": "secret-label", "duration": 12},
+            {"group": ["invalid"], "duration": 3},
+            {"group": "scriptEvaluation", "duration": True},
+        ]}},
+        "long-tasks": {"details": {"items": [
+            {"url": "http://127.0.0.1:4173/assets/js/site.js?secret=fixture", "duration": 65},
+            {"url": "http://localhost/assets/js/site.js", "duration": 85},
+            {"url": "https://example.invalid/secret", "duration": 100},
+            {"url": "http://user@localhost/assets/js/site.js", "duration": 55},
+            {"url": "http://localhost/private/site.js", "duration": 75},
+            {"duration": 60}, {"duration": 49}, {"duration": False},
+            {"duration": float("inf")}, {"duration": 120001},
+        ]}},
+    }}, workload.append)
+    assert workload == ["DIAGNOSTIC thread styleLayout: 100.00 ms",
+                        "DIAGNOSTIC thread unclassified: 15.00 ms",
+                        "DIAGNOSTIC long-task site.js: count=2 total=150.00 ms max=85.00 ms",
+                        "DIAGNOSTIC long-task unclassified: count=4 total=290.00 ms max=100.00 ms"]
+    assert not any("secret" in line or "http" in line for line in workload)
+    bounded = []
+    workload_costs({"audits": {"long-tasks": {"details": {"items": [
+        {"duration": 50} for _ in range(201)]}}}}, bounded.append)
+    assert bounded == ["DIAGNOSTIC long-task unclassified: count=200 total=10000.00 ms max=50.00 ms"]
     print("OK auto-tests du contrat Lighthouse : limites, mesures absentes et rapports invalides.")
 
 
@@ -187,10 +274,11 @@ def main() -> int:
         print(f"ECHEC Lighthouse : rapport illisible ({exc})")
         return 1
     failures = validate(report)
+    if isinstance(report, dict):
+        diagnostic_metrics(report)
+        boot_costs(report)
+        workload_costs(report)
     if failures:
-        if isinstance(report, dict):
-            diagnostic_metrics(report)
-            boot_costs(report)
         print("ECHEC Lighthouse mobile:")
         for item in failures:
             print("- " + item)
