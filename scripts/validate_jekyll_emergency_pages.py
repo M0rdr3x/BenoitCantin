@@ -37,7 +37,13 @@ BLOCKED = (
     "projets/sinjira/codex/livre-i-delivery-contract.json",
     "projets/sinjira/romans/livre-1-release.json",
 )
+SINJIRA_DOCUMENTS_PREFIX = "projets/sinjira/documents/"
+SINJIRA_PUBLIC_DOCUMENTS = frozenset({
+    SINJIRA_DOCUMENTS_PREFIX + "Questionnaire_Registre_des_Consciences_Fans.pdf",
+    SINJIRA_DOCUMENTS_PREFIX + "Questionnaire_SINJIRA_Registre_des_Consciences.pdf",
+})
 REQUIRED = (
+    *sorted(SINJIRA_PUBLIC_DOCUMENTS),
     "index.html",
     "404.html",
     "CNAME",
@@ -99,6 +105,8 @@ def validate(root: Path, require_all: bool = True) -> list[str]:
             continue
         if not candidate.is_file():
             continue
+        if rel.startswith(SINJIRA_DOCUMENTS_PREFIX) and rel not in SINJIRA_PUBLIC_DOCUMENTS:
+            errors.append("Document SINJIRA non approuvé publié : " + rel)
         if candidate.suffix.lower() in BLOCKED_EXTS:
             errors.append("Extension technique publiée : " + rel)
         if any(rel.startswith(prefix) for prefix in BLOCKED_DIRS) or (
@@ -167,6 +175,12 @@ def validate_source() -> list[str]:
                 stripped = line.strip()
                 if stripped.startswith('- "projets/projet-nova/data/') and stripped.endswith('.json"'):
                     included.add(stripped[3:-1])
+            docs_included = {line.strip()[3:-1] for line in include_text.splitlines()
+                             if line.strip().startswith('- "projets/sinjira/documents/')
+                             and line.strip().endswith('"')}
+            docs_expected = {p.as_posix() for p in module.SINJIRA_PUBLIC_DOCUMENTS}
+            if docs_included != docs_expected or docs_expected != SINJIRA_PUBLIC_DOCUMENTS:
+                errors.append("Allowlist documents SINJIRA incohérente entre Jekyll et builder")
             if included != expected:
                 for item in sorted(expected - included):
                     errors.append("JSON NOVA public non explicitement inclus : " + item)
@@ -179,6 +193,7 @@ def validate_source() -> list[str]:
         "- \"**/*.csv\"", "- \"**/*.ts\"", "- \"**/*.tsx\"",
         "- \"**/*.py\"", "- \"**/*.toml\"",
         '- "projets/projet-nova/data/*"',
+        '- "projets/sinjira/documents/*"',
         '- "projets/projet-nova/data/plan-acquisition-donnees-g0-sante.json"',
         "- \".well-known/security.txt\"",
         '- "projets/projet-nova/data/diagnostic-g0-sante-premiere-ligne-2025.json"',
@@ -225,6 +240,19 @@ def self_test() -> None:
 
         # Une redirection de dossier, même cassée, n'est pas un fichier au
         # sens de Path.is_file(). Le contrôle ne doit pas l'ignorer.
+        for name in SINJIRA_PUBLIC_DOCUMENTS:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic", "utf-8")
+        assert validate(root, require_all=False) == [], "Questionnaire approuvé refusé"
+        for name in ("demo-roman-01.pdf", "roman-integral.pdf", "nested/notes.txt"):
+            path = root / (SINJIRA_DOCUMENTS_PREFIX + name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic", "utf-8")
+            assert ("Document SINJIRA non approuvé publié : " + SINJIRA_DOCUMENTS_PREFIX + name
+                    in validate(root, require_all=False)), name
+            path.unlink()
+
         nested = root / "private-temp"
         nested.mkdir()
         (nested / "secret.txt").write_text("synthetic", "utf-8")
