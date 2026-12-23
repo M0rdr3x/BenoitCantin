@@ -12,7 +12,11 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-ACTION_LINE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)")
+ACTION_LINE = re.compile(r"""^\s*(?:-\s*)?(?:uses|'uses'|"uses")\s*:\s*(.*)$""")
+# Support literal YAML scalars; reject complex values instead of silently
+# ignoring them. A quoted key or value must not disable pin validation.
+ACTION_VALUE = re.compile(r"""(?:"([^"\\]*)"|'([^']*)'|([^\s#'"]+))(?:\s+#.*|\s*)$""")
+WRITE_ALL = re.compile(r"""(?m)^\s*(?:permissions|'permissions'|"permissions")\s*:\s*(?:write-all|'write-all'|"write-all")(?:\s+#.*|[ \t]*$)""")
 IMMUTABLE_ACTION = re.compile(r"^[^@\s]+@[a-f0-9]{40}$")
 IMMUTABLE_DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[a-f0-9]{64}$")
 
@@ -95,13 +99,17 @@ def inspect_workflow(name: str, source: str) -> list[str]:
         errors.append(f"{name}: permissions racine explicites et uniques obligatoires")
     if has_privileged_pr_trigger(source):
         errors.append(f"{name}: déclencheur privilégié pull_request_target interdit")
-    if re.search(r"^\s*permissions\s*:\s*write-all\b", source, flags=re.MULTILINE):
+    if WRITE_ALL.search(source):
         errors.append(f"{name}: permissions write-all interdites")
     for lineno, raw in enumerate(source.splitlines(), 1):
         match = ACTION_LINE.match(raw)
         if not match:
             continue
-        action = match.group(1)
+        scalar = ACTION_VALUE.fullmatch(match.group(1).strip())
+        if scalar is None:
+            errors.append(f"{name}:{lineno}: valeur uses non littérale ou non prise en charge")
+            continue
+        action = next(value for value in scalar.groups() if value is not None)
         if action.startswith("./"):
             continue
         if action.startswith("docker://"):
@@ -123,6 +131,21 @@ def self_test() -> None:
         "      - uses: ./.github/actions/local-safe\n"
     )
     assert inspect_workflow("safe.yml", good) == []
+    pin = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803"
+    original = "- uses: " + pin
+    for key in ("uses", "'uses'", '"uses"'):
+        for quote in ("", "'", '"'):
+            valid = f"- {key}: {quote}{pin}{quote} # pinned"
+            assert inspect_workflow("quoted-action.yml", good.replace(original, valid)) == []
+            invalid = valid.replace(pin, "actions/checkout@main")
+            assert inspect_workflow("mutable-action.yml", good.replace(original, invalid))
+    for value in ("", ">", "|", "&alias", "*alias", '"unterminated'):
+        assert inspect_workflow("nonliteral.yml", good.replace(original, "- uses: " + value))
+    for key in ("permissions", "'permissions'", '"permissions"'):
+        for value in ("write-all", "'write-all'", '"write-all"'):
+            for indent in ("", "    "):
+                bad = good + f"\n{indent}{key}: {value} # excessive\n"
+                assert any("write-all" in error for error in inspect_workflow("broad.yml", bad))
     # A genuinely root-scoped quoted YAML key must remain acceptable.
     quoted = good.replace("permissions:", "'permissions':", 1)
     assert inspect_workflow("quoted-root.yml", quoted) == []

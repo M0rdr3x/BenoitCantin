@@ -108,6 +108,24 @@ class HistoricalSecretsTests(unittest.TestCase):
         self.assertIn("Détails masqués", output.getvalue())
         self.assertNotIn(marker, output.getvalue())
 
+    def test_historical_secret_path_rejected_before_blob_access(self):
+        name = "sk-proj-" + ("a" * 32) + ".txt"
+        with patch.object(audit, "git") as git:
+            findings = audit.snapshot_findings(self.repo, self.base, name)
+        git.assert_not_called()
+        self.assertEqual(len(findings), 1)
+        self.assertNotIn(name, findings[0])
+
+    def test_scan_exception_details_are_not_logged(self):
+        marker = "SYNTHETIC_PRIVATE_ERROR"
+        output = StringIO()
+        with patch.object(audit, "inspect_range", side_effect=ValueError(marker)), patch.object(
+            sys, "argv", ["guard", "--base", self.base, "--head", self.base]
+        ), redirect_stdout(output):
+            self.assertEqual(audit.main(), 1)
+        self.assertNotIn(marker, output.getvalue())
+        self.assertIn("masqués", output.getvalue())
+
     def test_no_commit_changes_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "Aucun commit"):
             audit.inspect_range(self.repo, self.base, self.base)

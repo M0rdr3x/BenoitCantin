@@ -2,7 +2,7 @@ import { getSupabase, requireUser } from './sinjira-supabase.js';
 import { pdfTextToParagraphs, speechTextChunks } from './sinjira-liseuse-text-v27.mjs';
 import { createReaderCompanion } from './sinjira-liseuse-companion-v28.mjs';
 import { chooseReadingPosition, ratioFromScroll, scrollTopForRatio, readingRatio, shouldReplayReadingProgress } from './sinjira-liseuse-position-v31.mjs?v=34.11.07.1';
-import { planReaderScreenTurn, canTurnReaderScreen } from './sinjira-liseuse-screen-turn-v54.mjs';
+import { planReaderScreenTurn, canTurnReaderScreen, readerKeyboardTurnDirection } from './sinjira-liseuse-screen-turn-v54.mjs?v=34.11.30.1';
 
 /* SINJIRA 2026 — liseuse : le PDF intégral n'entre jamais dans le dépôt public
    ni dans localStorage. Le serveur attribue le droit de lecture avant de signer l'accès. */
@@ -646,13 +646,15 @@ function bindControls(){
   // Les flèches n'interceptent plus le défilement et la navigation du reste
   // du site : le lecteur (tabindex=0) doit avoir le focus explicitement.
   swipeViewer.addEventListener('keydown',event=>{
-    if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||
-       event.shiftKey||event.target.closest('a,button,input,select,textarea,[contenteditable]'))return;
-    if(event.key==='ArrowRight'||event.key==='PageDown'){
-      event.preventDefault();turnVisibleReadingScreen(1);
-    }
-    if(event.key==='ArrowLeft'||event.key==='PageUp'){
-      event.preventDefault();turnVisibleReadingScreen(-1);
+    if(!state.pdf||event.defaultPrevented||event.isComposing||event.altKey||
+       event.ctrlKey||event.metaKey||event.shiftKey||
+       event.target.closest('a,button,input,select,textarea,[contenteditable]'))return;
+    const direction=readerKeyboardTurnDirection({
+      key:event.key,mode:state.mode,scrollWidth:swipeViewer.scrollWidth,
+      clientWidth:swipeViewer.clientWidth,hasSelection:!!window.getSelection()?.toString()
+    });
+    if(direction){
+      event.preventDefault();turnVisibleReadingScreen(direction);
     }
   });
   let resizeTimer;

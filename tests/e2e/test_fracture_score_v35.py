@@ -34,16 +34,31 @@ def run():
         check(page.locator("#fracture-final-panel").is_hidden(), "accusation affichée avant 10 rondes")
 
         first = page.locator("#fracture-rounds-body tr").first
+        next_field = page.locator("#fracture-next-score")
+        check(next_field.is_enabled(), "commande de reprise inactive")
+        next_field.focus()
+        next_field.press("Enter")
+        check(first.locator("input[data-camp=resistance]").evaluate("(e)=>document.activeElement===e"),
+              "premier score non focalisé")
         first.locator("input[data-camp=resistance]").fill("1")
+        next_field.click()
+        check(first.locator("input[data-camp=reseau]").evaluate("(e)=>document.activeElement===e"),
+              "score manquant non focalisé")
         first.locator("input[data-camp=reseau]").fill("2")
         check("Total impossible" in page.locator("#fracture-score-status").inner_text(),
               "score irréalisable accepté")
+        next_field.click()
+        check(first.locator("input[data-camp=resistance]").evaluate("(e)=>document.activeElement===e"),
+              "score invalide non focalisé")
         first.locator("input[data-camp=resistance]").fill("4")
         for row in page.locator("#fracture-rounds-body tr").all()[1:]:
             row.locator("input[data-camp=resistance]").fill("3")
             row.locator("input[data-camp=reseau]").fill("3")
         check(page.locator("#fracture-final-panel").is_visible(),
               "accusation non affichée après 10 rondes")
+        next_field.click()
+        check(page.locator("#fracture-correct").evaluate("(e)=>document.activeElement===e"),
+              "accusation manquante non focalisée")
         page.locator("#fracture-correct").fill("2")
         page.locator("#fracture-incorrect").fill("1")
         check(page.locator("#fracture-total-r").inner_text() == "31", "total Résistance")
@@ -52,6 +67,7 @@ def run():
         check(page.locator("#fracture-final-m").inner_text() == "32", "bonus Réseau-Mère")
         check("Camp gagnant : Résistance" in page.locator("#fracture-conclusion").inner_text(),
               "résultat final")
+        check(next_field.is_disabled(), "commande active malgré une feuille complète")
         check(page.evaluate(
             "() => !Object.keys(localStorage).some(k => k.startsWith('fracture-score'))"),
             "stockage de scores inattendu")
@@ -112,7 +128,7 @@ def run():
             state=mobile_page.evaluate("""() => ({
                 overflow:document.documentElement.scrollWidth>innerWidth+2,
                 tables:[...document.querySelectorAll('.fracture-score-table-wrap')].every(e=>e.scrollWidth<=e.clientWidth+2),
-                controls:[...document.querySelectorAll('#fracture-rounds-body input,.fracture-score-jump a')].every(e=>e.getBoundingClientRect().height>=47.5)
+                controls:[...document.querySelectorAll('#fracture-rounds-body input,.fracture-score-jump a,#fracture-next-score')].every(e=>e.getBoundingClientRect().height>=47.5)
             })""")
             check(not state["overflow"] and state["tables"] and state["controls"],f"ergonomie à {width}px : {state}")
         check(not mobile_errors, f"erreurs JavaScript mobile : {mobile_errors[:3]}")

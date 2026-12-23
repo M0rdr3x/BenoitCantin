@@ -87,7 +87,8 @@ def main() -> int:
         'requestUrl.search',
         'MAX_REQUEST_BYTES=256',
         'MAX_PDF_BYTES=15*1024*1024',
-        "type.startsWith('application/json')",
+        "type !== 'application/json'",
+        "readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)",
         'Object.keys(body).length!==1',
         '/^[a-f0-9]{64}$/',
         'sha256Hex(token)',
@@ -110,6 +111,12 @@ def main() -> int:
     for marker in delivery_markers:
         if compact(marker) not in delivery_flat:
             errors.append(f'Edge delivery incomplète: {marker}')
+    # Check the exact wire-format guard without compacting regex whitespace.
+    canonical_guard = "if (!/^[\\t\\n\\r ]*\\{[\\t\\n\\r ]*\"token\"[\\t\\n\\r ]*:[\\t\\n\\r ]*\"[a-f0-9]{64}\"[\\t\\n\\r ]*\\}[\\t\\n\\r ]*$/.test(rawBody)) return errorResponse(req, 400);"
+    guard_pos = delivery.find(canonical_guard)
+    lookup_pos = delivery.find('const hash = await sha256Hex(token);')
+    if delivery.count(canonical_guard) != 1 or not 0 <= guard_pos < lookup_pos:
+        errors.append('Le jeton JSON canonique doit être vérifié avant tout accès privé.')
     if "searchparams.get('token')" in delivery.lower() or 'searchparams.get("token")' in delivery.lower():
         errors.append('Le backend ne doit jamais lire le jeton depuis la query string.')
     validate_pos = delivery.find('hasPdfSignature(bytes)')

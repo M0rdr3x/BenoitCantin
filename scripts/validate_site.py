@@ -32,6 +32,19 @@ GENERATED_SITE_DIRS = frozenset({
 })
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON property")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("Non-finite JSON constant")
+
+
 def contains_unsafe_legacy_admin_link(rel: str, text: str) -> bool:
     """Keep rejecting legacy /Admin/ links; allow only protected Vercel headers.
 
@@ -42,11 +55,14 @@ def contains_unsafe_legacy_admin_link(rel: str, text: str) -> bool:
         return False
     if rel == 'vercel.json':
         try:
-            config = json.loads(text)
+            config = json.loads(text, object_pairs_hook=_unique_json_object,
+                                parse_constant=_reject_json_constant)
             if not isinstance(config, dict):
                 return True
             headers = config.get('headers', [])
             if not isinstance(headers, list):
+                return True
+            if sum(isinstance(rule, dict) and rule.get('source') == '/Admin/(.*)' for rule in headers) > 1:
                 return True
             for rule in headers:
                 if not isinstance(rule, dict) or rule.get('source') != '/Admin/(.*)':
@@ -72,7 +88,7 @@ def contains_unsafe_legacy_admin_link(rel: str, text: str) -> bool:
                 # in-memory structure. All redirects/rewrites remain checked.
                 rule['source'] = '/admin/(.*)'
             text = json.dumps(config, ensure_ascii=False)
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except (json.JSONDecodeError, TypeError, ValueError, RecursionError):
             return True
     return re.search(r"['\\\"]/Admin/", text) is not None
 

@@ -66,11 +66,13 @@ Deno.serve(async (req) => {
       p_user_id: user.id,
       p_session_id: revokeAll ? null : sessionId
     });
-    if (error) {
+    // Ne jamais présenter un résultat RPC ambigu comme une révocation réussie.
+    // Un zéro explicite est valide; aucune valeur absente, négative ou coercée.
+    if (error !== null || typeof data !== 'number' || !Number.isSafeInteger(data) || data < 0) {
       console.error('[revoke-my-contributions]',{code:'REVOCATION_RPC_FAILED'});
       return privateJson({ ok: false, error: 'Révocation impossible.',code:'REVOCATION_FAILED' }, 500);
     }
-    return privateJson({ ok: true, removed: data || 0, scope: revokeAll ? 'all' : 'session' });
+    return privateJson({ ok: true, removed: data, scope: revokeAll ? 'all' : 'session' });
   } catch (error) {
     console.error('[revoke-my-contributions]',{code:'REVOCATION_FAILED'});
     if (error?.message === 'AUTH_REQUIRED') return privateJson({ ok: false, error: 'Connexion requise.',code:'AUTH_REQUIRED' }, 401);

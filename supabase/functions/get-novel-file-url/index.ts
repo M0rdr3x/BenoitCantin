@@ -1,3 +1,4 @@
+import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';
 import { corsHeaders } from '../_shared/cors.ts';
 import { requiredUser, serviceClient } from '../_shared/auth.ts';
 
@@ -6,28 +7,15 @@ const MAX_REQUEST_BYTES=2048;
 function json(data:unknown,status=200){return new Response(JSON.stringify(data),{status,headers:HEADERS});}
 
 async function readBoundedJson(req:Request){
-  if(!req.body)return {};
-  const reader=req.body.getReader();
-  const chunks:Uint8Array[]=[];
-  let total=0;
-  while(true){
-    const {done,value}=await reader.read();
-    if(done)break;
-    if(value){
-      total+=value.byteLength;
-      if(total>MAX_REQUEST_BYTES){
-        try{await reader.cancel();}catch{}
-        throw new Error('REQUEST_TOO_LARGE');
-      }
-      chunks.push(value);
-    }
-  }
-  const bytes=new Uint8Array(total);
-  let offset=0;
-  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-  if(!bytes.length)return {};
-  try{return JSON.parse(new TextDecoder().decode(bytes));}
+  const contentType=(req.headers.get('content-type')||'').split(';',1)[0].trim().toLowerCase();
+  if(contentType!=='application/json')throw new Error('JSON_REQUIRED');
+  const limited=await readLimitedUtf8BodyWithDeadline(req,MAX_REQUEST_BYTES,8000);
+  if(!limited.ok)throw new Error(limited.reason);
+  let body:unknown;
+  try{body=JSON.parse(limited.raw);}
   catch{throw new Error('INVALID_JSON');}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('INVALID_JSON');
+  return body as Record<string,unknown>;
 }
 
 Deno.serve(async(req)=>{
@@ -36,7 +24,7 @@ Deno.serve(async(req)=>{
   try{
     const user=await requiredUser(req);
     const body=await readBoundedJson(req);
-    const slug=String(body?.slug||'').trim();
+    const slug=typeof body.slug==='string'?body.slug.trim():'';
     if(!slug||slug.length>120)return json({ok:false,error:'Roman invalide.'},400);
     const service=serviceClient();
     const {data:novel,error:novelError}=await service.from('sinjira_novels').select('id,slug,title,status,product_id,private_storage_bucket,private_storage_path,page_count,file_version,file_sha256,file_size_bytes,file_ready').eq('slug',slug).maybeSingle();
@@ -60,8 +48,10 @@ Deno.serve(async(req)=>{
   }catch(error){
     const message=String(error?.message||'');
     if(message==='AUTH_REQUIRED')return json({ok:false,error:'Connexion requise.'},401);
+    if(message==='JSON_REQUIRED')return json({ok:false,error:'Corps JSON requis.'},415);
+    if(message==='REQUEST_TIMEOUT')return json({ok:false,error:'Délai de lecture dépassé.'},408);
     if(message==='REQUEST_TOO_LARGE')return json({ok:false,error:'Requête trop volumineuse.'},413);
-    if(message==='INVALID_JSON')return json({ok:false,error:'Corps JSON invalide.'},400);
+    if(message==='INVALID_JSON'||message==='INVALID_BODY')return json({ok:false,error:'Corps JSON invalide.'},400);
     console.error('[get-novel-file-url]',{code:'NOVEL_ACCESS_FAILED'});
     return json({ok:false,error:'Erreur lors de l’accès au roman.'},500);
   }

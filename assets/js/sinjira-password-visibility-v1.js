@@ -6,12 +6,13 @@
   'use strict';
   function initialize() {
   var form = document.querySelector('form[data-login-form], form[data-signup-form], form[data-reset-form]');
-  if (!form) return;
+  if (!form || form.hasAttribute('data-password-visibility-ready')) return;
   // Les attributs autocomplete indiquent l'intention au navigateur, mais
   // certains moteurs ne les exposent pas uniformément en propriété JS.
   // Le type réel du champ suffit, dans ces deux formulaires uniquement.
   var fields = Array.from(form.querySelectorAll('input[type="password"]'));
   if (!fields.length) return;
+  form.setAttribute('data-password-visibility-ready', '');
 
   var toggles = [];
 
@@ -76,6 +77,23 @@
     if (document.hidden) concealAll();
   });
   window.addEventListener('pagehide', concealAll);
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) concealAll();
+    toggles.forEach(syncDisabled);
+  });
+  // Échap masque uniquement le champ révélé concerné, sans déplacer le focus.
+  form.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    var item = toggles.find(function (entry) {
+      return (event.target === entry.input || event.target === entry.button)
+        && entry.input.type === 'text';
+    });
+    if (!item) return;
+    conceal(item);
+    event.preventDefault();
+  });
+  // Même si la réinitialisation est annulée, la révélation cesse.
+  form.addEventListener('reset', concealAll, true);
   form.addEventListener('submit', concealAll, true);
   }
   if (document.readyState === 'loading') {

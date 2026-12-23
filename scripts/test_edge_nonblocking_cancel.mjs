@@ -156,3 +156,47 @@ test('flux valides préservés et Content-Length trompeur refusé avant lecture'
   );
   assert.equal(neverRead.state.reads, 0);
 });
+
+test('requête interrompue : refus sans attente du lecteur ou de son annulation', async () => {
+  const controller = new AbortController();
+  let cancels = 0, releases = 0;
+  const body = { getReader: () => ({
+    read: () => new Promise(() => {}),
+    cancel: () => { cancels++; return new Promise(() => {}); },
+    releaseLock: () => { releases++; throw new Error('pending reader'); },
+  }) };
+  const result = await promptly(async () => {
+    const pending = readLimitedUtf8Body({ headers: new Headers(), body, signal: controller.signal }, 8);
+    controller.abort();
+    return pending;
+  }, 'requête interrompue');
+  assert.deepEqual(result, { ok: false });
+  assert.ok(cancels >= 1);
+  assert.equal(releases, 1);
+});
+
+test('les deux flux bloqués expirent dans leur budget total', { timeout: 25000 }, async () => {
+  async function check(read, maxDuration) {
+    let cancels = 0;
+    const body = { getReader: () => ({
+      read: () => new Promise(() => {}),
+      cancel: () => { cancels++; return new Promise(() => {}); },
+      releaseLock: () => {},
+    }) };
+    const start = performance.now();
+    const result = await read({ headers: new Headers(), body }, 8);
+    assert.deepEqual(result, { ok: false });
+    assert.ok(cancels >= 1);
+    assert.ok(performance.now() - start < maxDuration);
+  }
+  await Promise.all([
+    check(readLimitedUtf8Body, 12000),
+    check(readLimitedBinaryResponse, 20000),
+  ]);
+});
+
+test('un fragment non binaire est refusé avant décodage', async () => {
+  const stream = mockStream(['not bytes']);
+  assert.deepEqual(await readLimitedUtf8Body({ headers: new Headers(), body: stream.body }, 8), { ok: false });
+  assert.equal(stream.state.cancels, 1);
+});

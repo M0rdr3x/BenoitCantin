@@ -11,6 +11,8 @@ on:
       - 'assets/js/sinjira-mfa-v24-4-66.js'
       - 'scripts/test_sinjira_account_local_redirect.cjs'
       - 'assets/js/sinjira-supabase.js'
+      - 'assets/js/sinjira-reads-v24-4-61.js'
+      - 'scripts/test_sinjira_catalog_navigation.cjs'
       - 'assets/js/sinjira-recovery-v24-4-99.js'
       - 'compte/connexion.html'
       - 'compte/inscription.html'
@@ -31,6 +33,8 @@ on:
       - 'assets/js/sinjira-mfa-v24-4-66.js'
       - 'scripts/test_sinjira_account_local_redirect.cjs'
       - 'assets/js/sinjira-supabase.js'
+      - 'assets/js/sinjira-reads-v24-4-61.js'
+      - 'scripts/test_sinjira_catalog_navigation.cjs'
       - 'assets/js/sinjira-recovery-v24-4-99.js'
       - 'compte/connexion.html'
       - 'compte/inscription.html'
@@ -77,6 +81,8 @@ jobs:
         run: node scripts/test_sinjira_login_context_outage.cjs
       - name: Empêcher les régressions du client historique
         run: node scripts/test_sinjira_account_local_redirect.cjs
+      - name: Tester les liens réellement rendus dans la bibliothèque
+        run: node scripts/test_sinjira_catalog_navigation.cjs
       - name: Vérifier le contrat de sécurité Auth existant
         run: python3 scripts/validate_auth.py
       - name: Vérifier le contrat MFA et la nouvelle frontière canonique

@@ -1163,3 +1163,40 @@ body { overflow-x: hidden; }
   box-shadow: 0 20px 46px rgba(0,0,0,.36), 0 0 28px rgba(123,140,255,.18);
   outline: none;
 }
+
+/* Accueil SINJIRA : garde de mise en page du menu dans la première feuille
+ * de style, même si les feuilles spécialisées ne sont pas encore disponibles.
+ * Ne pas masquer les liens natifs en l'absence de JavaScript. */
+@media(max-width:1020px){
+  body.home-sinjira-only[data-sinjira-ux="v1"] .nav-shell{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;
+    min-width:0;max-width:100%;min-height:70px
+  }
+  body.home-sinjira-only[data-sinjira-ux="v1"] .brand,
+  body.home-sinjira-only[data-sinjira-ux="v1"] .brand-text{
+    min-width:0;max-width:100%;overflow-wrap:anywhere
+  }
+  body.home-sinjira-only[data-sinjira-ux="v1"] .main-nav{
+    box-sizing:border-box;min-width:0;max-width:100%;grid-column:1/-1;
+    flex-direction:column;flex-wrap:nowrap;align-items:stretch
+  }
+  body.home-sinjira-only[data-sinjira-ux="v1"] .main-nav a{
+    box-sizing:border-box;min-width:0;max-width:100%;min-height:48px;
+    display:flex;align-items:center;white-space:normal;overflow-wrap:anywhere
+  }
+  body.home-sinjira-only[data-sinjira-ux="v1"] .menu-toggle[hidden]{display:none!important}
+  html[data-sinjira-nav-ready] body.home-sinjira-only[data-sinjira-ux="v1"] .main-nav:not(.open){display:none}
+  html[data-sinjira-nav-ready] body.home-sinjira-only[data-sinjira-ux="v1"] .menu-toggle:not([hidden]){display:block;width:48px;height:48px}
+  html[data-sinjira-nav-ready] body.home-sinjira-only[data-sinjira-ux="v1"] .main-nav.open{
+    display:flex;position:absolute;top:calc(100% + 1px);left:0;right:0;width:auto;
+    max-height:calc(100vh - 74px);max-height:calc(100dvh - 74px);
+    overflow-y:auto;overscroll-behavior:contain;padding:12px 14px;background:#0a1020
+  }
+  html:not([data-sinjira-nav-ready]) body.home-sinjira-only[data-sinjira-ux="v1"] .site-header{position:relative}
+  html:not([data-sinjira-nav-ready]) body.home-sinjira-only[data-sinjira-ux="v1"] .nav-shell{grid-template-columns:minmax(0,1fr);padding-block:12px}
+  html:not([data-sinjira-nav-ready]) body.home-sinjira-only[data-sinjira-ux="v1"] .menu-toggle{display:none}
+  html:not([data-sinjira-nav-ready]) body.home-sinjira-only[data-sinjira-ux="v1"] .main-nav{
+    display:flex;position:static;grid-column:1/-1;width:100%;max-height:none;
+    overflow:visible;padding:8px 0 2px;background:transparent;box-shadow:none;border-bottom:0
+  }
+}

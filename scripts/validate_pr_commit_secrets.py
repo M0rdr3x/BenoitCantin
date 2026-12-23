@@ -71,6 +71,8 @@ def snapshot_findings(repo: Path, commit: str, path: str) -> list[str]:
     name = PurePosixPath(path)
     mandatory = (name.suffix.lower() in secrets.MANDATORY_TEXT_EXTENSIONS
                  or name.name in secrets.MANDATORY_TEXT_NAMES)
+    if secrets.filename_contains_secret(path):
+        return ["Nom ou chemin de fichier contenant un secret potentiel"]
     place = f"{commit[:12]}:{path}"
     if secrets.is_forbidden_env_file(Path(path)):
         return [place + ": fichier .env réel présent dans un commit"]
@@ -143,8 +145,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         commits, files, issues = inspect_range(ROOT, args.base, args.head)
-    except (ValueError, OSError, UnicodeError) as error:
-        print("FAIL: historique non entièrement inspecté:", str(error))
+    except (ValueError, OSError, UnicodeError, subprocess.SubprocessError):
+        print("FAIL: historique non entièrement inspecté; détails masqués.")
         return 1
     if issues:
         # A filename itself may contain a credential or terminal-control text.
