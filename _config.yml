@@ -22,6 +22,10 @@ include:
   - "projets/projet-nova/official/reference/programme.md"
   - "projets/projet-nova/official/reference/statuts.md"
   - "projets/sinjira/codex/index.html"
+  # Jekyll 3 utilise les noms de fichiers pour include en sous-répertoire.
+  # Le validateur CI refuse toute collision de nom ou de préfixe ailleurs.
+  - "Questionnaire_Registre_des_Consciences_Fans.pdf"
+  - "Questionnaire_SINJIRA_Registre_des_Consciences.pdf"
   # Liste positive des JSON d'interface autorisés par le générateur _site.
   - "projets/projet-nova/data/actualites.json"
   - "projets/projet-nova/data/boussole-electorale-v1.json"
@@ -127,6 +131,9 @@ exclude:
   - "projets/projet-nova/UPLOAD_GITHUB.md"
   - "projets/projet-nova/VERIFICATION_AVANT_PUBLICATION.md"
   - "projets/projet-nova/*.txt"
+  # Refuser par défaut les nouveaux documents SINJIRA dans le rendu de secours.
+  # La démo et le roman intégral ne sont pas autorisés ici.
+  - "projets/sinjira/documents/*"
   - "projets/sinjira/codex/livre-i-delivery-contract.json"
   - "projets/sinjira/romans/livre-1-release.json"
   - "projets/sinjira/romans/roman-4-release.json"

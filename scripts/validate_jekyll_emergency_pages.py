@@ -11,6 +11,7 @@ import argparse
 from pathlib import Path
 import re
 import tempfile
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +38,22 @@ BLOCKED = (
     "projets/sinjira/codex/livre-i-delivery-contract.json",
     "projets/sinjira/romans/livre-1-release.json",
 )
+SINJIRA_DOCUMENTS_PREFIX = "projets/sinjira/documents/"
+SINJIRA_PUBLIC_DOCUMENTS = frozenset({
+    SINJIRA_DOCUMENTS_PREFIX + "Questionnaire_Registre_des_Consciences_Fans.pdf",
+    SINJIRA_DOCUMENTS_PREFIX + "Questionnaire_SINJIRA_Registre_des_Consciences.pdf",
+})
+SINJIRA_DOCUMENT_BASENAMES = frozenset(Path(p).name for p in SINJIRA_PUBLIC_DOCUMENTS)
+
+def document_name_collisions(paths) -> list[str]:
+    return sorted({
+        p for p in paths
+        if p not in SINJIRA_PUBLIC_DOCUMENTS
+        and any(Path(p).name.startswith(name) for name in SINJIRA_DOCUMENT_BASENAMES)
+    })
+
 REQUIRED = (
+    *sorted(SINJIRA_PUBLIC_DOCUMENTS),
     "index.html",
     "404.html",
     "CNAME",
@@ -99,6 +115,10 @@ def validate(root: Path, require_all: bool = True) -> list[str]:
             continue
         if not candidate.is_file():
             continue
+        if document_name_collisions((rel,)):
+            errors.append("Collision de nom de document SINJIRA : " + rel)
+        if rel.startswith(SINJIRA_DOCUMENTS_PREFIX) and rel not in SINJIRA_PUBLIC_DOCUMENTS:
+            errors.append("Document SINJIRA non approuvé publié : " + rel)
         if candidate.suffix.lower() in BLOCKED_EXTS:
             errors.append("Extension technique publiée : " + rel)
         if any(rel.startswith(prefix) for prefix in BLOCKED_DIRS) or (
@@ -167,6 +187,24 @@ def validate_source() -> list[str]:
                 stripped = line.strip()
                 if stripped.startswith('- "projets/projet-nova/data/') and stripped.endswith('.json"'):
                     included.add(stripped[3:-1])
+            # Jekyll 3 matches include against the entry basename in nested directories.
+            docs_included = {line.strip()[3:-1] for line in include_text.splitlines()
+                             if line.strip().startswith('- "Questionnaire_')
+                             and line.strip().endswith('"')}
+            docs_expected = {p.as_posix() for p in module.SINJIRA_PUBLIC_DOCUMENTS}
+            if docs_included != SINJIRA_DOCUMENT_BASENAMES or docs_expected != SINJIRA_PUBLIC_DOCUMENTS:
+                errors.append("Allowlist documents SINJIRA incohérente entre Jekyll et builder")
+            # A basename include can override exclusions elsewhere: reject any
+            # colliding tracked path, including prefix matches, before building.
+            try:
+                tracked = subprocess.check_output(
+                    ["git", "ls-files", "-z"], cwd=ROOT
+                ).decode("utf-8", errors="strict").split("\0")
+            except (OSError, subprocess.CalledProcessError, UnicodeError):
+                errors.append("Inventaire Git indisponible : collisions non vérifiables")
+            else:
+                for collision in document_name_collisions(tracked):
+                    errors.append("Collision de nom de document SINJIRA dans Git : " + collision)
             if included != expected:
                 for item in sorted(expected - included):
                     errors.append("JSON NOVA public non explicitement inclus : " + item)
@@ -179,6 +217,7 @@ def validate_source() -> list[str]:
         "- \"**/*.csv\"", "- \"**/*.ts\"", "- \"**/*.tsx\"",
         "- \"**/*.py\"", "- \"**/*.toml\"",
         '- "projets/projet-nova/data/*"',
+        '- "projets/sinjira/documents/*"',
         '- "projets/projet-nova/data/plan-acquisition-donnees-g0-sante.json"',
         "- \".well-known/security.txt\"",
         '- "projets/projet-nova/data/diagnostic-g0-sante-premiere-ligne-2025.json"',
@@ -225,6 +264,29 @@ def self_test() -> None:
 
         # Une redirection de dossier, même cassée, n'est pas un fichier au
         # sens de Path.is_file(). Le contrôle ne doit pas l'ignorer.
+        for name in SINJIRA_PUBLIC_DOCUMENTS:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic", "utf-8")
+        assert validate(root, require_all=False) == [], "Questionnaire approuvé refusé"
+        for name in ("demo-roman-01.pdf", "roman-integral.pdf", "nested/notes.txt"):
+            path = root / (SINJIRA_DOCUMENTS_PREFIX + name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic", "utf-8")
+            assert ("Document SINJIRA non approuvé publié : " + SINJIRA_DOCUMENTS_PREFIX + name
+                    in validate(root, require_all=False)), name
+            path.unlink()
+
+        for name in SINJIRA_DOCUMENT_BASENAMES:
+            for collision in ("collision-fixture/" + name, "collision-fixture/" + name + ".bak"):
+                assert document_name_collisions((collision,)) == [collision]
+                path = root / collision
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("synthetic", "utf-8")
+                assert "Collision de nom de document SINJIRA : " + collision in validate(root, require_all=False)
+                path.unlink()
+        assert not document_name_collisions(SINJIRA_PUBLIC_DOCUMENTS)
+
         nested = root / "private-temp"
         nested.mkdir()
         (nested / "secret.txt").write_text("synthetic", "utf-8")
