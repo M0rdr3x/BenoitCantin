@@ -45,10 +45,13 @@ jobs:
         run: python3 scripts/validate_jekyll_emergency_pages.py --output _jekyll_emergency_site
 
       - name: Contrôler la prochaine bascule Pages sur l'artefact isolé
+        env:
+          SINJIRA_RELEASE_SHA: ${{ github.sha }}
         run: |
           python3 scripts/build_netlify_public.py --check --security-containment
           python3 scripts/build_netlify_public.py --output _site --security-containment
           test -f _site/.nojekyll
+          python3 -c 'import json, os; from pathlib import Path; actual = json.loads(Path("_site/.well-known/release.json").read_text(encoding="utf-8")); expected = {"schema_version": 1, "source_sha": os.environ["GITHUB_SHA"], "context": "production"}; raise SystemExit(0 if actual == expected else "Marqueur de publication non conforme")'
           test ! -e _site/supabase
           test ! -e _site/scripts
           test ! -e _site/tests
