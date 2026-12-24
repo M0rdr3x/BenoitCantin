@@ -516,6 +516,44 @@ def test_home_partial_stylesheet_failure(browser):
         finally:
             context.close()
 
+def test_home_native_navigation_without_styles(browser):
+    """Le HTML natif doit permettre le retour à la ligne sans CSS."""
+    for js_enabled in (False, True):
+        context = browser.new_context(
+            java_script_enabled=js_enabled, service_workers="block", locale="fr-CA",
+            reduced_motion="reduce", viewport={"width": 390, "height": 760},
+        )
+        try:
+            context.route("**/*", lambda route: route.abort()
+                          if route.request.resource_type == "stylesheet" else route.continue_())
+            page = context.new_page()
+            response = page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
+            verify(response is not None and response.ok, "accueil sans CSS inaccessible")
+            nav = page.locator("[data-main-nav]")
+            for width in (240, 320, 390):
+                page.set_viewport_size({"width": width, "height": 760})
+                verify(nav.is_visible(), f"navigation native absente à {width}px")
+                verify(tuple(nav.locator("a").evaluate_all(
+                    "(links) => links.map(a => new URL(a.href).pathname)"
+                )) == NAV_PATHS, "liens natifs incomplets")
+                bounds = nav.evaluate("""nav => ({
+                    display: getComputedStyle(nav).display,
+                    links: [...nav.querySelectorAll('a')].map(a => ({
+                        visible: a.getClientRects().length > 0,
+                        fits: [...a.getClientRects()].every(r =>
+                            r.left >= -2 && r.right <= innerWidth + 2)
+                    }))
+                })""")
+                verify(bounds["display"] == "block" and
+                       all(link["visible"] and link["fits"] for link in bounds["links"]),
+                       f"navigation native hors écran à {width}px, JS={js_enabled}: {bounds}")
+                if width == 390:
+                    verify(not geometry(page)["overflow"],
+                           f"document sans CSS hors écran à {width}px, JS={js_enabled}")
+        finally:
+            context.close()
+
+
 def test_home_session_intent(browser):
     """Aucune personnalisation pendant la lecture; module fictif, sans compte réel."""
     context = browser.new_context(
@@ -676,6 +714,7 @@ def run():
             test_without_javascript(browser)
             test_public_navigation_fallback(browser)
             test_home_partial_stylesheet_failure(browser)
+            test_home_native_navigation_without_styles(browser)
             test_home_session_intent(browser)
             test_home_session_visibility(browser)
             test_touch_tablet_rendering(browser)
