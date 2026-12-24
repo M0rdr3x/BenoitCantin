@@ -4,7 +4,11 @@
 Vérifie l'ergonomie PC/mobile, le logo officiel, le menu au clavier,
 et le repli de la navigation lorsque JavaScript est désactivé.
 """
+import faulthandler
 import os
+import re
+from contextlib import contextmanager
+from time import monotonic
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -516,6 +520,90 @@ def test_home_partial_stylesheet_failure(browser):
         finally:
             context.close()
 
+def test_home_native_navigation_without_styles(browser):
+    """Le HTML natif doit permettre le retour à la ligne sans CSS."""
+    for js_enabled in (False, True):
+        context = browser.new_context(
+            java_script_enabled=js_enabled, service_workers="block", locale="fr-CA",
+            reduced_motion="reduce", viewport={"width": 390, "height": 760},
+        )
+        try:
+            # Ne pas intercepter les scripts, images ou documents : le
+            # routage global peut bloquer le pilote Firefox. Toutes les URL
+            # de feuilles CSS restent interceptées, y compris avec version.
+            blocked_css = set()
+            failed_css = set()
+            responded_css = set()
+            css_pattern = re.compile(r"\.css(?:[?#].*)?$", re.IGNORECASE)
+
+            def block_css(route):
+                blocked_css.add(route.request.url)
+                route.abort()
+
+            context.route(css_pattern, block_css)
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} page.create", flush=True)
+            page = context.new_page()
+
+            def record_failure(request):
+                if css_pattern.search(request.url):
+                    failed_css.add(request.url)
+
+            def record_response(response):
+                if css_pattern.search(response.url):
+                    responded_css.add(response.url)
+
+            page.on("requestfailed", record_failure)
+            page.on("response", record_response)
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} navigate", flush=True)
+            response = page.goto(BASE, wait_until="load", timeout=30_000)
+            verify(response is not None and response.ok, "accueil sans CSS inaccessible")
+            # La présence de link.sheet ne démontre pas un chargement réussi.
+            # Exiger l'échec réseau réel de chaque URL versionnée et l'absence
+            # de réponse CSS. Vérifier également les règles CSS accessibles.
+            sheets = page.locator('link[rel~="stylesheet"]').evaluate_all(
+                """links => links.map(link => {
+                    let rules = null;
+                    try { rules = link.sheet ? link.sheet.cssRules.length : 0; }
+                    catch (error) { /* CSSOM inaccessible : preuve réseau requise. */ }
+                    return {url: link.href, sheetPresent: !!link.sheet, rules};
+                })"""
+            )
+            expected = {sheet["url"] for sheet in sheets}
+            verify(len(expected) >= 7 and expected <= blocked_css and
+                   expected <= failed_css and not responded_css and
+                   all(sheet["rules"] in (None, 0) for sheet in sheets),
+                   f"simulation CSS incomplète, JS={js_enabled}: {sheets}, "
+                   f"bloquées={sorted(blocked_css)}, échecs={sorted(failed_css)}, "
+                   f"réponses={sorted(responded_css)}")
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} blocked={len(blocked_css)} "
+                  f"failed={len(failed_css)}", flush=True)
+            nav = page.locator("[data-main-nav]")
+            for width in (240, 320, 390):
+                print(f"[{BROWSER}] native CSS: JS={js_enabled} width={width}", flush=True)
+                page.set_viewport_size({"width": width, "height": 760})
+                verify(nav.is_visible(), f"navigation native absente à {width}px")
+                verify(tuple(nav.locator("a").evaluate_all(
+                    "(links) => links.map(a => new URL(a.href).pathname)"
+                )) == NAV_PATHS, "liens natifs incomplets")
+                bounds = nav.evaluate("""nav => ({
+                    display: getComputedStyle(nav).display,
+                    links: [...nav.querySelectorAll('a')].map(a => ({
+                        visible: a.getClientRects().length > 0,
+                        fits: [...a.getClientRects()].every(r =>
+                            r.left >= -2 && r.right <= innerWidth + 2)
+                    }))
+                })""")
+                verify(bounds["display"] == "block" and
+                       all(link["visible"] and link["fits"] for link in bounds["links"]),
+                       f"navigation native hors écran à {width}px, JS={js_enabled}: {bounds}")
+                if width == 390:
+                    verify(not geometry(page)["overflow"],
+                           f"document sans CSS hors écran à {width}px, JS={js_enabled}")
+        finally:
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} context.close", flush=True)
+            context.close()
+
+
 def test_home_session_intent(browser):
     """Aucune personnalisation pendant la lecture; module fictif, sans compte réel."""
     context = browser.new_context(
@@ -653,34 +741,74 @@ def test_touch_tablet_rendering(browser):
         context.close()
 
 
+@contextmanager
+def diagnostic_stage(name):
+    """Journal immédiat et garde anti-blocage CI, sans ignorer les échecs."""
+    start = monotonic()
+    print(f"[{BROWSER}] START {name}", flush=True)
+    # Les délais Playwright restent inchangés. Si le pilote ne répond plus,
+    # produire la pile Python et terminer en échec plutôt que rester bloqué.
+    ci = os.environ.get("CI", "").lower() == "true"
+    if ci:
+        faulthandler.dump_traceback_later(240, exit=True)
+    try:
+        yield
+    except BaseException:
+        print(f"[{BROWSER}] FAIL {name} ({monotonic() - start:.1f}s)", flush=True)
+        raise
+    else:
+        print(f"[{BROWSER}] OK {name} ({monotonic() - start:.1f}s)", flush=True)
+    finally:
+        if ci:
+            faulthandler.cancel_dump_traceback_later()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
            "la recette responsive ne doit tester que le site local")
     with sync_playwright() as playwright:
-        browser = getattr(playwright, BROWSER).launch()
+        with diagnostic_stage("browser.launch"):
+            browser = getattr(playwright, BROWSER).launch()
         try:
-            context = browser.new_context(
-                locale="fr-CA", viewport={"width": 390, "height": 760},
-                reduced_motion="reduce", service_workers="block",
-            )
+            with diagnostic_stage("home.context.create"):
+                context = browser.new_context(
+                    locale="fr-CA", viewport={"width": 390, "height": 760},
+                    reduced_motion="reduce", service_workers="block",
+                )
             try:
-                page = context.new_page()
-                test_home(page)
-                test_short_mobile_menu(page)
+                with diagnostic_stage("home.page.create"):
+                    page = context.new_page()
+                with diagnostic_stage("test_home"):
+                    test_home(page)
+                with diagnostic_stage("test_short_mobile_menu"):
+                    test_short_mobile_menu(page)
             finally:
-                context.close()
-            test_install_offer(browser)
-            test_early_install_prompt(browser)
-            test_responsive_images(browser)
-            test_without_javascript(browser)
-            test_public_navigation_fallback(browser)
-            test_home_partial_stylesheet_failure(browser)
-            test_home_session_intent(browser)
-            test_home_session_visibility(browser)
-            test_touch_tablet_rendering(browser)
+                with diagnostic_stage("home.context.close"):
+                    context.close()
+            with diagnostic_stage("test_install_offer"):
+                test_install_offer(browser)
+            with diagnostic_stage("test_early_install_prompt"):
+                test_early_install_prompt(browser)
+            with diagnostic_stage("test_responsive_images"):
+                test_responsive_images(browser)
+            with diagnostic_stage("test_without_javascript"):
+                test_without_javascript(browser)
+            with diagnostic_stage("test_public_navigation_fallback"):
+                test_public_navigation_fallback(browser)
+            with diagnostic_stage("test_home_partial_stylesheet_failure"):
+                test_home_partial_stylesheet_failure(browser)
+            with diagnostic_stage("test_home_native_navigation_without_styles"):
+                test_home_native_navigation_without_styles(browser)
+            with diagnostic_stage("test_home_session_intent"):
+                test_home_session_intent(browser)
+            with diagnostic_stage("test_home_session_visibility"):
+                test_home_session_visibility(browser)
+            with diagnostic_stage("test_touch_tablet_rendering"):
+                test_touch_tablet_rendering(browser)
         finally:
-            browser.close()
+            with diagnostic_stage("browser.close"):
+                browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")
 
 
