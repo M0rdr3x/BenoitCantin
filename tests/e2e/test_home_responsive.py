@@ -6,6 +6,7 @@ et le repli de la navigation lorsque JavaScript est désactivé.
 """
 import faulthandler
 import os
+import re
 from contextlib import contextmanager
 from time import monotonic
 from urllib.parse import urlparse
@@ -527,13 +528,33 @@ def test_home_native_navigation_without_styles(browser):
             reduced_motion="reduce", viewport={"width": 390, "height": 760},
         )
         try:
-            context.route("**/*", lambda route: route.abort()
-                          if route.request.resource_type == "stylesheet" else route.continue_())
+            # Ne pas intercepter les scripts, images ou documents : le
+            # routage global peut bloquer le pilote Firefox. Toutes les URL
+            # de feuilles CSS restent interceptées, y compris avec version.
+            blocked_css = set()
+
+            def block_css(route):
+                blocked_css.add(urlparse(route.request.url).path)
+                route.abort()
+
+            context.route(re.compile(r"\.css(?:[?#].*)?$", re.IGNORECASE), block_css)
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} page.create", flush=True)
             page = context.new_page()
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} navigate", flush=True)
             response = page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
             verify(response is not None and response.ok, "accueil sans CSS inaccessible")
+            # Empêcher un faux succès si le filtre ne bloque pas réellement
+            # les feuilles référencées dans le HTML.
+            sheets = page.locator('link[rel~="stylesheet"]').evaluate_all(
+                "(links) => links.map(link => ({path: new URL(link.href).pathname, loaded: !!link.sheet}))"
+            )
+            verify(len(sheets) >= 7 and
+                   all(not sheet["loaded"] and sheet["path"] in blocked_css for sheet in sheets),
+                   f"simulation CSS incomplète, JS={js_enabled}: {sheets}, bloquées={sorted(blocked_css)}")
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} blocked={len(blocked_css)}", flush=True)
             nav = page.locator("[data-main-nav]")
             for width in (240, 320, 390):
+                print(f"[{BROWSER}] native CSS: JS={js_enabled} width={width}", flush=True)
                 page.set_viewport_size({"width": width, "height": 760})
                 verify(nav.is_visible(), f"navigation native absente à {width}px")
                 verify(tuple(nav.locator("a").evaluate_all(
@@ -554,6 +575,7 @@ def test_home_native_navigation_without_styles(browser):
                     verify(not geometry(page)["overflow"],
                            f"document sans CSS hors écran à {width}px, JS={js_enabled}")
         finally:
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} context.close", flush=True)
             context.close()
 
 
