@@ -532,26 +532,51 @@ def test_home_native_navigation_without_styles(browser):
             # routage global peut bloquer le pilote Firefox. Toutes les URL
             # de feuilles CSS restent interceptées, y compris avec version.
             blocked_css = set()
+            failed_css = set()
+            responded_css = set()
+            css_pattern = re.compile(r"\.css(?:[?#].*)?$", re.IGNORECASE)
 
             def block_css(route):
-                blocked_css.add(urlparse(route.request.url).path)
+                blocked_css.add(route.request.url)
                 route.abort()
 
-            context.route(re.compile(r"\.css(?:[?#].*)?$", re.IGNORECASE), block_css)
+            context.route(css_pattern, block_css)
             print(f"[{BROWSER}] native CSS: JS={js_enabled} page.create", flush=True)
             page = context.new_page()
+
+            def record_failure(request):
+                if css_pattern.search(request.url):
+                    failed_css.add(request.url)
+
+            def record_response(response):
+                if css_pattern.search(response.url):
+                    responded_css.add(response.url)
+
+            page.on("requestfailed", record_failure)
+            page.on("response", record_response)
             print(f"[{BROWSER}] native CSS: JS={js_enabled} navigate", flush=True)
-            response = page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
+            response = page.goto(BASE, wait_until="load", timeout=30_000)
             verify(response is not None and response.ok, "accueil sans CSS inaccessible")
-            # Empêcher un faux succès si le filtre ne bloque pas réellement
-            # les feuilles référencées dans le HTML.
+            # La présence de link.sheet ne démontre pas un chargement réussi.
+            # Exiger l'échec réseau réel de chaque URL versionnée et l'absence
+            # de réponse CSS. Vérifier également les règles CSS accessibles.
             sheets = page.locator('link[rel~="stylesheet"]').evaluate_all(
-                "(links) => links.map(link => ({path: new URL(link.href).pathname, loaded: !!link.sheet}))"
+                """links => links.map(link => {
+                    let rules = null;
+                    try { rules = link.sheet ? link.sheet.cssRules.length : 0; }
+                    catch (error) { /* CSSOM inaccessible : preuve réseau requise. */ }
+                    return {url: link.href, sheetPresent: !!link.sheet, rules};
+                })"""
             )
-            verify(len(sheets) >= 7 and
-                   all(not sheet["loaded"] and sheet["path"] in blocked_css for sheet in sheets),
-                   f"simulation CSS incomplète, JS={js_enabled}: {sheets}, bloquées={sorted(blocked_css)}")
-            print(f"[{BROWSER}] native CSS: JS={js_enabled} blocked={len(blocked_css)}", flush=True)
+            expected = {sheet["url"] for sheet in sheets}
+            verify(len(expected) >= 7 and expected <= blocked_css and
+                   expected <= failed_css and not responded_css and
+                   all(sheet["rules"] in (None, 0) for sheet in sheets),
+                   f"simulation CSS incomplète, JS={js_enabled}: {sheets}, "
+                   f"bloquées={sorted(blocked_css)}, échecs={sorted(failed_css)}, "
+                   f"réponses={sorted(responded_css)}")
+            print(f"[{BROWSER}] native CSS: JS={js_enabled} blocked={len(blocked_css)} "
+                  f"failed={len(failed_css)}", flush=True)
             nav = page.locator("[data-main-nav]")
             for width in (240, 320, 390):
                 print(f"[{BROWSER}] native CSS: JS={js_enabled} width={width}", flush=True)
