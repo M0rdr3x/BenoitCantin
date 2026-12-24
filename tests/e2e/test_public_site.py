@@ -1658,6 +1658,35 @@ def run() -> None:
                 const width = innerWidth;
                 return {
                   width, scrollWidth: root.scrollWidth,
+                  navigation: Object.fromEntries(
+                    ['.nav-shell', '.main-nav', '.main-nav .nav-cta', '[data-menu-toggle]'].map(selector => {
+                      const el = document.querySelector(selector);
+                      if (!el) return [selector, null];
+                      const style = getComputedStyle(el);
+                      const rect = el.getBoundingClientRect();
+                      return [selector, {
+                        display: style.display, position: style.position,
+                        flexWrap: style.flexWrap, flexDirection: style.flexDirection,
+                        width: style.width, minWidth: style.minWidth,
+                        maxWidth: style.maxWidth, gridTemplateColumns: style.gridTemplateColumns,
+                        left: Math.round(rect.left), right: Math.round(rect.right)
+                      }];
+                    })
+                  ),
+                  navReady: root.hasAttribute('data-sinjira-nav-ready'),
+                  homeLayout: document.body.classList.contains('home-sinjira-only'),
+                  uxV1: document.body.dataset.sinjiraUx === 'v1',
+                  stylesheets: [...document.querySelectorAll('link[rel="stylesheet"]')].flatMap(link => {
+                    const url = new URL(link.href, location.href);
+                    if (url.origin !== location.origin ||
+                        !['site', 'browser-compat-v24-4-22', 'ai-transparency', 'v19-pro',
+                          'home-v24-4-12', 'home-sinjira-only-v1', 'site-ux-sinjira-v1']
+                          .some(name => url.pathname === '/assets/css/' + name + '.css')) return [];
+                    const version = url.searchParams.get('v') || '';
+                    return [{path: url.pathname,
+                      version: /^[0-9.]{1,24}$/.test(version) ? version : null,
+                      loaded: Boolean(link.sheet)}];
+                  }).slice(0, 20),
                   offenders: [...document.querySelectorAll('body *')].filter(el => {
                     const r = el.getBoundingClientRect();
                     return r.width > 0 && (r.right > width + 2 || r.left < -2)
