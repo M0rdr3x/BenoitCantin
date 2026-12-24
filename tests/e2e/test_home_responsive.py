@@ -4,7 +4,10 @@
 Vérifie l'ergonomie PC/mobile, le logo officiel, le menu au clavier,
 et le repli de la navigation lorsque JavaScript est désactivé.
 """
+import faulthandler
 import os
+from contextlib import contextmanager
+from time import monotonic
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -691,35 +694,74 @@ def test_touch_tablet_rendering(browser):
         context.close()
 
 
+@contextmanager
+def diagnostic_stage(name):
+    """Journal immédiat et garde anti-blocage CI, sans ignorer les échecs."""
+    start = monotonic()
+    print(f"[{BROWSER}] START {name}", flush=True)
+    # Les délais Playwright restent inchangés. Si le pilote ne répond plus,
+    # produire la pile Python et terminer en échec plutôt que rester bloqué.
+    ci = os.environ.get("CI", "").lower() == "true"
+    if ci:
+        faulthandler.dump_traceback_later(240, exit=True)
+    try:
+        yield
+    except BaseException:
+        print(f"[{BROWSER}] FAIL {name} ({monotonic() - start:.1f}s)", flush=True)
+        raise
+    else:
+        print(f"[{BROWSER}] OK {name} ({monotonic() - start:.1f}s)", flush=True)
+    finally:
+        if ci:
+            faulthandler.cancel_dump_traceback_later()
+
+
 def run():
     verify(BROWSER in {"chromium", "firefox", "webkit"}, "navigateur inconnu")
     verify((urlparse(BASE).hostname or "") in {"localhost", "127.0.0.1"},
            "la recette responsive ne doit tester que le site local")
     with sync_playwright() as playwright:
-        browser = getattr(playwright, BROWSER).launch()
+        with diagnostic_stage("browser.launch"):
+            browser = getattr(playwright, BROWSER).launch()
         try:
-            context = browser.new_context(
-                locale="fr-CA", viewport={"width": 390, "height": 760},
-                reduced_motion="reduce", service_workers="block",
-            )
+            with diagnostic_stage("home.context.create"):
+                context = browser.new_context(
+                    locale="fr-CA", viewport={"width": 390, "height": 760},
+                    reduced_motion="reduce", service_workers="block",
+                )
             try:
-                page = context.new_page()
-                test_home(page)
-                test_short_mobile_menu(page)
+                with diagnostic_stage("home.page.create"):
+                    page = context.new_page()
+                with diagnostic_stage("test_home"):
+                    test_home(page)
+                with diagnostic_stage("test_short_mobile_menu"):
+                    test_short_mobile_menu(page)
             finally:
-                context.close()
-            test_install_offer(browser)
-            test_early_install_prompt(browser)
-            test_responsive_images(browser)
-            test_without_javascript(browser)
-            test_public_navigation_fallback(browser)
-            test_home_partial_stylesheet_failure(browser)
-            test_home_native_navigation_without_styles(browser)
-            test_home_session_intent(browser)
-            test_home_session_visibility(browser)
-            test_touch_tablet_rendering(browser)
+                with diagnostic_stage("home.context.close"):
+                    context.close()
+            with diagnostic_stage("test_install_offer"):
+                test_install_offer(browser)
+            with diagnostic_stage("test_early_install_prompt"):
+                test_early_install_prompt(browser)
+            with diagnostic_stage("test_responsive_images"):
+                test_responsive_images(browser)
+            with diagnostic_stage("test_without_javascript"):
+                test_without_javascript(browser)
+            with diagnostic_stage("test_public_navigation_fallback"):
+                test_public_navigation_fallback(browser)
+            with diagnostic_stage("test_home_partial_stylesheet_failure"):
+                test_home_partial_stylesheet_failure(browser)
+            with diagnostic_stage("test_home_native_navigation_without_styles"):
+                test_home_native_navigation_without_styles(browser)
+            with diagnostic_stage("test_home_session_intent"):
+                test_home_session_intent(browser)
+            with diagnostic_stage("test_home_session_visibility"):
+                test_home_session_visibility(browser)
+            with diagnostic_stage("test_touch_tablet_rendering"):
+                test_touch_tablet_rendering(browser)
         finally:
-            browser.close()
+            with diagnostic_stage("browser.close"):
+                browser.close()
     print(f"OK {BROWSER}: accueil SINJIRA, 8 largeurs, clavier, mobile et sans JS")
 
 
