@@ -91,7 +91,18 @@
         resize();window.requestAnimationFrame(resize);
       }, { passive: true });
       if (typeof ResizeObserver === 'function') {
-        var observer = new ResizeObserver(update);
+        // update() changes arrow visibility and thus the observed strip width.
+        // Defer layout writes outside the ResizeObserver delivery cycle and
+        // coalesce notifications into a single update per animation frame.
+        var observerFramePending = false;
+        var observer = new ResizeObserver(function () {
+          if (observerFramePending) return;
+          observerFramePending = true;
+          window.requestAnimationFrame(function () {
+            observerFramePending = false;
+            if (strip.isConnected) update();
+          });
+        });
         observer.observe(strip);
       }
       resize();
