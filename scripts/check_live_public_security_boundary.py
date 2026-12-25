@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contrôle en lecture seule des fichiers techniques sur le domaine public.
+"""Contrôle en lecture seule des fichiers techniques et documentaires sur le domaine public.
 
 N'inspecte aucun compte, n'envoie pas de formulaire, ne télécharge pas le corps
 des réponses : uniquement les codes HTTP de chemins fixes approuvés.
@@ -13,7 +13,7 @@ import urllib.request
 BASE = "https://www.benoitcantin.com"
 TIMEOUT_SECONDS = 8
 
-# Des chemins existants dans le dépôt, mais JAMAIS approuvés à la publication.
+# Des chemins techniques ou retirés, JAMAIS approuvés à la publication actuelle.
 FORBIDDEN = (
     "/supabase/config.toml",
     "/scripts/build_netlify_public.py",
@@ -27,12 +27,17 @@ FORBIDDEN = (
     "/.env",
     "/projets/projet-nova/official/versions/V316/README.md",
     "/projets/sinjira/codex/livre-i-delivery-contract.json",
+    # Ancienne édition retirée : ne jamais la réintroduire dans la publication.
+    "/projets/sinjira/documents/SINJIRA_Livre_01_La_Cendre_du_Jugement_DEMO.pdf",
 )
 EXPECTED_PUBLIC = (
     "/",
     "/.well-known/security.txt",
     "/projets/projet-nova/",
     "/projets/sinjira/",
+    # Seuls les deux questionnaires explicitement autorisés sont attendus ici.
+    "/projets/sinjira/documents/Questionnaire_Registre_des_Consciences_Fans.pdf",
+    "/projets/sinjira/documents/Questionnaire_SINJIRA_Registre_des_Consciences.pdf",
 )
 ALLOWED_DENIALS = frozenset((403, 404, 410))
 
@@ -74,17 +79,23 @@ def validate_statuses(statuses: dict[str, int]) -> list[str]:
         status = statuses.get(path)
         if status not in ALLOWED_DENIALS:
             # 200 : publication confirmée. 3xx, 5xx ou None : résultat à revoir.
-            errors.append(f"CHEMIN TECHNIQUE NON CONFINE : {path}, HTTP {status}")
+            errors.append(f"CHEMIN INTERDIT NON CONFINE : {path}, HTTP {status}")
     for path in EXPECTED_PUBLIC:
         status = statuses.get(path)
         if status != 200:
-            errors.append(f"PAGE PUBLIQUE INDISPONIBLE : {path}, HTTP {status}")
+            errors.append(f"ROUTE PUBLIQUE INDISPONIBLE : {path}, HTTP {status}")
     return errors
 
 
 def self_test() -> None:
     assert BASE == "https://www.benoitcantin.com"
-    assert len(FORBIDDEN) >= 10
+    assert len(FORBIDDEN) >= 13
+    assert len(EXPECTED_PUBLIC) >= 6
+    assert "/projets/sinjira/documents/SINJIRA_Livre_01_La_Cendre_du_Jugement_DEMO.pdf" in FORBIDDEN
+    assert all(path in EXPECTED_PUBLIC for path in (
+        "/projets/sinjira/documents/Questionnaire_Registre_des_Consciences_Fans.pdf",
+        "/projets/sinjira/documents/Questionnaire_SINJIRA_Registre_des_Consciences.pdf",
+    ))
     assert len(set(FORBIDDEN + EXPECTED_PUBLIC)) == len(FORBIDDEN + EXPECTED_PUBLIC)
     for path in FORBIDDEN + EXPECTED_PUBLIC:
         assert path.startswith("/") and not path.startswith("//")
@@ -94,17 +105,27 @@ def self_test() -> None:
     safe = {path: 404 for path in FORBIDDEN}
     safe.update({path: 200 for path in EXPECTED_PUBLIC})
     assert not validate_statuses(safe)
-    for status in (403, 404, 410):
-        attempt = {**safe, FORBIDDEN[0]: status}
-        assert not validate_statuses(attempt)
-    for status in (200, 206, 301, 302, 307, 308, 429, 500, None):
-        attempt = {**safe, FORBIDDEN[0]: status}
-        assert validate_statuses(attempt), f"Exposition {status} non détectée"
-    for status in (403, 404, 410, 500, None):
-        attempt = {**safe, EXPECTED_PUBLIC[0]: status}
-        assert validate_statuses(attempt), f"Panne publique {status} non détectée"
+    # Mutation de CHAQUE sentinelle, y compris les documents.
+    for path in FORBIDDEN:
+        for status in (403, 404, 410):
+            attempt = {**safe, path: status}
+            assert not validate_statuses(attempt)
+        for status in (200, 206, 301, 302, 307, 308, 429, 500, None):
+            attempt = {**safe, path: status}
+            assert any(path in error for error in validate_statuses(attempt)), (
+                f"Exposition {status} non détectée: {path}"
+            )
+        assert validate_statuses({key: value for key, value in safe.items() if key != path})
+    for path in EXPECTED_PUBLIC:
+        for status in (206, 301, 302, 403, 404, 410, 429, 500, None):
+            attempt = {**safe, path: status}
+            assert any(path in error for error in validate_statuses(attempt)), (
+                f"Panne publique {status} non détectée: {path}"
+            )
+        assert validate_statuses({key: value for key, value in safe.items() if key != path})
     assert not NoRedirect().redirect_request(None, None, 301, "", {}, "https://evil.example/")
-    print("OK frontière publique : 12 chemins privés, 4 pages publiques, refus des redirects et mutations HTTP.")
+    print(f"OK frontière publique : {len(FORBIDDEN)} chemins interdits, "
+          f"{len(EXPECTED_PUBLIC)} routes publiques, refus des redirects et mutations HTTP.")
 
 
 def check_live() -> int:
@@ -123,7 +144,8 @@ def check_live() -> int:
         print(error)
     if errors:
         return 1
-    print("OK : aucune des 12 routes techniques testées n'est accessible; 4 pages publiques disponibles.")
+    print(f"OK : {len(FORBIDDEN)} routes interdites inaccessibles; "
+          f"{len(EXPECTED_PUBLIC)} routes publiques disponibles.")
     return 0
 
 
