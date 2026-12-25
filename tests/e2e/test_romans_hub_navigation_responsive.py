@@ -6,6 +6,7 @@ import os
 from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright
+from isolated_supabase_api import install_isolated_supabase_api
 
 BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:4173/").rstrip("/") + "/"
 BROWSER_NAME = os.environ.get("BROWSER", "chromium").lower()
@@ -76,6 +77,34 @@ def check_lazy_comments(browser):
         context.close()
 
 
+def check_universe_resize(browser):
+    """Les changements de largeur ne doivent déclencher aucune erreur JS."""
+    context = browser.new_context(
+        locale="fr-CA", viewport={"width": 390, "height": 760},
+        has_touch=True, service_workers="block", reduced_motion="reduce",
+    )
+    try:
+        install_isolated_supabase_api(context)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(urljoin(BASE_URL, "projets/sinjira/romans/"),
+                  wait_until="load", timeout=30_000)
+        nav = page.locator("nav.universe-subnav")
+        nav.locator(".universe-scroll-button").first.wait_for(state="attached")
+        for width in (320, 390, 1440, 240, 768, 390, 320, 1440, 390):
+            page.set_viewport_size({"width": width, "height": 760})
+            page.evaluate("""() => new Promise(resolve =>
+                requestAnimationFrame(() => requestAnimationFrame(() =>
+                    requestAnimationFrame(resolve))))""")
+            check(nav.locator("a").count() >= 2, "rubriques perdues au redimensionnement")
+            check(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),
+                  f"débordement après redimensionnement à {width}px")
+            check(not errors, f"erreurs JavaScript après redimensionnement à {width}px : {errors}")
+    finally:
+        context.close()
+
+
 def main():
     check(BROWSER_NAME in ("chromium", "firefox", "webkit"), "navigateur non reconnu")
     with sync_playwright() as playwright:
@@ -134,6 +163,7 @@ def main():
                     context.close()
             check_posters(browser)
             check_lazy_comments(browser)
+            check_universe_resize(browser)
         finally:
             browser.close()
     print(f"OK {BROWSER_NAME}: sommaire Romans, 6 largeurs, clavier/tactile et sans JS")
