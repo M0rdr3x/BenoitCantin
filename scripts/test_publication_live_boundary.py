@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Protect the production leak monitor's HTTP-only, fail-closed contract.
 
-All fixtures are synthetic. No request is sent to a real website.
+HTTP fixtures are synthetic; the separate source check reads local HTML only.
+No request is sent to a real website.
 """
 from __future__ import annotations
 
 import importlib.util
+from html.parser import HTMLParser
 from pathlib import Path
 import unittest
 from urllib.error import HTTPError
@@ -246,6 +248,50 @@ class PublicationMonitorSecurityTests(unittest.TestCase):
             raise error
         opener.open = raise_http_error
         self.assertEqual(boundary.read_status(opener, REQUIRED_ROUTES[0]), (403, True))
+
+
+class PrivatePageHeadParser(HTMLParser):
+    """Read local HTML only; a meta policy is not an HTTP header."""
+    def __init__(self):
+        super().__init__()
+        self.in_head = False
+        self.events = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "head":
+            self.in_head = True
+        if not self.in_head:
+            return
+        values = dict(attrs)
+        if tag == "meta" and (values.get("name") or "").lower() == "referrer":
+            self.events.append(("referrer", (values.get("content") or "").lower()))
+        elif tag in ("script", "link", "img", "iframe", "base"):
+            self.events.append(("resource", tag))
+
+    def handle_endtag(self, tag):
+        if tag == "head":
+            self.in_head = False
+
+
+class PrivatePageReferrerSourceTests(unittest.TestCase):
+    def test_private_pages_declare_no_referrer_before_resources(self):
+        # Defence in depth for static hosting. This cannot satisfy
+        # validate_private_headers() or replace the HTTP security contract.
+        pages = (
+            "compte/connexion.html",
+            "admin/sinjira/index.html",
+            "app/index.html",
+            "histoire-de-vie/remise.html",
+        )
+        for path in pages:
+            with self.subTest(path=path):
+                parser = PrivatePageHeadParser()
+                parser.feed((ROOT / path).read_text(encoding="utf-8"))
+                parser.close()
+                policies = [value for kind, value in parser.events if kind == "referrer"]
+                self.assertEqual(policies, ["no-referrer"])
+                self.assertTrue(parser.events)
+                self.assertEqual(parser.events[0], ("referrer", "no-referrer"))
 
 
 if __name__ == "__main__":
