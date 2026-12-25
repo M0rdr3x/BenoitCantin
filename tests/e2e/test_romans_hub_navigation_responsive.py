@@ -121,6 +121,18 @@ def check_universe_resize(browser):
             })""")
             check(geometry["documentWidth"] <= geometry["viewport"] + 2,
                   f"débordement après redimensionnement à {width}px : {geometry}")
+            hero = page.locator(".sinjira-category-hero-grid").evaluate("""grid => ({
+                children: [...grid.children, ...grid.querySelectorAll('.sinjira-category-poster img')]
+                    .map(el => {
+                        const r = el.getBoundingClientRect();
+                        return {tag: el.tagName, left: r.left, right: r.right, width: r.width};
+                    }),
+                viewport: innerWidth
+            })""")
+            check(len(hero["children"]) >= 3 and all(
+                item["width"] > 0 and item["left"] >= -2 and
+                item["right"] <= hero["viewport"] + 2 for item in hero["children"]
+            ), f"présentation des romans hors écran à {width}px : {hero}")
             check(not errors, f"erreurs JavaScript après redimensionnement à {width}px : {errors}")
     finally:
         context.close()
