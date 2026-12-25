@@ -98,8 +98,29 @@ def check_universe_resize(browser):
                 requestAnimationFrame(() => requestAnimationFrame(() =>
                     requestAnimationFrame(resolve))))""")
             check(nav.locator("a").count() >= 2, "rubriques perdues au redimensionnement")
-            check(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),
-                  f"débordement après redimensionnement à {width}px")
+            geometry = page.evaluate("""() => ({
+                viewport: innerWidth,
+                documentWidth: document.documentElement.scrollWidth,
+                nav: (() => {
+                    const n = document.querySelector('nav.universe-subnav');
+                    const s = n.querySelector('.container');
+                    return {className: n.className, width: n.clientWidth,
+                            scrollWidth: n.scrollWidth, stripWidth: s.clientWidth,
+                            stripScrollWidth: s.scrollWidth};
+                })(),
+                candidates: [...document.querySelectorAll('body *')]
+                    .map(el => {
+                        const r = el.getBoundingClientRect();
+                        return {tag: el.tagName, id: el.id,
+                            cls: String(el.className).slice(0, 100),
+                            left: Math.round(r.left), right: Math.round(r.right),
+                            position: getComputedStyle(el).position};
+                    })
+                    .filter(r => r.right > innerWidth + 2 || r.left < -2)
+                    .sort((a,b) => b.right - a.right).slice(0, 20)
+            })""")
+            check(geometry["documentWidth"] <= geometry["viewport"] + 2,
+                  f"débordement après redimensionnement à {width}px : {geometry}")
             check(not errors, f"erreurs JavaScript après redimensionnement à {width}px : {errors}")
     finally:
         context.close()
