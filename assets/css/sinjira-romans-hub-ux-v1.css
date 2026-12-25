@@ -70,3 +70,23 @@ body[data-reader-page="novel"] .sinjira-romans-integral-status{margin-top:12px}
 @media(prefers-reduced-motion:reduce){
   body[data-reader-page="novel"] .sinjira-romans-jump-nav{scroll-behavior:auto}
 }
+
+/* Une piste 1fr conserve un minimum intrinsèque auto : à très petite
+ * largeur, le texte ou l'affiche peut agrandir la piste au-delà du viewport.
+ * Autoriser la réduction réelle, sans rogner ni masquer le contenu. */
+@media(max-width:980px){
+  body[data-reader-page="novel"] .sinjira-category-hero-grid{
+    grid-template-columns:minmax(0,1fr);
+  }
+  body[data-reader-page="novel"] .sinjira-category-hero-grid > *{
+    min-width:0;
+    max-width:100%;
+  }
+  body[data-reader-page="novel"] .sinjira-category-hero-grid > div{
+    overflow-wrap:anywhere;
+  }
+  body[data-reader-page="novel"] .sinjira-category-poster img{
+    max-width:100%;
+    box-sizing:border-box;
+  }
+}
