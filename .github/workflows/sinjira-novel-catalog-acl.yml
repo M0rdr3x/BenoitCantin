@@ -1,0 +1,39 @@
+name: SINJIRA — contrat ACL catalogue des romans
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
+      - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
+      - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
+      - '.github/workflows/sinjira-novel-catalog-acl.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
+      - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
+      - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
+      - '.github/workflows/sinjira-novel-catalog-acl.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    name: Contrat SQL sur PostgreSQL local et données fictives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout sans identifiants persistants
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Démarrer PostgreSQL local
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres psql -X -h /var/run/postgresql -d postgres -Atc 'SHOW server_version'
+          sudo -u postgres createdb -h /var/run/postgresql sinjira_catalog_acl_test
+      - name: Tester les rôles, les projections et la RLS sans production
+        run: |
+          set -euo pipefail
+          sudo -u postgres psql -X -h /var/run/postgresql -d sinjira_catalog_acl_test \
+            -v ON_ERROR_STOP=1 -f scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql
