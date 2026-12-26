@@ -438,3 +438,43 @@ Le workflow `sinjira-novel-catalog-acl.yml` ne possède aucun secret production.
 Une recette locale réussie ne remplace ni l'inventaire exhaustif des consommateurs,
 ni les tests PostgREST réels, ni la migration approuvée et son inscription au ledger.
 Le candidat ne modifie aucun statut de publication ni aucun document.
+
+### Application ciblée effective — 25 décembre 2026 (Québec)
+
+Autorisation explicite de la personne responsable limitée aux privilèges du
+catalogue. Prévol immédiat : 6 droits SELECT privés excessifs, 36 droits
+catalogue, 2 SELECT table, 0 rôle client en écriture, 3 droits serveur,
+21 colonnes, RLS active. Aucun verrou de relation observé lors du prévol.
+Le lot SQL atomique, blob Git `f21591a0a4be093ded717e76f3c1cbeb92535290`,
+a été appliqué seul par le service de migrations de Supabase, sans modifier
+le stockage ni le statut du roman. Version distante effectivement attribuée :
+`20261226032452 sinjira_novel_catalog_acl_column_boundary` (UTC).
+L'historique SQL distant contient une seule instruction, identique au candidat
+versionné après trim des espaces de bord. Aucune valeur privée publiée.
+
+Postconditions réelles : 0 droits SELECT privés, 36 droits catalogue,
+0 SELECT table, 0 rôle client écriture, 3 droits serveur, 21 colonnes,
+RLS active, verdict READY_FOR_REVIEW. Une ligne roman prête en stockage
+privé avant/après, aucune ligne liée à un bucket public. Les essais SQL sous
+anon et authenticated conservent la visibilité du Livre I, refusent les trois
+colonnes privées et SELECT *, et autorisent les 18 colonnes publiques.
+service_role conserve l'accès aux trois colonnes privées.
+Recette versionnée : `scripts/sql/sinjira_novel_catalog_acl_verify_roles_read_only.sql`.
+Elle ne retourne aucune valeur privée, ne crée aucune URL et ne modifie
+aucune donnée persistante. Les essais JWT/PostgREST de bout en bout restent
+distincts. L'Edge get-novel-file-url n'a pas été déployée.
+
+**Réconciliation du ledger : BLOQUÉE pour le déploiement générique.**
+Avant cette migration, l'historique distant contenait 198 versions,
+dont les 186 entrées du ledger et 12 entrées supplémentaires. Après
+application ciblée : 199 versions, dont 13 non inscrites au ledger canonique.
+La version ci-dessus est enregistrée ici comme preuve ciblée, pas comme
+autorisation d'appliquer le lot général. Ne pas simplement ajouter le nouveau
+timestamp au ledger : le builder actuel utilise un cutoff chronologique et
+des migrations futures revues antérieures à ce timestamp restent en attente
+ou portent une version distante différente. Réconcilier les 12 versions
+préexistantes, les correspondances du lot revu et la logique du workspace
+par une PR dédiée, avec vérification des sources réelles et tests.
+Ne pas utiliser migration repair, db push global ou réappliquer le candidat
+pour contourner cette divergence. La correction des privilèges est effective,
+mais la qualification API et la réconciliation canonique restent ouvertes.
