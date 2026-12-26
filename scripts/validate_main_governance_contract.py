@@ -137,6 +137,7 @@ def validate_contract_workflow(text):
         '.github/workflows/main-governance.yml',
         '.github/workflows/main-governance-contract.yml',
         'scripts/validate_main_governance_contract.py',
+        'scripts/validate_native_main_preflight.py',
     ):
         require(errors, text.count(f"      - '{path}'") >= 2, f'workflow contrat: {path} doit déclencher PR et push main')
 
@@ -164,6 +165,18 @@ def validate_contract_workflow(text):
         action_targets(text) == [checkout, setup_python],
         'workflow contrat: seules checkout et setup-python sont autorisées comme actions réutilisables',
     )
+    # Le nouveau prévol doit rester un vrai step exécuté, sans filtre ni
+    # commande de remplacement. Vérifier le bloc complet, pas un commentaire.
+    preflight_step = (
+        '      - name: Auto-tester le prévol de protection native\n'
+        '        run: |\n'
+        '          python3 scripts/validate_native_main_preflight.py --self-test\n'
+        '          python3 -O scripts/validate_native_main_preflight.py --self-test'
+    )
+    # Le step est volontairement canonique, en fin de workflow.
+    require(errors, text.rstrip().endswith('\n' + preflight_step)
+            and text.count('      - name: Auto-tester le prévol de protection native\n') == 1,
+            'workflow contrat: step prévol natif normal et optimisé absent, conditionnel ou modifié')
     validate_common_local_ci(errors, text, 'workflow contrat gouvernance main')
     return errors
 
@@ -208,6 +221,13 @@ def run_self_tests(governance, readme, contract):
             raise SystemExit(f'ERREUR auto-test principes obligatoires: mutation non détectée: {name}')
 
     contract_cases = {
+        'déclencheur prévol retiré PR': contract.replace("      - 'scripts/validate_native_main_preflight.py'\n", '', 1),
+        'déclencheur prévol retiré push': contract[:contract.rfind("      - 'scripts/validate_native_main_preflight.py'\n")] + contract[contract.rfind("      - 'scripts/validate_native_main_preflight.py'\n"):].replace("      - 'scripts/validate_native_main_preflight.py'\n", '', 1),
+        'prévol optimisé retiré': contract.replace('          python3 -O scripts/validate_native_main_preflight.py --self-test\n', '', 1),
+        'prévol normal retiré': contract.replace('          python3 scripts/validate_native_main_preflight.py --self-test\n', '', 1),
+        'prévol désactivé': contract.replace('      - name: Auto-tester le prévol de protection native\n', '      - name: Auto-tester le prévol de protection native\n        if: false\n', 1),
+        'prévol échec masqué': contract.replace('          python3 -O scripts/validate_native_main_preflight.py --self-test', '          python3 -O scripts/validate_native_main_preflight.py --self-test || true', 1),
+        'prévol commenté': contract.replace('      - name: Auto-tester le prévol de protection native\n', '      # - name: Auto-tester le prévol de protection native\n', 1),
         'runner mobile contrat': contract.replace(f'runs-on: {RUNNER}', 'runs-on: ubuntu-latest', 1),
         'timeout contrat retiré': contract.replace(f'    timeout-minutes: {TIMEOUT_MINUTES}\n', '', 1),
         'checkout mobile': contract.replace(f'actions/checkout@{CHECKOUT_SHA}', 'actions/checkout@v6', 1),
