@@ -72,7 +72,7 @@ test('V56 : les cinq commandes typographiques préservent la position et rafraî
     assert.ok(js.includes("'"+name+"').addEventListener('"+marker+"'"),name+' événement absent');
   }
   assert.equal((js.match(/updateReaderTypography\(\(\)=>/g)||[]).length,5);
-  assert.match(html,/sinjira-liseuse-v26\.js\?v=34\.11\.27\.1/);
+  assert.match(html,/sinjira-liseuse-v26\.js\?v=34\.11\.30\.1/);
 });
 
 test('état initial de la liseuse : réglages masqués et destination de lecture accessible',()=>{

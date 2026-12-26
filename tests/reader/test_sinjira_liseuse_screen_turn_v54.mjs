@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {planReaderScreenTurn} from '../../assets/js/sinjira-liseuse-screen-turn-v54.mjs';
+import {planReaderScreenTurn,readerKeyboardTurnDirection} from '../../assets/js/sinjira-liseuse-screen-turn-v54.mjs';
 
 const turn=(direction,top=0,height=3000,view=600,mode='texte')=>
   planReaderScreenTurn({direction,mode,scrollTop:top,scrollHeight:height,clientHeight:view});
@@ -58,4 +58,23 @@ test('contrat intégration : clavier limité au lecteur, reprise ratio V31 et s�
   assert.match(css,/\.reader-viewer:focus-visible/);
   assert.match(html,/glissez vers la gauche pour avancer/);
   assert.match(html,/vers la droite pour revenir en arrière/);
+});
+
+test('clavier : PDF agrandi, sélection et commandes explicites restent distincts',()=>{
+  const direction=(key,mode='page',scrollWidth=1500,clientWidth=500,hasSelection=false)=>
+    readerKeyboardTurnDirection({key,mode,scrollWidth,clientWidth,hasSelection});
+  for(const key of ['ArrowLeft','ArrowRight'])assert.equal(direction(key),0);
+  assert.equal(direction('ArrowLeft','page',508,500),-1);
+  assert.equal(direction('ArrowRight','page',509,500),0);
+  assert.equal(direction('ArrowRight','texte'),1);
+  assert.equal(direction('ArrowLeft','texte'),-1);
+  assert.equal(direction('PageDown'),1);
+  assert.equal(direction('PageUp'),-1);
+  for(const key of ['ArrowLeft','ArrowRight','PageUp','PageDown'])assert.equal(direction(key,'texte',500,500,true),0);
+  assert.equal(direction('Tab'),0);
+  assert.equal(direction('ArrowDown'),0);
+  const js=readFileSync(new URL('../../assets/js/sinjira-liseuse-v26.js',import.meta.url),'utf8');
+  assert.match(js,/event\.isComposing/);
+  assert.match(js,/readerKeyboardTurnDirection\(\{/);
+  assert.match(js,/hasSelection:!!window\.getSelection\(\)\?\.toString\(\)/);
 });
