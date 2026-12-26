@@ -17,6 +17,19 @@ for(const line of imports){
   body=body.replace(line,'');
 }
 const code=stripTypeScriptTypes(body);
+// Exercise the exact shared sources, with only the SDK boundary substituted.
+// Separate lexical scopes preserve each module's private bindings.
+function sharedModule(file, imported, names){
+  let content=readFileSync(new URL('../supabase/functions/_shared/'+file,import.meta.url),'utf8');
+  if(imported){
+    assert.equal(content.split(imported).length,2,'expected SDK import exactly once');
+    content=content.replace(imported,'');
+  }
+  content=content.replace(/^export (?=(?:async )?function |const )/gm,'');
+  return stripTypeScriptTypes('(()=>{'+content+'\nreturn {'+names.join(',')+'};})()');
+}
+const authCode=sharedModule('auth.ts',"import { createClient } from 'npm:@supabase/supabase-js@2.119.2';",['requiredUser','serviceClient']);
+const corsCode=sharedModule('cors.ts',null,['corsHeaders']);
 const goodNovel={slug:'fixture-novel',title:'Fixture',status:'published',product_id:'fixture-product',
   private_storage_bucket:'fixture-private',private_storage_path:'fixture.pdf',file_ready:true,
   page_count:2,file_version:'fixture',file_sha256:'0'.repeat(64),file_size_bytes:1024};
@@ -27,11 +40,19 @@ const fixtures={
   entitlement:ok({product_id:'fixture-product'}),product:ok({active:true}),
   bucket:ok({id:'fixture-private',public:false}),signed:ok({signedUrl:'https://example.invalid/fixture'}),
 };
-async function exercise(overrides={},request={}){
+async function exercise(overrides={},request={},integrated=false){
   const f={...fixtures,...overrides};
   const calls=[];
   let handler;
   const service={
+    auth:{
+      async getUser(token){
+        calls.push('getUser');
+        assert.equal(token,'fixture.header.signature');
+        if(f.authThrows)throw Error('synthetic provider failure');
+        return f.authResult??ok({user:{id:'fixture-user'}});
+      },
+    },
     from(table){
       calls.push(table);
       const keys={sinjira_novels:'novel',user_entitlements:'entitlement',products:'product'};
@@ -59,16 +80,37 @@ async function exercise(overrides={},request={}){
     async requiredUser(){calls.push('auth');if(f.unauthenticated)throw Error('AUTH_REQUIRED');return {id:'fixture-user'};},
     serviceClient(){calls.push('service');return service;},
   };
-  vm.runInNewContext(code,ctx,{timeout:1000});
+  if(integrated){
+    ctx.URL=URL;
+    ctx.console.warn=()=>{};
+    ctx.Deno.env={get(name){
+      return ({
+        SUPABASE_URL:'https://example.invalid',
+        SUPABASE_SERVICE_ROLE_KEY:'fixture',
+      })[name];
+    }};
+    ctx.createClient=(url,key,options)=>{
+      assert.equal(url,'https://example.invalid');
+      assert.equal(key,'fixture');
+      assert.equal(options.auth.persistSession,false);
+      assert.equal(options.auth.autoRefreshToken,false);
+      calls.push('sdk');
+      return service;
+    };
+    vm.createContext(ctx);
+    Object.assign(ctx,vm.runInContext(authCode,ctx,{timeout:1000}),
+      vm.runInContext(corsCode,ctx,{timeout:1000}));
+    vm.runInContext(code,ctx,{timeout:1000});
+  }else vm.runInNewContext(code,ctx,{timeout:1000});
   assert.equal(typeof handler,'function');
   const method=request.method??'POST';
-  const init={method};
+  const init={method,headers:request.headers};
   if(method==='POST')init.body=request.body??JSON.stringify({slug:'fixture-novel'});
-  const response=await handler(new Request('https://example.invalid/function',init));
-  const result=await response.json();
+  const response=await handler(new Request('https://example.invalid/functions/v1/get-novel-file-url',init));
+  const result=method==='OPTIONS'?await response.text():await response.json();
   assert.match(response.headers.get('Cache-Control')??'',/no-store/);
   assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
-  return {status:response.status,result,calls};
+  return {status:response.status,result,calls,headers:response.headers};
 }
 const cases=[
   ['anonymous', {unauthenticated:true},401,{},false],
@@ -109,3 +151,38 @@ for(const [name,overrides,status,request,sign] of cases){
     }
   });
 }
+
+const validHeader={Authorization:'Bearer fixture.header.signature'};
+for(const [name,headers,overrides,expected,authCalls] of [
+  ['no header',{}, {},401,0],
+  ['opaque credential',{Authorization:'Bearer opaque'}, {},401,0],
+  ['combined credentials',{Authorization:'Bearer fixture.header.signature, Bearer fixture.header.signature'}, {},401,0],
+  ['oversized token',{Authorization:'Bearer '+ 'a'.repeat(16384)+'.b.c'}, {},401,0],
+  ['provider rejection',validHeader,{authResult:fail({user:{id:'fixture-user'}})},401,1],
+  ['provider missing error field',validHeader,{authResult:{data:{user:{id:'fixture-user'}}}},401,1],
+  ['invalid identity',validHeader,{authResult:ok({user:{id:' fixture-user '}})},401,1],
+  ['provider exception',validHeader,{authThrows:true},401,1],
+  ['valid identity without entitlement',validHeader,{entitlement:ok(null)},403,1],
+  ['valid identity and entitlement',validHeader,{},200,1],
+]){
+  test('integrated auth: '+name,async()=>{
+    const r=await exercise(overrides,{headers},true);
+    assert.equal(r.status,expected);
+    assert.equal(r.calls.filter(x=>x==='getUser').length,authCalls);
+    assert.equal(r.calls.includes('sign'),expected===200);
+    assert.equal('url' in r.result,expected===200);
+    if(expected===401)assert.equal(r.calls.includes('sinjira_novels'),false);
+    if(expected===200)assert.ok(r.calls.indexOf('getUser')<r.calls.indexOf('sinjira_novels'));
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'),'https://www.benoitcantin.com');
+  });
+}
+test('integrated CORS preflight never accesses auth or storage',async()=>{
+  const r=await exercise({}, {method:'OPTIONS',headers:{Origin:'https://example.invalid'}},true);
+  assert.equal(r.status,200);
+  assert.equal(r.result,'ok');
+  assert.deepEqual(r.calls,[]);
+  assert.equal(r.headers.get('Access-Control-Allow-Origin'),'https://www.benoitcantin.com');
+  assert.equal(r.headers.get('Vary'),'Origin');
+  assert.equal(r.headers.get('X-Content-Type-Options'),'nosniff');
+  assert.equal(r.headers.get('Pragma'),'no-cache');
+});
