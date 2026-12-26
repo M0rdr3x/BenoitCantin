@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'projets/sinjira/jeux/fracture-du-reseau-mere'
@@ -84,6 +85,17 @@ def main():
     if 'noindex,follow' not in read(WEB).lower():
         errors.append('La page Mode Web suspendue doit rester noindex,follow tant que le lobby officiel est désactivé.')
 
+    # Les valeurs du tableau d'identités demeurent strictement inchangées.
+    table = re.search(r'<table class="fracture-rule-table compact">([\s\S]*?)</table>', rules)
+    expected = [(3,2,1),(4,3,1),(5,3,2),(6,4,2),(7,5,2),(8,5,3),(9,6,3),(10,7,3),(11,7,4),(12,8,4),(13,9,4),(14,9,5),(15,10,5),(16,11,5),(17,11,6),(18,12,6),(19,13,6),(20,13,7)]
+    actual = [tuple(map(int, row)) for row in re.findall(r'<tr><th scope="row">(\d+)</th><td>(\d+)</td><td>(\d+)</td></tr>', table.group(1) if table else '')]
+    if actual != expected:
+        errors.append('Répartition officielle des 18 configurations altérée.')
+    for marker in ('data-fracture-rules-ux="v1"', 'id="sommaire-regles" aria-label="Sommaire des règles"', 'tabindex="-1"', '<caption>Matériel nécessaire à la partie</caption>', 'fracture-rules-ux-v1.css?v=1.0.0', 'fracture-rules-ux-v1.js?v=1.0.0', 'data-fracture-print hidden'):
+        if marker not in rules:
+            errors.append('Ergonomie du manuel absente: '+marker)
+    if 'onclick=' in rules:
+        errors.append('Le manuel ne doit pas dépendre d’un gestionnaire inline.')
     # Les deux visuels WebP sont volontairement fortement optimisés pour le Web.
     # On vérifie qu'ils contiennent une charge utile réelle sans imposer une taille
     # artificiellement élevée qui pénaliserait la compression.
