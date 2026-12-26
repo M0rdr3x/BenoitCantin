@@ -537,3 +537,27 @@ les autres déploiements et analyser la cause; ne pas restaurer aveuglément
 des droits excessifs. Cette sonde ne prouve pas l'absence de changements
 transitoires ou concurrents entre les mesures et ne remplace pas les
 tests de bout en bout. Le ledger générique reste bloqué.
+
+### Réconciliation du module En direct — 26 décembre 2026
+
+Les huit migrations V25 En direct du lot revu (20260908120000 à
+20260908150000) ont été examinées. La sonde en lecture seule
+`scripts/sql/sinjira_live_social_schema_reconciliation_read_only.sql`
+confirme l'absence des cinq tables attendues, des fonctions préfixées
+social_live_ et du garde de contenu nommé, des quatre politiques Realtime
+ciblées et des deux contraintes réseau acceptant live. Ces constats ne
+prouvent pas l'absence de toutes les modifications indirectes.
+
+Le lot local de 19 migrations a maintenant fait l'objet d'un premier
+classement : six correspondances SQL exactes à ne pas rejouer, une migration
+de repères lecteur dont les effets principaux existent sous d'autres versions,
+et douze entrées dont les objets ou corrections attendus sont absents ou
+incomplets (huit En direct, position de lecture, Voyage, MAINTAIN, coffre).
+Ce classement ne constitue pas un ledger réconcilié ni un ordre de déploiement.
+Conserver En direct non qualifié en production jusqu'à recette du lot
+dépendant, incluant modération, séparation des cohortes, invitations et
+Realtime. Ne pas activer par une migration de fondation seule.
+La vérification du 26 décembre confirme aussi les sept empreintes protégées
+MAINTAIN inchangées; la sauvegarde restaurable n'a pas pu être confirmée
+avec les outils disponibles. La correction réelle demeure bloquée par
+cette condition et son autorisation distincte.
