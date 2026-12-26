@@ -3,7 +3,7 @@
 BEGIN;
 DO $$ BEGIN
   IF current_database() <> 'sinjira_catalog_acl_test' OR EXISTS (
-    SELECT 1 FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')
+    SELECT 1 FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','catalogue_fixture_inherited')
   ) THEN RAISE EXCEPTION 'Fresh isolated test database required'; END IF;
 END $$;
 CREATE ROLE anon NOLOGIN;
@@ -24,6 +24,40 @@ GRANT SELECT (private_storage_path) ON public.sinjira_novels TO anon;
 INSERT INTO public.sinjira_novels (slug,status,title,private_storage_path) VALUES
   ('fixture-public','published','Synthetic public title','synthetic-only'),
   ('fixture-draft','draft','Synthetic draft','synthetic-only');
+-- A residual inherited grant must block the candidate and roll back ALL
+-- changes, including the modifications made to anon before authenticated.
+CREATE ROLE catalogue_fixture_inherited NOLOGIN;
+GRANT catalogue_fixture_inherited TO authenticated;
+GRANT SELECT ON public.sinjira_novels TO catalogue_fixture_inherited;
+SAVEPOINT before_candidate;
+\set ON_ERROR_STOP off
+\i scripts/sql/sinjira_novel_catalog_acl_candidate.sql
+\set candidate_sqlstate :SQLSTATE
+\set candidate_error :LAST_ERROR_MESSAGE
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT before_candidate;
+SELECT :'candidate_sqlstate' = 'P0001'
+   AND :'candidate_error' = 'Residual table-level SELECT; investigate inherited grants'
+   AS expected_candidate_failure
+\gset
+\if :expected_candidate_failure
+  \echo OK: inherited grant rejected
+\else
+  \echo ERROR: expected precise inherited-grant refusal
+  SELECT 1/0;
+\endif
+DO $ BEGIN
+  IF NOT has_table_privilege('anon','public.sinjira_novels','SELECT')
+     OR NOT has_table_privilege('authenticated','public.sinjira_novels','SELECT')
+     OR NOT has_column_privilege('anon','public.sinjira_novels','private_storage_path','SELECT')
+     OR NOT has_column_privilege('service_role','public.sinjira_novels','private_storage_path','SELECT')
+  THEN RAISE EXCEPTION 'Candidate failure did not preserve baseline privileges'; END IF;
+END $;
+REVOKE SELECT ON public.sinjira_novels FROM catalogue_fixture_inherited;
+REVOKE catalogue_fixture_inherited FROM authenticated;
+DROP ROLE catalogue_fixture_inherited;
+\echo OK: baseline preserved after refusal, synthetic inherited grant removed
+
 \i scripts/sql/sinjira_novel_catalog_acl_candidate.sql
 \i scripts/sql/sinjira_novel_catalog_acl_candidate.sql
 \i scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql
