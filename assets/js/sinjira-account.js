@@ -18,7 +18,9 @@ function safeLocalNavigation(value,fallback='/compte/index.html'){
   }
   try{
     const url=new URL(raw,location.origin);
-    if(url.origin!==location.origin||!url.pathname.startsWith('/')||url.username||url.password){
+    // La destination retournée est réutilisée comme URL relative : vérifier
+    // également sa forme canonique après normalisation par URL.
+    if(url.origin!==location.origin||!url.pathname.startsWith('/')||url.pathname.startsWith('//')||url.username||url.password){
       return safeFallback;
     }
     return url.pathname+url.search+url.hash;
