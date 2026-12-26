@@ -414,6 +414,35 @@ def validate_text(text: str) -> list[str]:
                 apply.find("- name: Prouver l'inventaire exact des migrations appliquées") <
                 apply.find("- name: Vérifier l'historique et le dry-run après déploiement")):
             errors.append("Ordre de preuve finale invalide.")
+        final = step_block(apply, "Vérifier l'historique et le dry-run après déploiement")
+        live_line = '          python scripts/audit_remote_security_postconditions.py >> "$GITHUB_STEP_SUMMARY"'
+        final_success = '          echo \'### Vérification finale Supabase depuis le workspace protégé et postconditions SQL — réussi (détails non publiés)\' >> "$GITHUB_STEP_SUMMARY"'
+        dry_line = '          (cd .prod-workspace && supabase db push --linked --dry-run --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-dry-run-after.txt" 2>&1'
+        expected_final_shell = (
+            '          set -euo pipefail',
+            '          umask 077',
+            '          (cd .prod-workspace && supabase migration list --linked --password "$SUPABASE_DB_PASSWORD") > "$RUNNER_TEMP/sinjira-migrations-after.txt" 2>&1',
+            dry_line, live_line, final_success,
+        )
+        final_shell = tuple(final.partition("        run: |\n")[2].rstrip().splitlines())
+        if final_shell != expected_final_shell:
+            errors.append("Bloc Bash final non conforme: preuve SQL obligatoire et non contournable.")
+        if (text.splitlines().count(live_line) != 1
+                or not all(has_exact_line(final, line) for line in (
+                    '        id: final_verify', '        ' + APPLY_STEP_GUARD, '          set -euo pipefail',
+                    dry_line, live_line, final_success))
+                or not 0 <= final.find(dry_line) < final.find(live_line) < final.find(final_success)
+                or not final.rstrip().endswith(final_success.strip())):
+            errors.append("Preuve finale des postconditions SQL distantes obligatoire.")
+        for script in ("audit_remote_security_postconditions", "validate_production_security_postconditions"):
+            check = f"          python scripts/{script}.py --self-test"
+            trigger = f"      - 'scripts/{script}.py'"
+            if (text.splitlines().count(check) != 2
+                    or not has_exact_line(jobs["local-preflight"], check)
+                    or not has_exact_line(apply, check)
+                    or not 0 <= apply.find(check) < apply.find("- name: Détecter les secrets de connexion Supabase pour l'application")
+                    or text.splitlines().count(trigger) != 2):
+                errors.append("Auto-tests des postconditions SQL obligatoires aux deux frontières.")
         summary = step_block(apply, "ÉTAT PRODUCTION")
         for marker in (
             '        if: ${{ always() }}',
