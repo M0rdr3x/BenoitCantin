@@ -58,7 +58,7 @@ async function init(){
       '</article>';
   }).join('')||'<p>Aucun projet de jeu disponible pour le moment.</p>';
   container.setAttribute('aria-busy','false');
-  container.querySelectorAll('[data-request-tester]').forEach(button=>{
+  container.querySelectorAll('[data-request-tester]').forEach((button,index)=>{
     const form=button.closest('article')?.querySelector('[data-tester-form]');
     if(!form)return;
     const message=form.elements.message;
@@ -66,18 +66,33 @@ async function init(){
     const cancel=form.querySelector('[data-tester-cancel]');
     const feedback=form.querySelector('[data-tester-feedback]');
     let sending=false,finished=false;
+    // Identifiant local, indépendant des données de compte ou du serveur.
+    let formId='sinjira-tester-form-'+(index+1);
+    while(document.getElementById(formId))formId+='-form';
+    form.id=formId;
+    button.setAttribute('aria-controls',formId);
     button.setAttribute('aria-expanded','false');
+    function closeForm(discard){
+      if(sending||finished)return;
+      if(discard){form.reset();feedback.textContent='';}
+      // Rendre le focus avant de masquer la région.
+      button.focus();
+      form.hidden=true;
+      button.setAttribute('aria-expanded','false');
+    }
     button.addEventListener('click',()=>{
       if(sending||finished)return;
-      form.hidden=!form.hidden;
-      button.setAttribute('aria-expanded',String(!form.hidden));
-      if(!form.hidden)message.focus();
+      if(!form.hidden){closeForm(false);return;}
+      form.hidden=false;
+      button.setAttribute('aria-expanded','true');
+      message.focus();
     });
-    cancel.addEventListener('click',()=>{
-      if(sending||finished)return;
-      form.reset();feedback.textContent='';form.hidden=true;
-      button.setAttribute('aria-expanded','false');button.focus();
+    form.addEventListener('keydown',event=>{
+      if(event.defaultPrevented||event.isComposing||event.key!=='Escape'||sending||finished)return;
+      event.preventDefault();
+      closeForm(false);
     });
+    cancel.addEventListener('click',()=>closeForm(true));
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       if(sending||finished)return;
