@@ -22,7 +22,13 @@ function cacheableResponse(resp){
 function publicAsset(path){return PUBLIC_ASSET.test(path)}
 // Les réponses destinées au cache public ne doivent jamais dépendre d’une session.
 function anonymousPublicRequest(request){return new Request(request,{credentials:'omit',cache:'no-store'})}
-function matchPublicCache(request){return caches.open(CACHE).then(c=>c.match(request))}
+async function matchPublicCache(request){
+  const cache=await caches.open(CACHE);
+  const response=await cache.match(request);
+  // Appliquer les mêmes exigences de confidentialité à la lecture qu'à
+  // l'écriture, y compris aux entrées héritées ou devenues inadmissibles.
+  return cacheableResponse(response)?response:undefined;
+}
 function offlineDocument(){return matchPublicCache('/offline.html').then(response=>response||Response.error())}
 function networkOnly(request,isDocument){
   return fetch(new Request(request,{cache:'no-store'})).catch(()=>isDocument?offlineDocument():Response.error());
