@@ -46,13 +46,13 @@ SELECT :'candidate_sqlstate' = 'P0001'
   \echo ERROR: expected precise inherited-grant refusal
   SELECT 1/0;
 \endif
-DO $ BEGIN
+DO $rollback_check$ BEGIN
   IF NOT has_table_privilege('anon','public.sinjira_novels','SELECT')
      OR NOT has_table_privilege('authenticated','public.sinjira_novels','SELECT')
      OR NOT has_column_privilege('anon','public.sinjira_novels','private_storage_path','SELECT')
      OR NOT has_column_privilege('service_role','public.sinjira_novels','private_storage_path','SELECT')
   THEN RAISE EXCEPTION 'Candidate failure did not preserve baseline privileges'; END IF;
-END $;
+END $rollback_check$;
 REVOKE SELECT ON public.sinjira_novels FROM catalogue_fixture_inherited;
 REVOKE catalogue_fixture_inherited FROM authenticated;
 DROP ROLE catalogue_fixture_inherited;
