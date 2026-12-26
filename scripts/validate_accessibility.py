@@ -15,6 +15,7 @@ CRITICAL_PAGES = [
     ROOT / "projets" / "sinjira" / "romans" / "index.html",
     ROOT / "projets" / "sinjira" / "jeux" / "index.html",
     ROOT / "projets" / "sinjira" / "communaute" / "index.html",
+    ROOT / "projets" / "sinjira" / "monde-parallele" / "index.html",
     ROOT / "projets" / "sinjira" / "codex" / "index.html",
     ROOT / "projets" / "projet-nova" / "index.html",
     ROOT / "compte" / "connexion.html",
