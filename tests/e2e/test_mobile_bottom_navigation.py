@@ -197,11 +197,16 @@ def check_install_focus(browser):
             link = page.locator('main a[href="/app/"]')
             reveal = card.locator("[data-pwa-install-reveal]")
             close = card.locator(".sinjira-pwa-install__close")
+            icon = card.locator('[data-pwa-detail-image]')
+            verify(icon.count() == 1 and icon.get_attribute('src') is None,
+                   'image décorative chargée avant ouverture PWA')
             link.focus()
             reveal.focus()
             reveal.press("Enter")
             verify(reveal.get_attribute("aria-expanded") == "true",
                    f"proposition PWA non ouverte au clavier à {width}px")
+            verify(icon.get_attribute('src') == '/android-chrome-192x192.png',
+                   'image décorative non activée à l’ouverture PWA')
             reveal.press("Escape")
             verify(reveal.get_attribute("aria-expanded") == "false",
                    f"Échap ne replie pas la proposition à {width}px")

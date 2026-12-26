@@ -291,8 +291,8 @@ def validate_install_runtime(errors: list[str]) -> None:
     exact_card_selector = "d.querySelector('.sinjira-pwa-install[data-sinjira-pwa-install]')"
     if text.count(exact_card_selector) < 3 or "d.querySelector('[data-sinjira-pwa-install]')" in text:
         errors.append("Le runtime PWA peut confondre sa balise script avec la carte interactive.")
-    if '/assets/js/sinjira-pwa-install.js?v=24.4.104' not in site_text:
-        errors.append('site.js ne charge pas le runtime PWA historique compatible.')
+    if site_text.count('/assets/js/sinjira-pwa-install.js?v=24.4.105') != 1:
+        errors.append('site.js ne charge pas exactement une fois le runtime PWA compatible V24.4.105.')
     if 'serviceWorker.register' in session_text:
         errors.append('v19-session.js enregistre encore un deuxième Service Worker.')
     if "p?.display_name||p?.pseudo||'Mon compte'" not in session_text:
