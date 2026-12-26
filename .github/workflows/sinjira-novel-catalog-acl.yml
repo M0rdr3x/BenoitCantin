@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - 'scripts/inventory_novel_catalog_consumers.py'
+      - 'scripts/test_novel_edge_authorization_contract.mjs'
+      - 'supabase/functions/get-novel-file-url/**'
+      - 'supabase/functions/_shared/**'
+      - 'supabase/config.toml'
       - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
@@ -12,6 +16,10 @@ on:
     branches: [main]
     paths:
       - 'scripts/inventory_novel_catalog_consumers.py'
+      - 'scripts/test_novel_edge_authorization_contract.mjs'
+      - 'supabase/functions/get-novel-file-url/**'
+      - 'supabase/functions/_shared/**'
+      - 'supabase/config.toml'
       - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
@@ -41,3 +49,23 @@ jobs:
           set -euo pipefail
           sudo -u postgres psql -X -h /var/run/postgresql -d sinjira_catalog_acl_test \
             -v ON_ERROR_STOP=1 -f scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql
+
+  isolated-edge:
+    name: Contrat autorisation Edge roman sans réseau
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout sans identifiants persistants
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Installer Node épinglé
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22.16.0'
+          check-latest: false
+      - name: Vérifier JWT et tester le véritable contrôleur avec données fictives
+        run: |
+          set -euo pipefail
+          python3 -c "import tomllib; assert tomllib.load(open('supabase/config.toml','rb'))['functions']['get-novel-file-url']['verify_jwt'] is True"
+          node --test scripts/test_novel_edge_authorization_contract.mjs
