@@ -33,7 +33,8 @@ def validate():
         'id="fracture-score-form"', 'id="fracture-rounds-body"',
         'id="fracture-final-panel"', 'id="fracture-score-status"',
         'id="fracture-conclusion"', 'aria-live="polite"',
-        'sinjira-fracture-score-page-v35.mjs?v=35.11.08',
+        'sinjira-fracture-score-page-v35.mjs?v=35.11.30',
+        'id="fracture-next-score"',
         'fracture-score-v35.css?v=35.11.08',
         'ne réactive pas le moteur multijoueur Web',
         'aucune sauvegarde locale ou distante',
@@ -55,7 +56,8 @@ def validate():
     for token in ['textContent', 'replaceChildren', "window.confirm(",
                   "window.print()", "scoreForm.addEventListener('submit'",
                   "finalPanel.hidden=!ready", "function clearRounds()", "function clearFinal()",
-                  "flagFields(", "restoreConfiguration()", "fractureRound(active,values)"]:
+                  "flagFields(", "restoreConfiguration()", "fractureRound(active,values)",
+                  "function nextScoreField()", "syncNextScore()", "target.focus()"]:
         if token not in js:
             errors.append(f"Commande UI ou garde-fou manquant : {token}")
     for forbidden in ['localStorage', 'sessionStorage', 'getSupabase',
