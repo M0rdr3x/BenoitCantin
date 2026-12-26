@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import time
+import warnings
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
@@ -126,6 +127,7 @@ def main():
     if not (args.live_denied or args.live_authorized):
         return
     require(args.live_denied and sys.stdin.isatty() and sys.stderr.isatty())
+    warnings.simplefilter('error', getpass.GetPassWarning)
     print("Use only dedicated test accounts, never an owner, admin or service-role token.")
     if input("Confirm denied test account has no reading entitlement (type CONFIRM): ") != "CONFIRM":
         raise ValueError("Not confirmed")
@@ -148,6 +150,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, TypeError, KeyError, OSError, EOFError, KeyboardInterrupt, RecursionError):
+    except (ValueError, TypeError, KeyError, OSError, EOFError, KeyboardInterrupt, RecursionError, getpass.GetPassWarning):
         # Never print exceptions that could include response data or a credential.
         raise SystemExit("FAIL: qualification incomplete; no response values or credentials logged") from None
