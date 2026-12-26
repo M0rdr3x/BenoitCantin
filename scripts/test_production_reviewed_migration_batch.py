@@ -70,7 +70,12 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             'life-story-delivery': (
                 'allowedOrigin(req)', 'sha256Hex', 'token_hash',
                 'service_life_story_register_download', 'MAX_PDF_BYTES',
-                'await readLimitedUtf8Body(',
+                "import { readLimitedUtf8BodyWithDeadline } from '../_shared/read-chunk-deadline.mjs';",
+                'await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+                "limited.reason === 'REQUEST_TIMEOUT' ? 408 : 413",
+                'if (actualDigest !== record.sha256) return errorResponse(req, 410);',
+                'countError !== null || !receipt',
+                "receipt.export_id !== link.export_id || typeof receipt.all_recipients_downloaded !== 'boolean'",
             ),
         }
         for slug, guards in other_guards.items():
@@ -147,6 +152,38 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, self.output(proc))
             self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
+
+    def test_reviewed_batch_cannot_bypass_life_story_quarantine_contract(self):
+        version, name = '20260102000000', 'future_reviewed'
+        content = b'select 1;\n'
+        self.write_migration(version, name, content.decode())
+        self.write_batch([(version, name, git_blob_sha1(content))])
+        source = self.supabase / 'functions/life-story-delivery/index.ts'
+        baseline = source.read_text('utf-8')
+        mutations = (
+            ('await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'await readLimitedUtf8Body(req, MAX_REQUEST_BYTES)'),
+            ('await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 8000)',
+             'await readLimitedUtf8BodyWithDeadline(req, MAX_REQUEST_BYTES, 30000)'),
+            ('if (actualDigest !== record.sha256) return errorResponse(req, 410);',
+             'REMOVED_BY_TEST'),
+            ('countError !== null || !receipt', 'REMOVED_BY_TEST'),
+        )
+        for old, new in mutations:
+            with self.subTest(marker=old, replacement=new):
+                self.assertIn(old, baseline)
+                mutated = baseline.replace(old, new, 1)
+                source.write_text(mutated, encoding='utf-8')
+                proc, out = self.run_builder()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('Contrat public life-story-delivery modifié', self.output(proc))
+                self.assertFalse((out / 'migrations' / f'{version}_{name}.sql').exists())
+                self.assertEqual(source.read_text('utf-8'), mutated)
+        source.write_text(baseline, encoding='utf-8')
+        proc, out = self.run_builder()
+        self.assertEqual(proc.returncode, 0, self.output(proc))
+        self.assertFalse((out / 'functions/life-story-delivery').exists())
+        self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
 
     def test_workspace_cannot_delete_an_unrelated_output(self):
         outside = self.root / 'private-unrelated'
