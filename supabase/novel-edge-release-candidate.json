@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "mode": "reviewed_candidate_not_automatic_deployment",
+  "source_commit": "3e992fd9f55c4279564b6dd70aa8248375bba4c5",
+  "target": {
+    "slug": "get-novel-file-url",
+    "entrypoint": "get-novel-file-url/index.ts",
+    "verify_jwt": true
+  },
+  "observed_previous": {
+    "version": 3,
+    "status": "ACTIVE",
+    "verify_jwt": true,
+    "ezbr_sha256": "b209098126ec8f7114cca27ffc6e7480b2d864b18e2a3ddedc5ce1c42c0a94a0"
+  },
+  "files": [
+    {
+      "path": "supabase/functions/get-novel-file-url/index.ts",
+      "git_blob_sha1": "75c6b19e653a73fa32b7466e0f34fe3a2a23e518"
+    },
+    {
+      "path": "supabase/functions/_shared/auth.ts",
+      "git_blob_sha1": "8573282efb01d620ef08642269ad71c93c1b7491"
+    },
+    {
+      "path": "supabase/functions/_shared/cors.ts",
+      "git_blob_sha1": "4c4ab8bc356fad4992669822619ee4c3dbc62a78"
+    }
+  ],
+  "qualification": {
+    "test_path": "scripts/test_novel_edge_authorization_contract.mjs",
+    "test_blob_sha1": "b795721cdf3f039c9a5c467fa5e9467af40a5368",
+    "config_blob_sha1": "25ae374498856627279714cd35c462f567f21f88",
+    "pr": 1461,
+    "synthetic_tests_passed": 34,
+    "pr_workflows_passed": 27
+  },
+  "apply_conditions": [
+    "explicit authorization for this function only",
+    "verify current remote identity and exact Git blobs immediately before apply",
+    "preserve the previous three-file bundle privately for rollback and verify its completeness",
+    "do not apply SQL or deploy any other function",
+    "verify target ACTIVE, JWT true, and exact three source files after deployment; compare other function versions",
+    "real authenticated and unauthorized API qualification remains required"
+  ]
+}
