@@ -507,3 +507,33 @@ l'historique réel. Conserver les sources historiques et leurs empreintes.
 Le ledger canonique de 186 lignes et le lot revu de 19 lignes restent
 inchangés : le prévol générique doit continuer à refuser les divergences.
 Aucune écriture distante effectuée pendant cette réconciliation.
+
+### Prévol et postvol MAINTAIN — 26 décembre 2026
+
+Le candidat canonique `20261127230813_sinjira_pg17_maintain_least_privilege.sql`
+reste inchangé (blob Git `b2a1c462ade35d0f5e5be66fc10fef6130224439`).
+La sonde `scripts/sql/sinjira_pg17_maintain_prepostflight_read_only.sql`
+a été exécutée en lecture seule : PostgreSQL 17.6, 151 tables applicatives,
+73 tables distinctes concernées (52 pour anon, 73 pour authenticated),
+aucune RLS désactivée, aucun propriétaire inattendu, aucun droit par défaut
+global ciblé et deux droits par défaut ciblés au niveau schéma.
+
+Cette sonde retourne uniquement des compteurs et des empreintes SHA-256
+de métadonnées ordonnées : périmètre et état RLS, ACL de table et par défaut
+hors retraits prévus, ACL de colonne, politiques RLS, droits effectifs
+non-MAINTAIN des trois rôles et MAINTAIN du serveur. Les sept catégories
+ont produit une empreinte lors de la mesure initiale. Aucune ligne
+applicative ni définition individuelle n'est retournée. Les empreintes
+sont propres à cette base et ne doivent pas être comparées entre instances.
+
+Avant toute écriture : autorisation explicite distincte, sauvegarde
+restaurable confirmée, prévol immédiat, vérification du blob canonique
+et fenêtre contrôlée. Conserver les résultats avant/après dans le canal
+administratif privé. Appliquer uniquement le candidat approuvé, sans lot
+générique, puis exiger zéro MAINTAIN effectif pour les deux rôles clients,
+zéro droit par défaut ciblé, mêmes compteurs et empreintes protégés,
+et vérifier les accès applicatifs réels. En cas de divergence, interrompre
+les autres déploiements et analyser la cause; ne pas restaurer aveuglément
+des droits excessifs. Cette sonde ne prouve pas l'absence de changements
+transitoires ou concurrents entre les mesures et ne remplace pas les
+tests de bout en bout. Le ledger générique reste bloqué.
