@@ -12,7 +12,11 @@ function extract(name,next){
     .replace('req: Request','req')
     .replace('context: Awaited<ReturnType<typeof authenticatedContext>>','context');
 }
-const code=extract('authenticatedContext','assuranceLevel')+
+const decisionHelper=source.slice(source.indexOf('const AUTH_DECISION_TIMEOUT_MS'),source.indexOf('async function authenticatedContext('))
+  .replace('boundedAuthDecision<T>(work: () => PromiseLike<T>): Promise<T>', 'boundedAuthDecision(work)')
+  .replace('let timer: ReturnType<typeof setTimeout> | undefined;', 'let timer;')
+  .replace('new Promise<never>', 'new Promise');
+const code=decisionHelper+extract('authenticatedContext','assuranceLevel')+
   extract('assuranceLevel','assertAdminMfa')+
   extract('assertAdminMfa','sensitiveStepUpEnabled')+
   extract('sensitiveStepUpEnabled','assertSensitiveMfa')+
@@ -22,21 +26,22 @@ const code=extract('authenticatedContext','assuranceLevel')+
     .replace('context: Awaited<ReturnType<typeof authenticatedContext>>','context')+
   '\nglobalThis.gates={authenticatedContext,assuranceLevel,assertAdminMfa,assertSensitiveMfa,assertVaultMfa,assertPersonalAiMfa};';
 const validAal={currentLevel:'aal2',nextLevel:'aal2'};
-function harness({admin=true,aal=validAal,user={id:'test-user'},authError=null,adminError=null,aalError=null,aalReject=false,authReject=false,adminReject=false,settingsReject=false,clientReject=false,omitAuthError=false,omitAdminError=false,omitAalError=false,settings={data:null,error:null}}={}){
-  let assuranceCalls=0,settingsCalls=0;
-  const service={rpc:async()=>{if(adminReject)throw new Error('synthetic private RPC detail');return {data:admin,...(omitAdminError?{}:{error:adminError})}},
+function harness({admin=true,aal=validAal,user={id:'test-user'},authError=null,adminError=null,aalError=null,aalReject=false,authReject=false,adminReject=false,settingsReject=false,clientReject=false,omitAuthError=false,omitAdminError=false,omitAalError=false,settings={data:null,error:null},stall=''}={}){
+  let assuranceCalls=0,settingsCalls=0,timers=0,cleared=0;
+  const pending=()=>new Promise(()=>{});
+  const service={rpc:async()=>{if(stall==='admin')return pending();if(adminReject)throw new Error('synthetic private RPC detail');return {data:admin,...(omitAdminError?{}:{error:adminError})}},
     from(table){settingsCalls++;assert.equal(table,'security_user_settings');return {
       select(columns){assert.equal(columns,'user_id,sensitive_step_up');return {
         eq(column,value){assert.equal(column,'user_id');assert.equal(value,'test-user');return {
-          maybeSingle:async()=>{if(settingsReject)throw new Error('synthetic private query detail');return settings}
+          maybeSingle:async()=>{if(stall==='settings')return pending();if(settingsReject)throw new Error('synthetic private query detail');return settings}
         };}
       };}
     };},
-    auth:{getUser:async()=>{if(authReject)throw new Error('synthetic private Auth detail');return {data:user===null?null:{user},...(omitAuthError?{}:{error:authError})}},
-      mfa:{getAuthenticatorAssuranceLevel:async()=>{assuranceCalls++;if(aalReject)throw new Error('synthetic provider detail');return {data:aal,...(omitAalError?{}:{error:aalError})}}}}};
-  const sandbox={serviceClient:()=>{if(clientReject)throw new Error('synthetic private configuration detail');return service},bearerToken:()=> 'synthetic-token',console:{error(){}}};
+    auth:{getUser:async()=>{if(stall==='auth')return pending();if(authReject)throw new Error('synthetic private Auth detail');return {data:user===null?null:{user},...(omitAuthError?{}:{error:authError})}},
+      mfa:{getAuthenticatorAssuranceLevel:async()=>{assuranceCalls++;if(stall==='aal')return pending();if(aalReject)throw new Error('synthetic provider detail');return {data:aal,...(omitAalError?{}:{error:aalError})}}}}};
+  const sandbox={serviceClient:()=>{if(clientReject)throw new Error('synthetic private configuration detail');return service},bearerToken:()=> 'synthetic-token',console:{error(){}},setTimeout:(callback,ms)=>{assert.equal(ms,8000);timers++;return setTimeout(callback,5)},clearTimeout:id=>{cleared++;clearTimeout(id)}};
   vm.runInNewContext(code,sandbox,{timeout:1000});
-  return {gates:sandbox.gates,context:{user:{id:'test-user'},service,token:'synthetic-token'},calls:()=>assuranceCalls,settingsCalls:()=>settingsCalls};
+  return {gates:sandbox.gates,context:{user:{id:'test-user'},service,token:'synthetic-token'},calls:()=>assuranceCalls,settingsCalls:()=>settingsCalls,timers:()=>timers,cleared:()=>cleared};
 }
 async function main(){
   for(const admin of [false,null,0,1,'false','true',[],{},[true]]){
@@ -154,6 +159,21 @@ async function main(){
     const h=harness(opts);
     await assert.rejects(h.gates[gate](h.context),{message:expected});
   }
+  for(const [stall,gate,expected] of [
+    ['auth','authenticatedContext','AUTH_REQUIRED'],
+    ['admin','assertAdminMfa','ADMIN_REQUIRED'],
+    ['aal','assuranceLevel','MFA_STATE_UNAVAILABLE'],
+    ['settings','assertSensitiveMfa','SECURITY_STATE_UNAVAILABLE']
+  ]){
+    const h=harness({stall});
+    await assert.rejects(h.gates[gate](h.context),{message:expected});
+    assert.equal(h.timers(),1);
+    assert.equal(h.cleared(),1);
+  }
+  const timedSuccess=harness();
+  await timedSuccess.gates.assertAdminMfa(timedSuccess.context);
+  assert.equal(timedSuccess.timers(),2);
+  assert.equal(timedSuccess.cleared(),2);
   console.log('PASS: Auth, Admin, AAL, préférence MFA, frontières privées et contrats SDK stricts.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
