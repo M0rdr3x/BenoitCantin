@@ -378,3 +378,46 @@ Audit source complémentaire du 28 novembre 2026 : les six fonctions historiques
 ### Revalidation Edge après approbation
 
 Une troisième lecture stricte de l'inventaire Edge est obligatoire après la frontière d'environnement production, en dernière commande de la revalidation (après historique, lint et dry-run), avant toute écriture SQL, modification de secrets ou déploiement. Elle utilise le même auditeur sans données brutes dans les journaux. Les tests couvrent les trois frontières, le masquage d'échec, la substitution par une recherche partielle, le déplacement du contrôle et sa désactivation. Les divergences bloquent la suite; ce contrôle réduit la fenêtre de changement entre prévol et application sans rendre les opérations distantes atomiques ni éliminer les changements concurrents externes. Aucun déploiement de production dans ce lot; le prévol authentifié et la réconciliation restent nécessaires.
+
+
+## SINJIRA — séparation des privilèges du catalogue des romans
+
+Le prévol versionné `scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql`
+est un contrôle de métadonnées SQL sans écriture, sans URL signée, sans lecture
+du fichier et sans retour de valeurs des colonnes privées. Il vérifie les droits
+effectifs des rôles anon et authenticated, y compris les droits hérités, et
+conserve les droits nécessaires de service_role. Le verdict BLOCKED interdit
+de considérer la séparation comme qualifiée; READY_FOR_REVIEW ne prouve pas
+les droits réels via les vues, RPC, Storage ou PostgREST.
+
+Le 25 décembre 2026, la lecture publique du catalogue est autorisée par RLS
+pour les statuts announced/published. Le droit SELECT au niveau de la table
+permet néanmoins de lire les colonnes privées (références du compartiment,
+chemin de l'objet, empreinte déclarée). Ne pas confondre cette exposition
+de métadonnées avec une preuve d'accès public aux octets du roman.
+
+Plan de remédiation (non appliqué) :
+1. Inventorier toutes les requêtes clientes, vues et RPC, notamment les SELECT *
+   et les fonctions historiques. Les trois clients inspectés
+   sinjira-reader.js, sinjira-reads-v24-4-61.js et sinjira-liseuse-v26.js
+   utilisent des projections explicites compatibles avec la séparation.
+2. Préparer une migration ciblée et testée hors production : retirer SELECT
+   au niveau table pour les rôles clients et tous les héritages pertinents,
+   supprimer tout grant de colonne privé résiduel, puis accorder SELECT
+   uniquement sur les 18 colonnes de catalogue existantes listées dans le
+   prévol. Ne pas élargir les droits d'écriture, conserver RLS et service_role.
+   Toute nouvelle colonne doit faire l'objet d'une revue explicite.
+3. Tester les accès anon et authenticated aux projections légitimes, le refus
+   des trois colonnes privées et de SELECT *, et les accès du serveur.
+   Examiner les vues et RPC pouvant contourner les privilèges directs.
+4. Après CI verte et autorisation de production, appliquer uniquement la
+   migration revue selon la procédure ciblée, réconcilier le ledger, relancer
+   le prévol et tester les parcours réels avec données et comptes de test.
+5. Séparément, synchroniser get-novel-file-url et ses dépendances partagées
+   selon la procédure de déploiement ciblé. Vérifier le JWT, la parité exacte
+   du code, les refus sur erreurs de droits et bucket non privé, et l'absence
+   de lien signé pour les utilisateurs non autorisés. Le cadeau du Nouvel An
+   reste distinct du roman intégral privé.
+
+Ne pas déployer le lot global pour cette seule correction, modifier le statut
+du roman, rendre le bucket public, ou publier un fichier/chemin privé.
