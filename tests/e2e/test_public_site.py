@@ -88,7 +88,29 @@ def check_skip_links(browser):
                 skip.focus()
                 assert_true(skip.evaluate("(e)=>document.activeElement===e"), f"{path}: lien non focalisé")
                 skip.press("Enter")
-                page.wait_for_function("(id)=>document.activeElement.id===id",arg=target[1:],timeout=5000)
+                try:
+                    page.wait_for_function("(id)=>document.activeElement.id===id",arg=target[1:],timeout=5000)
+                except Exception as exc:
+                    # Report only fixed route and bounded DOM state, never URLs,
+                    # text, inputs, account data or arbitrary element attributes.
+                    state = page.evaluate("""(id) => {
+                        const active = document.activeElement;
+                        const target = document.getElementById(id);
+                        return {
+                            activeTag: active?.tagName ?? null,
+                            activeIsTarget: active === target,
+                            activeIsSkip: !!active?.matches('a.skip-link'),
+                            targetPresent: !!target,
+                            targetTabIndex: target?.tabIndex ?? null,
+                            targetRendered: !!target?.getClientRects().length,
+                            fragmentMatches: location.hash === '#' + id,
+                            readyState: document.readyState
+                        };
+                    }""", target[1:])
+                    raise AssertionError(
+                        f"{BROWSER_NAME}: skip-link focus failed on {path or '/'} "
+                        f"(js={js}, width={width}, state={state})"
+                    ) from exc
                 assert_true(urlparse(page.url).fragment == target[1:], f"{path}: ancre non atteinte")
         finally:
             context.close()
