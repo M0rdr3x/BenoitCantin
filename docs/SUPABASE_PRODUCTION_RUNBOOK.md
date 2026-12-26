@@ -587,3 +587,31 @@ supplémentaires est ainsi documenté. L'équivalence intégrale des sources
 historiques, les dépendances et l'ordre des migrations restantes restent
 à établir avant modification du ledger canonique. Aucun déploiement général,
 rejeu de migration ou modification de données ne découle de cette preuve.
+
+### Lot de synchronisation Edge roman — 26 décembre 2026
+
+La PR #1461 (27/27 workflows, 34/34 scénarios synthétiques) qualifie le
+contrôleur et ses deux dépendances partagées sur le commit
+`3e992fd9f55c4279564b6dd70aa8248375bba4c5`.
+Le manifeste `supabase/novel-edge-release-candidate.json` fixe les trois
+blobs Git exacts, la configuration JWT, la version distante observée et
+les conditions d'application. Ce document n'est pas un déclencheur de
+déploiement. La fonction distante est ACTIVE v3, JWT actif, les trois
+sources divergent du candidat.
+
+Avant toute écriture : autorisation distincte de la seule fonction
+get-novel-file-url, contrôle immédiat de l'identité du projet, du manifeste
+et du bundle distant, sauvegarde privée complète des trois sources
+précédentes et vérification de leur intégrité. Le lot ne doit contenir
+aucune autre fonction, migration, modification de stockage ou de statut
+de publication. Le déploiement ciblé conserve verify_jwt=true.
+Après application : comparer le source des trois fichiers au candidat,
+contrôler ACTIVE/JWT et inventorier les versions des autres fonctions
+avant/après. Une version incrémentée seule ne démontre pas la parité du
+code. Qualifier séparément les accès JWT et les droits réels via des comptes
+de test autorisés/non autorisés, sans imprimer ni conserver d'URL signée.
+En cas d'écart, arrêter les autres déploiements; toute restauration doit
+être ciblée et revue, sans réintroduire aveuglément des protections plus
+faibles. Le candidat ne publie pas le roman et ne constitue pas le service
+de distribution du Nouvel An. La réconciliation du ledger et MAINTAIN
+restent des lots indépendants.
