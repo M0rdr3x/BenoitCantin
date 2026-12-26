@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'scripts/inventory_novel_catalog_consumers.py'
       - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'scripts/inventory_novel_catalog_consumers.py'
       - 'scripts/sql/sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql'
       - 'scripts/sql/sinjira_novel_catalog_acl_preflight_read_only.sql'
@@ -26,6 +28,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Inventorier les consommateurs du catalogue sans valeurs privées
+        run: python3 scripts/inventory_novel_catalog_consumers.py
       - name: Démarrer PostgreSQL local
         run: |
           set -euo pipefail
