@@ -561,3 +561,29 @@ La vérification du 26 décembre confirme aussi les sept empreintes protégées
 MAINTAIN inchangées; la sauvegarde restaurable n'a pas pu être confirmée
 avec les outils disponibles. La correction réelle demeure bloquée par
 cette condition et son autorisation distincte.
+
+### Historique distant — six versions supplémentaires examinées (26 décembre 2026)
+
+La sonde `scripts/sql/sinjira_historical_migrations_reconciliation_read_only.sql`
+a été exécutée en lecture seule, chacune de ses trois requêtes séparément.
+Les six versions historiques restantes existent, chacune avec une instruction
+enregistrée et une empreinte SHA-256 calculable sur son texte exact. Conserver
+ces preuves dans le dossier administratif privé; ne pas copier le SQL historique
+brut dans un dépôt public car il peut contenir des références de stockage privé.
+
+Les deux opérations d'upload temporaire du Livre I forment un couple
+création/suppression de politique. La politique temporaire est absente et
+aucune politique INSERT/ALL pour anon ou PUBLIC n'a été trouvée sur
+storage.objects. Ne jamais rejouer ce couple. Le Livre I reste prêt dans
+un compartiment privé; aucune ligne roman n'est liée à un compartiment public.
+Les deux index historiques des repères de lecture sont présents.
+Les cinq tables NOVA concernées ont RLS active et aucun SELECT direct
+pour anon/authenticated; la RPC de soumission est présente et non exécutable
+par ces rôles. Ces contrôles ne valident ni les octets du roman, ni les
+parcours applicatifs NOVA, ni les droits indirects de toutes les fonctions.
+
+Le premier examen des 19 migrations locales et des 13 versions distantes
+supplémentaires est ainsi documenté. L'équivalence intégrale des sources
+historiques, les dépendances et l'ordre des migrations restantes restent
+à établir avant modification du ledger canonique. Aucun déploiement général,
+rejeu de migration ou modification de données ne découle de cette preuve.
