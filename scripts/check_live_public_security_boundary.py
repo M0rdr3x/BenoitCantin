@@ -2,11 +2,14 @@
 """Contrôle en lecture seule des fichiers techniques et documentaires sur le domaine public.
 
 N'inspecte aucun compte, n'envoie pas de formulaire, ne télécharge pas le corps
-des réponses : uniquement les codes HTTP de chemins fixes approuvés.
+des réponses : uniquement les codes HTTP et le type MIME des PDF publics
+sur des chemins fixes approuvés.
 """
 from __future__ import annotations
 
 import argparse
+from email.message import Message
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -40,6 +43,7 @@ EXPECTED_PUBLIC = (
     "/projets/sinjira/documents/Questionnaire_SINJIRA_Registre_des_Consciences.pdf",
 )
 ALLOWED_DENIALS = frozenset((403, 404, 410))
+EXPECTED_PDF = tuple(path for path in EXPECTED_PUBLIC if path.endswith('.pdf'))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,7 +53,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def http_status(path: str) -> int:
+def http_observation(path: str) -> tuple[int, bool]:
     # Aucune URL dynamique : le moniteur ne sert pas de scanner générique.
     assert path in FORBIDDEN or path in EXPECTED_PUBLIC
     request = urllib.request.Request(
@@ -64,13 +68,29 @@ def http_status(path: str) -> int:
     opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-            return response.status
+            # A 200 HTML (soft error) does not establish PDF availability.
+            # Never read or log response bodies or raw header values.
+            is_pdf = path in EXPECTED_PDF and valid_pdf_header(response.headers)
+            return response.status, is_pdf
     except urllib.error.HTTPError as error:
         # Les 403/404/410 sont le résultat attendu. Ne jamais lire leur corps.
         try:
-            return error.code
+            return error.code, False
         finally:
             error.close()
+
+
+def valid_pdf_header(headers) -> bool:
+    values = headers.get_all("Content-Type", [])
+    return len(values) == 1 and values[0].split(";", 1)[0].strip().lower() == "application/pdf"
+
+
+def validate_pdf_observations(statuses: dict[str, int], pdf_types: dict[str, bool]) -> list[str]:
+    return [
+        f"TYPE PDF NON CONFIRME : {path}"
+        for path in EXPECTED_PDF
+        if statuses.get(path) == 200 and pdf_types.get(path) is not True
+    ]
 
 
 def validate_statuses(statuses: dict[str, int]) -> list[str]:
@@ -123,6 +143,36 @@ def self_test() -> None:
                 f"Panne publique {status} non détectée: {path}"
             )
         assert validate_statuses({key: value for key, value in safe.items() if key != path})
+    assert len(EXPECTED_PDF) == 2
+    pdf_types = {path: True for path in EXPECTED_PDF}
+    assert not validate_pdf_observations(safe, pdf_types)
+    for path in EXPECTED_PDF:
+        for value in (False, None):
+            assert any(path in error for error in validate_pdf_observations(
+                safe, {**pdf_types, path: value}))
+        assert validate_pdf_observations(
+            safe, {key: value for key, value in pdf_types.items() if key != path})
+    for values, expected in (
+        (["application/pdf"], True),
+        (["Application/PDF; charset=binary"], True),
+        (["text/html"], False),
+        (["application/octet-stream"], False),
+        (["application/pdf", "application/pdf"], False),
+        (["application/pdf, text/html"], False),
+        ([], False),
+    ):
+        headers = Message()
+        for value in values:
+            headers["Content-Type"] = value
+        assert valid_pdf_header(headers) is expected
+        # Synthetic response: the real path must not invoke read().
+        with patch("urllib.request.build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 200
+            response.headers = headers
+            response.read.side_effect = AssertionError("lecture du corps interdite")
+            assert http_observation(EXPECTED_PDF[0]) == (200, expected)
+            response.read.assert_not_called()
     assert not NoRedirect().redirect_request(None, None, 301, "", {}, "https://evil.example/")
     print(f"OK frontière publique : {len(FORBIDDEN)} chemins interdits, "
           f"{len(EXPECTED_PUBLIC)} routes publiques, refus des redirects et mutations HTTP.")
@@ -130,22 +180,24 @@ def self_test() -> None:
 
 def check_live() -> int:
     statuses: dict[str, int] = {}
+    pdf_types: dict[str, bool] = {}
     for path in FORBIDDEN + EXPECTED_PUBLIC:
         try:
-            statuses[path] = http_status(path)
+            statuses[path], pdf_types[path] = http_observation(path)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             # Indisponibilité ≠ absence de fuite : échouer sans exposer
             # l'exception réseau (proxy / en-têtes / autres détails).
             print(f"INDETERMINE: {path} ({type(exc).__name__})")
             return 1
         print(f"HTTP {statuses[path]} {path}")
-    errors = validate_statuses(statuses)
+    errors = validate_statuses(statuses) + validate_pdf_observations(statuses, pdf_types)
     for error in errors:
         print(error)
     if errors:
         return 1
     print(f"OK : {len(FORBIDDEN)} routes interdites inaccessibles; "
-          f"{len(EXPECTED_PUBLIC)} routes publiques disponibles.")
+          f"{len(EXPECTED_PUBLIC)} routes publiques disponibles, "
+          f"{len(EXPECTED_PDF)} types MIME PDF confirmés.")
     return 0
 
 
