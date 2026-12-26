@@ -478,3 +478,32 @@ par une PR dédiée, avec vérification des sources réelles et tests.
 Ne pas utiliser migration repair, db push global ou réappliquer le candidat
 pour contourner cette divergence. La correction des privilèges est effective,
 mais la qualification API et la réconciliation canonique restent ouvertes.
+
+### Réconciliation — preuve de correspondance du SQL distant (26 décembre 2026)
+
+L'inventaire `supabase/production-migration-reconciliation-evidence.json`
+consigne les 13 versions distantes supplémentaires et la classification
+des 19 migrations du lot revu. Il est une **preuve de revue**, pas une
+entrée du builder ni une autorisation de déploiement.
+
+Sur les 19 migrations, six ont été comparées au texte réellement enregistré
+dans `supabase_migrations.schema_migrations`, après vérification des blobs
+Git du lot revu. Les six correspondent exactement après suppression des
+seuls espaces de bord : une même version et cinq versions distantes
+différentes. Ne pas les rejouer. La comparaison prouve le SQL enregistré,
+pas l'absence de modifications ultérieures du schéma.
+
+Les 13 autres entrées du lot n'ont pas de correspondance de nom dans
+l'historique distant. Ce constat ne démontre pas que leurs effets sont
+absents. Les sept autres versions distantes supplémentaires comprennent
+la migration ACL déjà vérifiée et six versions historiques nécessitant
+une revue de leurs sources et effets (dont les deux opérations temporaires
+de stockage). Comparer les effets et les dépendances avant de décider
+quelles migrations restent nécessaires. Ne pas rejouer les politiques
+temporaires d'upload. Vérifier le schéma effectif, puis préparer des
+migrations restantes explicitement revues dans un ordre compatible avec
+l'historique réel. Conserver les sources historiques et leurs empreintes.
+
+Le ledger canonique de 186 lignes et le lot revu de 19 lignes restent
+inchangés : le prévol générique doit continuer à refuser les divergences.
+Aucune écriture distante effectuée pendant cette réconciliation.
