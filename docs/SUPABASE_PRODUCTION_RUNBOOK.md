@@ -421,3 +421,20 @@ Plan de remédiation (non appliqué) :
 
 Ne pas déployer le lot global pour cette seule correction, modifier le statut
 du roman, rendre le bucket public, ou publier un fichier/chemin privé.
+
+### Candidat ACL et recette PostgreSQL isolée
+
+Le candidat `scripts/sql/sinjira_novel_catalog_acl_candidate.sql` reste hors
+`supabase/migrations` : il ne peut pas être appliqué automatiquement par le
+lot de production. Son instruction DO vérifie le schéma exact, RLS, les droits
+clients et serveur, retire les droits SELECT directs trop larges, puis
+accorde les seules colonnes de catalogue. Un droit hérité résiduel fait
+échouer la transaction plutôt que de révoquer un rôle partagé implicitement.
+Le verrou exclusif exige une fenêtre contrôlée lors d'une éventuelle application.
+Le test `scripts/sql/test_sinjira_novel_catalog_acl_candidate.sql` utilise
+uniquement des rôles et lignes fictifs dans PostgreSQL local : double exécution,
+refus des trois colonnes privées et de SELECT *, RLS et accès serveur.
+Le workflow `sinjira-novel-catalog-acl.yml` ne possède aucun secret production.
+Une recette locale réussie ne remplace ni l'inventaire exhaustif des consommateurs,
+ni les tests PostgREST réels, ni la migration approuvée et son inscription au ledger.
+Le candidat ne modifie aucun statut de publication ni aucun document.
