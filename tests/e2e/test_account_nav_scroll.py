@@ -62,6 +62,33 @@ def snapshot(page):
     }""")
 
 
+def verify_dashboard_shortcuts(page):
+    nav=page.locator(".account-quick-actions")
+    expected=["mes-lectures.html","bibliotheque.html","messages.html",
+              "notifications.html","mon-personnage.html","mes-parties.html",
+              "securite.html","parametres.html"]
+    check(nav.locator("a").evaluate_all("(links)=>links.map(a=>a.getAttribute('href'))")==expected,
+          "raccourcis du tableau de bord incomplets")
+    for width in (240,320,390,768,1440):
+        page.set_viewport_size({"width":width,"height":800})
+        check(nav.locator("a").evaluate_all("""links=>links.every(a=>{
+          const r=a.getBoundingClientRect();
+          return r.width>=44&&r.height>=44&&r.left>=-2&&r.right<=innerWidth+2;
+        })"""),f"raccourcis tactiles ou largeur invalides à {width}px")
+        check(page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth+2"),
+              f"débordement du tableau de bord à {width}px")
+    # Les raccourcis sont des liens natifs : pas de dépendance au module de compte.
+    page.locator(".skip-link").focus()
+    page.locator(".skip-link").press("Enter")
+    page.wait_for_function("()=>document.activeElement===document.getElementById('contenu')",timeout=5000)
+    nav.locator("a").first.focus()
+    for href in expected:
+        check(page.evaluate("()=>document.activeElement?.getAttribute('href')")==href,
+              f"ordre clavier des raccourcis : {href}")
+        if href!=expected[-1]:
+            page.keyboard.press("Tab")
+
+
 def run():
     check(ENGINE in {"chromium", "firefox", "webkit"}, "moteur inconnu")
     check((urlparse(BASE).hostname or "").lower() in {"localhost", "127.0.0.1"},
@@ -226,6 +253,7 @@ def run():
                     }""",timeout=5_000)
                     if width<=340:
                         check(region.evaluate("(e)=>e.clientWidth>=innerWidth-40"),f"ruban trop étroit à {width}px")
+                verify_dashboard_shortcuts(page)
                 # Si JS ne fonctionne pas, les liens originaux restent défilables.
                 nojs=browser.new_context(java_script_enabled=False,
                                          viewport={"width":320,"height":720})
@@ -233,6 +261,8 @@ def run():
                     fallback=nojs.new_page()
                     fallback.goto(urljoin(BASE,"compte/index.html"),
                                   wait_until="domcontentloaded",timeout=30_000)
+                    verify_dashboard_shortcuts(fallback)
+                    fallback.set_viewport_size({"width":320,"height":720})
                     check(fallback.locator(".sinjira-account-nav-frame").count()==0,
                           "le repli sans JS est altéré")
                     check(fallback.evaluate("""() => {
