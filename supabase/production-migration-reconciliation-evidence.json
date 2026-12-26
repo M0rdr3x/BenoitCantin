@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "mode": "read_only_evidence_not_deployment_manifest",
+  "observed_date": "2026-12-26",
+  "source_commit": "2a96ba256f45335d7eaff067ce0b29e982732a9f",
+  "canonical_ledger_count": 186,
+  "remote_count": 199,
+  "additional_remote_versions": [
+    {
+      "version": "20261005150917",
+      "name": "sinjira_novel_private_delivery_v25",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261007224917",
+      "name": "temporary_sinjira_livre_i_upload_policy",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261007225257",
+      "name": "remove_temporary_sinjira_livre_i_upload_policy",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261103231235",
+      "name": "nova_poll_private_aggregates_prelaunch_20261103",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261107174807",
+      "name": "sinjira_reader_marks_v28_private_rls",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261107175617",
+      "name": "sinjira_reader_marks_v28_novel_fk_index",
+      "disposition": "historical_source_review_required"
+    },
+    {
+      "version": "20261108054703",
+      "name": "sinjira_formspree_notification_ledger",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261108224440",
+      "name": "sinjira_v25_fracture_endgame_atomic_submit",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261108225640",
+      "name": "sinjira_v25_security_push_receipt_queue",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261108225700",
+      "name": "sinjira_v25_device_session_rebind_security_hardening",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261108225740",
+      "name": "sinjira_v25_device_challenge_session_binding",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261108225750",
+      "name": "sinjira_v25_device_challenge_denial_session_guard",
+      "disposition": "matched_reviewed_source"
+    },
+    {
+      "version": "20261226032452",
+      "name": "sinjira_novel_catalog_acl_column_boundary",
+      "disposition": "verified_targeted_catalogue_acl"
+    }
+  ],
+  "reviewed_batch_count": 19,
+  "reviewed_batch": [
+    {
+      "local_version": "20260907145100",
+      "name": "sinjira_v25_security_push_receipt_queue",
+      "git_blob_sha1": "4c6a4726610aa80517abe420048c00f62feb492e",
+      "remote_versions": [
+        "20261108225640"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20260908120000",
+      "name": "sinjira_v25_live_social_foundation",
+      "git_blob_sha1": "3c33b5e2cc294a80407a5889d91b9de4efea8f76",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908121000",
+      "name": "sinjira_v25_live_social_realtime_eligibility",
+      "git_blob_sha1": "772de5e4ceeeb0a6745efa6436d3977134abf918",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908122000",
+      "name": "sinjira_v25_live_social_helper_invoker",
+      "git_blob_sha1": "a23e14bccd042baa3da957329a8c8368c9cfcb4a",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908130000",
+      "name": "sinjira_v25_live_social_moderation",
+      "git_blob_sha1": "21138a4bb307824c9ae454b0e317c74c6be5d2da",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908131000",
+      "name": "sinjira_v25_live_social_private_invites",
+      "git_blob_sha1": "56a4d456ffa5e88828ce2cfb519887ceeeec5f32",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908132000",
+      "name": "sinjira_v25_live_social_safety_convergence",
+      "git_blob_sha1": "3e62002a418fa26585507f98472e7b0da8b01073",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908140000",
+      "name": "sinjira_v25_live_social_typed_commands",
+      "git_blob_sha1": "96028abd8e5a34fd9b661a25b58270ea3fb721cf",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260908150000",
+      "name": "sinjira_v25_live_social_share_codes",
+      "git_blob_sha1": "67e8cad4d3707fff084f6c2a3401407d5069e111",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260910150000",
+      "name": "sinjira_v25_device_session_rebind_security_hardening",
+      "git_blob_sha1": "6fd2c0b70f5ffb48c38f0d134f54fc0cf041de5f",
+      "remote_versions": [
+        "20261108225700"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20260910193000",
+      "name": "sinjira_v25_device_challenge_session_binding",
+      "git_blob_sha1": "eaf3099c39374623c2c7d6de692a602244b09b9e",
+      "remote_versions": [
+        "20261108225740"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20260910221500",
+      "name": "sinjira_v25_device_challenge_denial_session_guard",
+      "git_blob_sha1": "95965603903f8ee185a80a05fb33e1e0e5906838",
+      "remote_versions": [
+        "20261108225750"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20260911001000",
+      "name": "sinjira_v25_travel_mode_country_normalization",
+      "git_blob_sha1": "d84057e197b04c1821443ffca5deb6385694cc0f",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20260911225500",
+      "name": "sinjira_v25_fracture_endgame_atomic_submit",
+      "git_blob_sha1": "c69d99f81fed4b606da1e93910adcedbf0ddfc31",
+      "remote_versions": [
+        "20261108224440"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20261107120000",
+      "name": "sinjira_reader_marks_v28",
+      "git_blob_sha1": "0346c99670ea63bd6e6a12cc099872602fc29949",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20261107185500",
+      "name": "sinjira_reader_progress_spot_v32",
+      "git_blob_sha1": "6ed2b8d78f83846bbe64f5504da777b40bfbb7a3",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20261108054703",
+      "name": "sinjira_formspree_notification_ledger",
+      "git_blob_sha1": "0bd4e7cb92ae73b8897d91f0fd67fbdff895919c",
+      "remote_versions": [
+        "20261108054703"
+      ],
+      "recorded_sql_evidence": "exact_after_outer_whitespace_trim",
+      "disposition": "do_not_replay"
+    },
+    {
+      "local_version": "20261127230813",
+      "name": "sinjira_pg17_maintain_least_privilege",
+      "git_blob_sha1": "b2a1c462ade35d0f5e5be66fc10fef6130224439",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    },
+    {
+      "local_version": "20261128082928",
+      "name": "sinjira_vault_auth_session_binding",
+      "git_blob_sha1": "60b5d3456d0861818b83e14002868679435e6513",
+      "remote_versions": [],
+      "recorded_sql_evidence": "not_established",
+      "disposition": "review_schema_and_dependencies_before_classification"
+    }
+  ],
+  "notes": [
+    "Exact comparisons used stored migration statement text, joined by newline and trimmed only at both ends, against source files with the reviewed Git blob SHA. The six matches each contain one recorded statement.",
+    "No matching name does not establish that equivalent schema changes are absent.",
+    "Do not advance the canonical ledger cutoff or apply the generic batch from this evidence. Reconcile historical sources, current schema and dependencies; future migration ordering requires separate review."
+  ]
+}
