@@ -4,12 +4,16 @@ on:
     branches: [main]
     paths:
       - 'scripts/check_novel_edge_live_denials.py'
+      - 'scripts/check_novel_catalog_live_acl.py'
+      - 'assets/js/sinjira-supabase-config.js'
       - 'scripts/check_novel_edge_authenticated_operator.py'
       - '.github/workflows/sinjira-novel-edge-live-denials.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/check_novel_edge_live_denials.py'
+      - 'scripts/check_novel_catalog_live_acl.py'
+      - 'assets/js/sinjira-supabase-config.js'
       - 'scripts/check_novel_edge_authenticated_operator.py'
       - '.github/workflows/sinjira-novel-edge-live-denials.yml'
   workflow_dispatch:
@@ -19,7 +23,7 @@ jobs:
   denial-contract:
     name: Refus HTTP 401 sans compte ni document
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Checkout sans identifiants persistants
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -29,3 +33,6 @@ jobs:
         run: python3 scripts/check_novel_edge_live_denials.py --live
       - name: Tester la recette authentifiée sur réponses fictives uniquement
         run: python3 scripts/check_novel_edge_authenticated_operator.py
+
+      - name: Vérifier les privilèges réels du catalogue sans lire de lignes
+        run: python3 scripts/check_novel_catalog_live_acl.py --live
