@@ -11,6 +11,7 @@ on:
       - 'scripts/validate_social_rls_contract.py'
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/validate_migration_reconciliation_evidence.py'
+      - 'scripts/validate_vault_release_candidate.py'
       - 'scripts/audit_production_migration_history.py'
       - 'scripts/audit_remote_edge_inventory.py'
       - 'scripts/build_supabase_production_workspace.py'
@@ -28,6 +29,7 @@ on:
       - 'scripts/validate_social_rls_contract.py'
       - 'scripts/validate_production_migration_ledger.py'
       - 'scripts/validate_migration_reconciliation_evidence.py'
+      - 'scripts/validate_vault_release_candidate.py'
       - 'scripts/audit_production_migration_history.py'
       - 'scripts/audit_remote_edge_inventory.py'
       - 'scripts/build_supabase_production_workspace.py'
@@ -102,6 +104,7 @@ jobs:
           python scripts/validate_social_rls_contract.py
           python scripts/validate_production_migration_ledger.py
           python scripts/validate_migration_reconciliation_evidence.py
+          python scripts/validate_vault_release_candidate.py
 
       - name: Construire le workspace production protégé
         shell: bash
