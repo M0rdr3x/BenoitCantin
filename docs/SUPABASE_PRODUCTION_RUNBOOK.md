@@ -646,3 +646,26 @@ autorisés restent ouverts. Le bundle v3 est conservé hors GitHub,
 sans restauration testée. Le lot de distribution du Nouvel An, MAINTAIN,
 les en-têtes HTTP et la réconciliation canonique restent distincts.
 Ne pas redéployer v4 sans motif ni réappliquer les migrations.
+
+### Coffre des consciences — qualification ciblée du 27 décembre 2026
+
+La sonde lecture seule `scripts/sql/sinjira_vault_binding_prepostflight_read_only.sql`
+a été exécutée en production : six RPC historiques exécutables par service_role,
+aucune RPC liée à la session Auth, aucune colonne UUID de liaison, zéro EXECUTE
+client sur ces RPC, deux tables privées avec RLS, zéro table avec SELECT ou
+INSERT/UPDATE/DELETE client détecté. Verdict : LEGACY_STATE_REQUIRES_COORDINATED_ROLLOUT.
+La fonction conscience-vault distante est ACTIVE v2, JWT actif; ses trois fichiers
+diffèrent du dépôt. Ce relevé ne démontre pas une fuite ni une recette fonctionnelle.
+
+Ne pas déployer le contrôleur GitHub seul : il appelle les six RPC _bound encore
+absentes. La migration 20261128082928 (blob 60b5d3456d0861818b83e14002868679435e6513)
+révoque les capacités existantes et les droits serveur des six RPC historiques;
+elle doit être coordonnée avec la fonction et toutes ses dépendances, dont
+_shared/active-aal2-session.ts. Avant intervention : vérifier la sauvegarde
+restaurable, inventorier les dépendances et préparer une fenêtre d'intervention
+et un plan de restauration testable, obtenir une autorisation spécifique.
+Après intervention : exiger BOUND_METADATA_READY_FOR_REVIEW, comparer les
+sources Edge et JWT, vérifier les sessions AAL2 valides, révoquées et expirées
+avec des comptes de test, sans journaliser de contenu privé. Le verdict de
+métadonnées ne démontre ni l'identité des signatures/corps SQL ni la sécurité
+de bout en bout. Aucun changement de production n'a été effectué ici.
