@@ -13,6 +13,7 @@ import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
 from check_novel_edge_live_denials import ENDPOINT, MAX_BODY, NoRedirect
+from check_novel_catalog_live_acl import CONFIG, public_key, check_projections
 
 NOVEL = "la-cendre-du-jugement"
 ORIGIN = "https://gpvivleexywljowcqkru.supabase.co"
@@ -138,6 +139,10 @@ def main():
     request("authenticated unknown novel", denied, b'{"slug":"fixture-unpublished-smoke"}', 404)
     request("authenticated reader without entitlement", denied,
             json.dumps({"slug":NOVEL}).encode(), 403)
+    # The real Edge denials above establish that this session reached the
+    # authenticated handler. Reuse it only for fixed zero-row GET projections.
+    print("Authenticated catalogue: five read-only projections, no rows requested")
+    check_projections(public_key(CONFIG.read_text(encoding="utf-8")), token=denied)
     if args.live_authorized:
         if input("Confirm one private signed link may be created, not opened (type CONFIRM): ") != "CONFIRM":
             raise ValueError("Not confirmed")
@@ -145,6 +150,7 @@ def main():
         require(token_subject(allowed) != denied_id)
         request("authenticated reader with entitlement", allowed,
                 json.dumps({"slug":NOVEL}).encode(), 200)
+        check_projections(public_key(CONFIG.read_text(encoding="utf-8")), token=allowed)
 
 
 if __name__ == "__main__":
