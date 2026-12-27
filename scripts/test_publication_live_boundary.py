@@ -192,12 +192,19 @@ class PublicationMonitorSecurityTests(unittest.TestCase):
         self.assertEqual(boundary.validate_private_headers(200, good), [])
         for key in expected:
             with self.subTest(missing=key):
-                self.assertTrue(boundary.validate_private_headers(200, make_headers(
-                    {k: v for k, v in expected.items() if k != key})))
+                self.assertEqual(boundary.validate_private_headers(200, make_headers(
+                    {k: v for k, v in expected.items() if k != key})), [f"{key}: absent"])
             with self.subTest(duplicate=key):
                 duplicated = make_headers(expected)
                 duplicated[key.lower()] = expected[key]
-                self.assertTrue(boundary.validate_private_headers(200, duplicated))
+                self.assertEqual(boundary.validate_private_headers(200, duplicated),
+                                 [f"{key}: dupliqué"])
+        for key in ("Cache-Control", "X-Frame-Options", "Referrer-Policy",
+                    "Pragma", "X-Content-Type-Options"):
+            with self.subTest(nonconforming=key):
+                # Diagnostic must not reproduce an arbitrary received value.
+                self.assertEqual(boundary.validate_private_headers(200, make_headers(
+                    {**expected, key: "synthetic-private-value"})), [f"{key}: non conforme"])
         for code in (301, 302, 403, 404, 500):
             self.assertTrue(boundary.validate_private_headers(code, good))
         for key, value in (

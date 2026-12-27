@@ -220,11 +220,17 @@ def validate_private_headers(status: int, headers) -> list[str]:
     }
     for key, value in expected.items():
         values = headers.get_all(key, [])
-        if len(values) != 1 or values[0].strip().lower() != value:
-            errors.append(f"{key}: absent, dupliqué ou non conforme")
+        if not values:
+            errors.append(f"{key}: absent")
+        elif len(values) != 1:
+            errors.append(f"{key}: dupliqué")
+        elif values[0].strip().lower() != value:
+            errors.append(f"{key}: non conforme")
     policies = headers.get_all("Content-Security-Policy", [])
-    if len(policies) != 1:
-        errors.append("Content-Security-Policy: en-tête unique obligatoire")
+    if not policies:
+        errors.append("Content-Security-Policy: absent")
+    elif len(policies) != 1:
+        errors.append("Content-Security-Policy: dupliqué")
     else:
         directives: dict[str, list[str]] = {}
         for part in policies[0].split(";"):
@@ -247,7 +253,11 @@ def validate_private_headers(status: int, headers) -> list[str]:
         if directives.get("upgrade-insecure-requests") != []:
             errors.append("Content-Security-Policy: upgrade-insecure-requests obligatoire")
     hsts = headers.get_all("Strict-Transport-Security", [])
-    if len(hsts) != 1 or "max-age=31536000" not in {
+    if not hsts:
+        errors.append("Strict-Transport-Security: absent")
+    elif len(hsts) != 1:
+        errors.append("Strict-Transport-Security: dupliqué")
+    elif "max-age=31536000" not in {
         token.strip().lower() for token in hsts[0].split(";")
     }:
         errors.append("Strict-Transport-Security: durée canonique d'un an obligatoire")
