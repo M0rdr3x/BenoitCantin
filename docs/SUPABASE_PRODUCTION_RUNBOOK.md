@@ -615,3 +615,34 @@ En cas d'écart, arrêter les autres déploiements; toute restauration doit
 faibles. Le candidat ne publie pas le roman et ne constitue pas le service
 de distribution du Nouvel An. La réconciliation du ledger et MAINTAIN
 restent des lots indépendants.
+
+### Synchronisation Edge roman effectivement réalisée — 26 décembre 2026
+
+Autorisation explicite reçue pour get-novel-file-url uniquement. PR #1462 :
+29/29 workflows avant fusion et 22/22 après fusion sur
+`1a0e2b5ed5e685df3c739ef1de6b7f5fd653d471`. Relance WebKit réussie
+(job 160704326509), seuils inchangés. Les cinq blobs Git du manifeste
+ont été vérifiés immédiatement avant le déploiement. Sauvegarde privée
+des trois sources v3, CRC et empreintes SHA-256 vérifiées.
+
+Déploiement ciblé via le service Supabase : v3 vers v4, ACTIVE,
+verify_jwt=true. Identité du bundle v4 :
+`18a03178c4c0977602529ebe26f55e69d9acf18eb49dd16e158ae833f2ee9cd0`.
+Une nouvelle lecture distante a confirmé les trois contenus exacts
+du candidat. Inventaire avant/après : 32 fonctions, les 31 autres
+identités/version/configuration inchangées. Historique des 199 migrations
+identique avant/après. Aucun déploiement général ni migration SQL.
+
+Postvol lecture seule : 0 droit privé client, 36 droits catalogue,
+0 SELECT au niveau table, 0 rôle client en écriture, 3 droits serveur,
+21 colonnes, RLS active, READY_FOR_REVIEW. Un roman prêt en stockage
+privé, aucun roman lié à un bucket public. Aucun document ouvert,
+aucune URL signée créée, aucun changement de statut de publication.
+
+La parité du code et les contrôles SQL ne constituent pas une recette
+JWT/PostgREST de bout en bout. Les 34 scénarios synthétiques ont réussi
+avant déploiement; les essais réels avec comptes autorisés et non
+autorisés restent ouverts. Le bundle v3 est conservé hors GitHub,
+sans restauration testée. Le lot de distribution du Nouvel An, MAINTAIN,
+les en-têtes HTTP et la réconciliation canonique restent distincts.
+Ne pas redéployer v4 sans motif ni réappliquer les migrations.

@@ -89,7 +89,7 @@
     card.innerHTML='<button class="sinjira-pwa-install__close" type="button" aria-label="Masquer cette proposition">×</button>' +
       '<button class="sinjira-pwa-install__reveal" type="button" data-pwa-install-reveal aria-expanded="false" aria-controls="sinjira-pwa-install-details">Installer SINJIRA™</button>' +
       '<div class="sinjira-pwa-install__details" id="sinjira-pwa-install-details" hidden>' +
-      '<div class="sinjira-pwa-install__top"><img src="/android-chrome-192x192.png" alt=""><div><h2>Installer SINJIRA™</h2><p>Ajoutez SINJIRA™ à votre appareil comme une application. Aucun magasin d’applications ni service payant n’est nécessaire.</p></div></div>' +
+      '<div class="sinjira-pwa-install__top"><img data-pwa-detail-image alt="" width="44" height="44" decoding="async" loading="lazy"><div><h2>Installer SINJIRA™</h2><p>Ajoutez SINJIRA™ à votre appareil comme une application. Aucun magasin d’applications ni service payant n’est nécessaire.</p></div></div>' +
       '<div class="sinjira-pwa-install__actions"><button class="btn btn-primary btn-small" type="button" data-pwa-install-action>Installer</button></div></div>';
     var details=card.querySelector('.sinjira-pwa-install__details');
     var reveal=card.querySelector('[data-pwa-install-reveal]');
@@ -121,6 +121,11 @@
     }
     function setExpanded(open){
       details.hidden=!open;
+      // The decorative icon is not needed until the reader expands the card.
+      if(open){
+        var icon=details.querySelector('[data-pwa-detail-image]');
+        if(icon&&!icon.hasAttribute('src'))icon.src='/android-chrome-192x192.png';
+      }
       reveal.setAttribute('aria-expanded',open?'true':'false');
       card.className='sinjira-pwa-install'+(open?'':' is-collapsed');
       if(!open)card.scrollTop=0;
