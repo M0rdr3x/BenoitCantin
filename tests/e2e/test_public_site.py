@@ -125,6 +125,87 @@ def check_skip_links(browser):
             context.close()
 
 
+def check_private_resource_referrers(browser):
+    """Measure actual HTTP request headers on a loopback-only fixture server."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    assert_true(IS_LOCAL, "Referrer fixture must run on the isolated local site")
+    root = Path(__file__).resolve().parents[2]
+    control = "/__referrer_control__.html"
+    control_css = "/__referrer_control__.css"
+    documents = {
+        control: b'<meta name="referrer" content="unsafe-url"><link rel="stylesheet" href="/__referrer_control__.css">',
+        "/compte/connexion.html": (root / "compte/connexion.html").read_bytes(),
+        "/admin/sinjira/": (root / "admin/sinjira/index.html").read_bytes(),
+        "/app/": (root / "app/index.html").read_bytes(),
+        "/histoire-de-vie/remise.html": (root / "histoire-de-vie/remise.html").read_bytes(),
+    }
+    styles = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            # Do not journal URLs or header values.
+            pass
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path in documents:
+                body = documents[path]
+                status, kind = 200, "text/html; charset=utf-8"
+            elif path == control_css or path.startswith("/assets/css/"):
+                referer = self.headers.get("Referer")
+                styles.append((referer is not None, referer == expected_url,
+                               path == control_css))
+                body = b""
+                status, kind = 200, "text/css"
+            else:
+                body = b""
+                status, kind = 404, "text/plain"
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        origin = "http://127.0.0.1:" + str(server.server_port)
+        expected_url = ""
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            for path in documents:
+                styles.clear()
+                expected_url = origin + path + "?fixture=synthetic"
+                context = browser.new_context(java_script_enabled=False,
+                                              service_workers="block", locale="fr-CA")
+                try:
+                    # The local requests are NOT intercepted by Playwright.
+                    # Only external requests are blocked; the server serves
+                    # fixed HTML, empty CSS and 404 for everything else.
+                    context.route(lambda url: urlparse(url).netloc != urlparse(origin).netloc
+                                  or urlparse(url).scheme != "http",
+                                  lambda route: route.abort())
+                    page = context.new_page()
+                    response = page.goto(expected_url, wait_until="load", timeout=30000)
+                    assert_true(response is not None and response.status == 200,
+                                "Referrer fixture page unavailable")
+                    assert_true(bool(styles), f"{path}: no stylesheet request observed")
+                    if path == control:
+                        assert_true(styles == [(True, True, True)],
+                                    f"Positive HTTP control failed: {styles}")
+                    else:
+                        assert_true(not any(item[0] for item in styles),
+                                    f"{BROWSER_NAME}: referrer leaked from {path}")
+                finally:
+                    context.close()
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+    print(f"OK {BROWSER_NAME}: HTTP referrer control and four sensitive page stylesheet policies")
+
+
 def check_legal_navigation(browser):
     # Sommaire natif : aucun compte, aucun script requis, aucune écriture.
     legal_pages = {"avis-legal.html": 10, "confidentialite.html": 13,
@@ -2180,6 +2261,7 @@ def run() -> None:
         if IS_LOCAL:
             check_legal_navigation(browser)
             check_skip_links(browser)
+            check_private_resource_referrers(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
