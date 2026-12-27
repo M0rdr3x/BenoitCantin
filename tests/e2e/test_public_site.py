@@ -77,9 +77,15 @@ def check_skip_links(browser):
                       else route.abort())
         try:
             page = context.new_page()
-            for path in paths:
+            # Private shells are tested without JS or sessions; native navigation
+            # must work even before an authentication runtime is available.
+            private_shells = ("admin/sinjira/", "app/") if not js else ()
+            for path in (*paths, *private_shells):
                 response = page.goto(urljoin(BASE_URL,path),wait_until="domcontentloaded",timeout=30000)
                 assert_true(response is not None and response.ok, f"{path}: page inaccessible")
+                if path in private_shells:
+                    assert_true(page.locator("a.skip-link").count() == 1,
+                                f"{path}: lien d’évitement dupliqué")
                 skip = page.locator("a.skip-link").first
                 target = skip.get_attribute("href")
                 main = page.locator("main")
