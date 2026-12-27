@@ -125,6 +125,60 @@ def check_skip_links(browser):
             context.close()
 
 
+def check_private_resource_referrers(browser):
+    """Exercise actual stylesheet requests, not just the HTML meta declaration."""
+    assert_true(IS_LOCAL, "Referrer fixture must run on the isolated local site")
+    control = "__referrer_control__.html?fixture=synthetic"
+    control_css = urljoin(BASE_URL, "__referrer_control__.css")
+    paths = (control, "compte/connexion.html?fixture=synthetic",
+             "admin/sinjira/?fixture=synthetic", "app/?fixture=synthetic",
+             "histoire-de-vie/remise.html?fixture=synthetic")
+    for path in paths:
+        document_url = urljoin(BASE_URL, path)
+        # Fresh, unsigned context; no authentication, JS or service worker.
+        context = browser.new_context(java_script_enabled=False,
+                                      service_workers="block", locale="fr-CA")
+        styles = []
+
+        def intercept(route):
+            req = route.request
+            if req.resource_type == "document" and req.url == document_url:
+                if path == control:
+                    route.fulfill(status=200, content_type="text/html",
+                                  body='<link rel="stylesheet" href="/__referrer_control__.css">')
+                else:
+                    route.continue_()
+                return
+            if (req.resource_type == "stylesheet" and
+                    urlparse(req.url).scheme == urlparse(BASE_URL).scheme and
+                    urlparse(req.url).netloc == urlparse(BASE_URL).netloc):
+                # Capture only a boolean; never record a URL or header value.
+                referer = req.all_headers().get("referer")
+                styles.append((bool(referer), referer == document_url,
+                               req.url == control_css))
+                route.fulfill(status=200, content_type="text/css", body="")
+                return
+            # No external connections or private data requests.
+            route.abort()
+
+        try:
+            context.route("**/*", intercept)
+            page = context.new_page()
+            response = page.goto(document_url, wait_until="load", timeout=30000)
+            assert_true(response is not None and response.status == 200,
+                        "Referrer fixture page unavailable")
+            assert_true(bool(styles), "No stylesheet request observed")
+            if path == control:
+                assert_true(styles == [(True, True, True)],
+                            "Positive control did not observe the expected Referer")
+            else:
+                assert_true(not any(item[0] for item in styles),
+                            f"{BROWSER_NAME}: referrer leaked from {path.split('?')[0]}")
+        finally:
+            context.close()
+    print(f"OK {BROWSER_NAME}: referrer control and four sensitive page stylesheet policies")
+
+
 def check_legal_navigation(browser):
     # Sommaire natif : aucun compte, aucun script requis, aucune écriture.
     legal_pages = {"avis-legal.html": 10, "confidentialite.html": 13,
@@ -2180,6 +2234,7 @@ def run() -> None:
         if IS_LOCAL:
             check_legal_navigation(browser)
             check_skip_links(browser)
+            check_private_resource_referrers(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
