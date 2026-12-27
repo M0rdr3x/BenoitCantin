@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "mode": "reviewed_candidate_not_deployment_authorization",
+  "source_commit": "3433f881a5aab4faab7d2c943dfb970637b90892",
+  "target": {
+    "slug": "conscience-vault",
+    "verify_jwt": true,
+    "entrypoint": "conscience-vault/index.ts"
+  },
+  "observed_remote": {
+    "version": 2,
+    "status": "ACTIVE",
+    "verify_jwt": true,
+    "ezbr_sha256": "73f2be639b02d89f089a1bf7b5c36d1ef14d1fecfe8595e2b511e2f335dcd105",
+    "source_count": 3
+  },
+  "files": [
+    {
+      "path": "supabase/functions/conscience-vault/index.ts",
+      "git_blob_sha1": "dfc746096f8ffa9133b853ca60fcb81e091a5776"
+    },
+    {
+      "path": "supabase/functions/_shared/auth.ts",
+      "git_blob_sha1": "8573282efb01d620ef08642269ad71c93c1b7491"
+    },
+    {
+      "path": "supabase/functions/_shared/cors.ts",
+      "git_blob_sha1": "4c4ab8bc356fad4992669822619ee4c3dbc62a78"
+    },
+    {
+      "path": "supabase/functions/_shared/active-aal2-session.ts",
+      "git_blob_sha1": "bdf826dbb6e46192c71856fed24abb88fdddc8c4"
+    },
+    {
+      "path": "supabase/migrations/20261128082928_sinjira_vault_auth_session_binding.sql",
+      "git_blob_sha1": "60b5d3456d0861818b83e14002868679435e6513"
+    },
+    {
+      "path": "supabase/config.toml",
+      "git_blob_sha1": "25ae374498856627279714cd35c462f567f21f88"
+    },
+    {
+      "path": "scripts/sql/sinjira_vault_binding_prepostflight_read_only.sql",
+      "git_blob_sha1": "92a25fe95fcb4ac7f839009649b0abf716a83efe"
+    }
+  ],
+  "dependencies": {
+    "present_service_only": [
+      "service_conscience_evaluate_access_session(uuid,text,text,text,text,text,text,uuid)",
+      "service_conscience_open_session(uuid,text,integer,text,text,text,integer)",
+      "service_conscience_list_entries(uuid,uuid)",
+      "service_conscience_create_entry(uuid,uuid,text,text)",
+      "service_conscience_update_entry(uuid,uuid,uuid,text,text)",
+      "service_conscience_delete_entry(uuid,uuid,uuid)",
+      "service_conscience_revoke_session(uuid,uuid)"
+    ],
+    "present_authenticated_and_service": [
+      "security_list_sessions()",
+      "is_sinjira_admin(uuid)"
+    ],
+    "missing_bound_count": 6
+  },
+  "requirements": [
+    "restorable database backup confirmed",
+    "private complete previous Edge bundle backup",
+    "specific authorization for coordinated SQL and Edge rollout",
+    "review exact function bodies, dependencies and coordinated interruption/recovery plan",
+    "real AAL2 and revoked-session qualification",
+    "no global sync, no unrelated migrations, no novel publication"
+  ]
+}
