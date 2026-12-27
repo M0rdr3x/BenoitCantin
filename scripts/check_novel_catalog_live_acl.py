@@ -41,11 +41,16 @@ def verify_denied(status, headers, body):
     require(isinstance(result, dict) and result.get("code") == "42501")
 
 
-def probe(label, projection, key, allowed):
+def probe(label, projection, key, allowed, *, token=None):
     require(projection in (",".join(PUBLIC), *PRIVATE, "*"))
+    headers = {"apikey": key, "Accept": "application/json"}
+    if token is not None:
+        require(isinstance(token, str) and len(token) <= 16384 and
+                re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", token))
+        headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(
         ENDPOINT + "?" + urlencode({"select": projection, "limit": 0}),
-        headers={"apikey": key, "Accept": "application/json"}, method="GET")
+        headers=headers, method="GET")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
         response = opener.open(req, timeout=15)
@@ -63,6 +68,13 @@ def probe(label, projection, key, allowed):
             require(status in (401, 403))
             verify_denied(status, response.headers, response.read(MAX_BODY + 1))
     print(f"OK: {label}: HTTP {status}")
+
+
+def check_projections(key, *, token=None):
+    probe("18 public catalogue columns, zero rows", ",".join(PUBLIC), key, True, token=token)
+    for column in PRIVATE:
+        probe("private column refused: " + column, column, key, False, token=token)
+    probe("wildcard refused", "*", key, False, token=token)
 
 
 def self_test():
@@ -87,16 +99,43 @@ def self_test():
         raise AssertionError("Unsafe denial accepted")
     print("OK: eight negative Data API denial tests")
 
+    # No network in these fixtures. Assert the exact request shape and that a
+    # surprising private success is rejected before reading its response.
+    from unittest.mock import patch, MagicMock
+    from urllib.parse import parse_qs, urlsplit
+    for token in (None, "fixture.header.signature"):
+        with patch.object(urllib.request, "build_opener") as build:
+            response = MagicMock()
+            response.getcode.return_value = 200
+            response.read.return_value = b"[]"
+            response.__enter__.return_value = response
+            opener = build.return_value
+            opener.open.return_value = response
+            probe("synthetic public projection", ",".join(PUBLIC), "fixture", True, token=token)
+            req = opener.open.call_args.args[0]
+            parsed = urlsplit(req.full_url)
+            require(parsed.scheme + "://" + parsed.netloc + parsed.path == ENDPOINT)
+            require(req.get_method() == "GET")
+            require(parse_qs(parsed.query) == {"select": [",".join(PUBLIC)], "limit": ["0"]})
+            require(req.get_header("Apikey") == "fixture")
+            require(req.get_header("Authorization") == (None if token is None else "Bearer " + token))
+            response.read.reset_mock()
+            try:
+                probe("synthetic unexpected private success", PRIVATE[0], "fixture", False, token=token)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Unexpected private success accepted")
+            response.read.assert_not_called()
+    print("OK: anonymous and authenticated request isolation fixtures")
+
 
 if __name__ == "__main__":
     try:
         self_test()
         if sys.argv[1:] == ["--live"]:
             key = public_key(CONFIG.read_text(encoding="utf-8"))
-            probe("18 public catalogue columns, zero rows", ",".join(PUBLIC), key, True)
-            for column in PRIVATE:
-                probe("private column refused: " + column, column, key, False)
-            probe("wildcard refused", "*", key, False)
+            check_projections(key)
         elif sys.argv[1:]:
             raise ValueError("Invalid arguments")
     except (ValueError, OSError, TypeError, RecursionError):
