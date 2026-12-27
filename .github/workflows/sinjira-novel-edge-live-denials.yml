@@ -4,11 +4,13 @@ on:
     branches: [main]
     paths:
       - 'scripts/check_novel_edge_live_denials.py'
+      - 'scripts/check_novel_edge_authenticated_operator.py'
       - '.github/workflows/sinjira-novel-edge-live-denials.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/check_novel_edge_live_denials.py'
+      - 'scripts/check_novel_edge_authenticated_operator.py'
       - '.github/workflows/sinjira-novel-edge-live-denials.yml'
   workflow_dispatch:
 permissions:
@@ -25,3 +27,5 @@ jobs:
           persist-credentials: false
       - name: Vérifier les refus réels sans secret
         run: python3 scripts/check_novel_edge_live_denials.py --live
+      - name: Tester la recette authentifiée sur réponses fictives uniquement
+        run: python3 scripts/check_novel_edge_authenticated_operator.py
