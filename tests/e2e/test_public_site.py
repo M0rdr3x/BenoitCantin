@@ -90,7 +90,7 @@ def check_skip_links(browser):
                 skip.press("Enter")
                 try:
                     page.wait_for_function("(id)=>document.activeElement.id===id",arg=target[1:],timeout=5000)
-                except Exception as exc:
+                except PlaywrightTimeoutError as exc:
                     # Report only fixed route and bounded DOM state, never URLs,
                     # text, inputs, account data or arbitrary element attributes.
                     state = page.evaluate("""(id) => {
@@ -104,7 +104,10 @@ def check_skip_links(browser):
                             targetTabIndex: target?.tabIndex ?? null,
                             targetRendered: !!target?.getClientRects().length,
                             fragmentMatches: location.hash === '#' + id,
-                            readyState: document.readyState
+                            readyState: document.readyState,
+                            documentFocused: document.hasFocus(),
+                            targetVisibility: target ? getComputedStyle(target).visibility : null,
+                            targetDisplay: target ? getComputedStyle(target).display : null
                         };
                     }""", target[1:])
                     raise AssertionError(
