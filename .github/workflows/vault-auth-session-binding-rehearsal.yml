@@ -31,14 +31,57 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s  %s\n' 'f9d47832451382eefbec3d3d859b05f72d1696dec1a5d312f2b048ff31b494dd' 'supabase/migrations/20261128082928_sinjira_vault_auth_session_binding.sql' | sha256sum --check --strict
-      - name: Démarrer la pile locale et rejouer la migration
-        run: supabase start
-      - name: Vérifier les autorisations et la révocation
+      - name: Isoler PostgreSQL local et exécuter les 36 assertions
         shell: bash
         run: |
           set -euo pipefail
+          supabase db start --help >/dev/null
+          config=supabase/config.toml
+          backup=$(mktemp)
+          cp "$config" "$backup"
+          # The pinned CLI reads this disposable checkout config. Never link a project.
+          python3 - <<'PY'
+          import os
+          import re
+          import socket
+          import tomllib
+          from pathlib import Path
+
+          path = Path("supabase/config.toml")
+          source = path.read_text(encoding="utf-8")
+          original = tomllib.loads(source)
+          if original.get("project_id") != "gpvivleexywljowcqkru" or "db" in original:
+              raise SystemExit("Unexpected versioned config; review isolation setup")
+          if Path("supabase/.temp/project-ref").exists():
+              raise SystemExit("Refusing a linked project")
+          identity = "vault-ci-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+          if not re.fullmatch(r"vault-ci-[0-9]+-[0-9]+", identity):
+              raise SystemExit("Invalid local identity")
+          with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+              sock.bind(("0.0.0.0", 0))
+              port = sock.getsockname()[1]
+          updated, count = re.subn(r'^project_id = "[^"]+"$', f'project_id = "{identity}"', source, flags=re.M)
+          if count != 1:
+              raise SystemExit("Unexpected project identity declaration")
+          updated += f"\n[db]\nport = {port}\n"
+          parsed = tomllib.loads(updated)
+          if parsed["project_id"] != identity or parsed["db"]["port"] != port:
+              raise SystemExit("Invalid isolated config")
+          path.write_text(updated, encoding="utf-8")
+          print(f"Local rehearsal: {identity}, available DB port {port}")
+          PY
+          cleanup() {
+            result=$?
+            trap - EXIT
+            if ! supabase stop --no-backup; then
+              echo "::error::Isolated local stack cleanup failed"
+              result=1
+            fi
+            cp "$backup" "$config"
+            rm -f "$backup"
+            exit "$result"
+          }
+          trap cleanup EXIT
+          supabase db start
           supabase migration list --local
           supabase test db supabase/security-candidates/vault_auth_session_binding.test.sql --local
-      - name: Arrêter la pile locale
-        if: always()
-        run: supabase stop --no-backup || true
