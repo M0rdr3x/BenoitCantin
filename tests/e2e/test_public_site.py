@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import time
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -94,9 +95,24 @@ def check_skip_links(browser):
                 skip.focus()
                 assert_true(skip.evaluate("(e)=>document.activeElement===e"), f"{path}: lien non focalisé")
                 skip.press("Enter")
-                try:
-                    page.wait_for_function("(id)=>document.activeElement.id===id",arg=target[1:],timeout=5000)
-                except PlaywrightTimeoutError as exc:
+                # Poll from the test process, not the page's animation frame.
+                # WebKit can throttle frame callbacks while the native focus
+                # and fragment have already changed (including JS-off contexts).
+                deadline = time.monotonic() + 5
+                focused = False
+                while time.monotonic() < deadline:
+                    focused = page.evaluate(
+                        "(id)=>document.activeElement===document.getElementById(id)"
+                        " && document.activeElement!==null && location.hash==='#'+id",
+                        target[1:],
+                    )
+                    if focused and time.monotonic() <= deadline:
+                        break
+                    focused = False
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0:
+                        time.sleep(min(0.05, remaining))
+                if not focused:
                     # Report only fixed route and bounded DOM state, never URLs,
                     # text, inputs, account data or arbitrary element attributes.
                     state = page.evaluate("""(id) => {
@@ -119,7 +135,7 @@ def check_skip_links(browser):
                     raise AssertionError(
                         f"{BROWSER_NAME}: skip-link focus failed on {path or '/'} "
                         f"(js={js}, width={width}, state={state})"
-                    ) from exc
+                    )
                 assert_true(urlparse(page.url).fragment == target[1:], f"{path}: ancre non atteinte")
         finally:
             context.close()
