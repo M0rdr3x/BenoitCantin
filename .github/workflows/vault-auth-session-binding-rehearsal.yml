@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/security-candidates/vault_auth_session_binding*.sql'
+      - 'scripts/rehearse_vault_local_backup_restore.sh'
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - '.github/workflows/vault-auth-session-binding-rehearsal.yml'
@@ -85,3 +86,5 @@ jobs:
           supabase db start
           supabase migration list --local
           supabase test db supabase/security-candidates/vault_auth_session_binding.test.sql --local
+          bash -n scripts/rehearse_vault_local_backup_restore.sh
+          bash scripts/rehearse_vault_local_backup_restore.sh
