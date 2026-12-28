@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "mode": "reviewed_candidate_not_deployment_authorization",
-  "source_commit": "3433f881a5aab4faab7d2c943dfb970637b90892",
+  "source_commit": "038c9a0389df28560d7fb62a4f177e7b5fa641d3",
   "target": {
     "slug": "conscience-vault",
     "verify_jwt": true,
@@ -41,7 +41,7 @@
     },
     {
       "path": "scripts/sql/sinjira_vault_binding_prepostflight_read_only.sql",
-      "git_blob_sha1": "92a25fe95fcb4ac7f839009649b0abf716a83efe"
+      "git_blob_sha1": "1e9123708f940ec18dd03039fd9383762a7e7cf4"
     }
   ],
   "dependencies": {
