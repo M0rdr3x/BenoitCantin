@@ -669,3 +669,26 @@ sources Edge et JWT, vérifier les sessions AAL2 valides, révoquées et expiré
 avec des comptes de test, sans journaliser de contenu privé. Le verdict de
 métadonnées ne démontre ni l'identité des signatures/corps SQL ni la sécurité
 de bout en bout. Aucun changement de production n'a été effectué ici.
+
+### Coffre — restauration sélective et périmètre complet du prévol
+
+PR #1475 : 36/36 assertions pgTAP réussies. PR #1476 : restauration
+sélective locale des trois tables fictives avec empreintes identiques,
+refus d'une session Auth révoquée et lecture après nouvelle session AAL2
+(run 52221834336). Requalification 32/32 puis fusion b34f170.
+Ce test ne restaure pas un projet Supabase complet ni un backup hébergé.
+
+Le prévol initial ne couvrait que conscience_vault_sessions et
+conscience_vault_audit. Le périmètre corrigé inclut explicitement
+private.conscience_entries, table de contenu, et le droit TRUNCATE.
+Exécution distante en lecture seule : 3/3 tables avec RLS, 0 table
+accessible en SELECT ou en écriture client selon les droits examinés,
+6 RPC historiques exécutables par service_role, 0 RPC liée et 0 colonne
+de liaison. Verdict LEGACY_STATE_REQUIRES_COORDINATED_ROLLOUT.
+Le manifeste actualisé épingle ce prévol sans modifier la migration
+ni les quatre fichiers Edge. Aucun contenu utilisateur n'a été lu.
+
+Les conditions de sauvegarde restaurable de production, revue du
+retour arrière coordonné et autorisation spécifique restent obligatoires.
+Ne jamais restaurer aveuglément les sessions ou écraser des données
+utilisateur récentes. Aucun changement de production dans ce lot.
