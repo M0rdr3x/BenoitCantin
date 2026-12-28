@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, private, auth, extensions;
-select plan(28);
+select plan(36);
 -- Only synthetic accounts in an isolated local stack.
 -- Supply the same mandatory profile metadata as the real local signup smoke.
 -- Do not disable or bypass the account creation trigger.
@@ -44,10 +44,18 @@ delete from auth.sessions where id='b1000000-0000-4000-8000-000000000001';
 set local role service_role;
 select throws_ok($q$select public.service_conscience_list_entries_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000001')$q$,'42501','AUTH_REQUIRED','revoked auth cannot list');
 select throws_ok($q$select public.service_conscience_create_entry_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000001', 'local_test', 'unwanted')$q$,'42501','AUTH_REQUIRED','revoked auth cannot write');
+select throws_ok($q$select public.service_conscience_update_entry_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000001',(select entry_id from vault_probe),'local_test','unwanted')$q$,'42501','AUTH_REQUIRED','revoked auth cannot update');
+select throws_ok($q$select public.service_conscience_delete_entry_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000001',(select entry_id from vault_probe))$q$,'42501','AUTH_REQUIRED','revoked auth cannot delete');
+select throws_ok($q$select public.service_conscience_revoke_session_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000001')$q$,'42501','AUTH_REQUIRED','revoked auth cannot revoke capability');
 update vault_probe set id=public.service_conscience_open_session_bound('a1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000002','aal2',20,'allow','conscience_vault','v25.0',300);
 reset role;
 select is((select count(*) from private.conscience_vault_sessions where user_id='a1000000-0000-4000-8000-000000000001' and revoked_at is null),1::bigint,'rotation leaves only one active capability');
 set local role service_role;
+select is((select content_payload from public.service_conscience_list_entries_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002')),'synthetic'::text,'reconnection preserves existing content');
+select is(public.service_conscience_update_entry_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002',(select entry_id from vault_probe),'local_test','synthetic updated'),true,'new bound session may update existing entry');
+select is((select content_payload from public.service_conscience_list_entries_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002')),'synthetic updated'::text,'new session reads updated content');
+select is(public.service_conscience_delete_entry_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002',(select entry_id from vault_probe)),true,'new bound session may delete existing entry');
+select is((select count(*) from public.service_conscience_list_entries_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002')),0::bigint,'deleted synthetic entry no longer visible');
 select is(public.service_conscience_revoke_session_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002'),true,'origin can revoke');
 select throws_ok($q$select public.service_conscience_list_entries_bound('a1000000-0000-4000-8000-000000000001',(select id from vault_probe),'b1000000-0000-4000-8000-000000000002')$q$,'42501','VAULT_SESSION_INVALID','revoked capability cannot list');
 reset role;
