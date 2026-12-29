@@ -222,6 +222,53 @@ def check_private_resource_referrers(browser):
     print(f"OK {BROWSER_NAME}: HTTP referrer control and four sensitive page stylesheet policies")
 
 
+def check_newyear_release_boundary(browser):
+    """Test the actual event markup and runtime with a synthetic clock, not a release."""
+    import re
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "index.html").read_text(encoding="utf-8")
+    script = (root / "assets/js/sinjira-nouvel-an-2027.js").read_text(encoding="utf-8")
+    matches = re.findall(r'<section id="sinjira-nouvel-an"\b.*?</section>', html, re.S)
+    assert_true(len(matches) == 1 and html.count("sinjira-nouvel-an-2027.js?v=2") == 1,
+                "New Year event source or cache version changed")
+    pending = "En attente de validation officielle du PDF. Aucun téléchargement disponible."
+    reached = "La date cible est atteinte. Le PDF reste en attente de validation officielle. Aucun téléchargement disponible."
+    target = 1798779600000  # 2027-01-01 05:00:00 UTC / midnight Quebec.
+    for offset, expected, seconds in ((-1000, pending, "01"), (0, reached, "00"),
+                                      (86400000, reached, "00")):
+        ctx = browser.new_context(service_workers="block", locale="fr-CA")
+        ctx.route("**/*", lambda route: route.abort())
+        try:
+            page = ctx.new_page()
+            page.set_content(matches[0])
+            section = page.locator("#sinjira-nouvel-an")
+            assert_true(section.locator("time").get_attribute("datetime") == "2027-01-01T00:00:00-05:00",
+                        "New Year time zone changed")
+            assert_true(section.locator("[data-ny-status]").inner_text() == pending,
+                        "Native event markup must remain pending")
+            page.evaluate("(value) => { window.__fixtureNow = value; Date.now = () => window.__fixtureNow; }",
+                          target + offset)
+            page.add_script_tag(content=script)
+            assert_true(section.locator("[data-ny-status]").inner_text() == expected,
+                        "New Year date must not unlock publication")
+            assert_true(section.locator("[data-ny='seconds']").inner_text() == seconds,
+                        "Countdown boundary incorrect")
+            assert_true(all(section.locator(f"[data-ny='{unit}']").inner_text() == "00"
+                            for unit in ("days", "hours", "minutes")),
+                        "Countdown boundary incorrect")
+            assert_true(section.locator("a, form, button, iframe, object, embed").count() == 0,
+                        "Unexpected download or action in the pending event")
+            if offset < 0:
+                page.evaluate("(value) => { window.__fixtureNow = value; document.dispatchEvent(new Event('visibilitychange')); }", target)
+                assert_true(section.locator("[data-ny-status]").inner_text() == reached,
+                            "Crossing deadline must remain pending")
+                assert_true(section.locator("a, form, button, iframe, object, embed").count() == 0,
+                            "Deadline activated an unauthorized action")
+        finally:
+            ctx.close()
+    print(f"OK {BROWSER_NAME}: New Year pending state before, at and after Quebec midnight")
+
+
 def check_legal_navigation(browser):
     # Sommaire natif : aucun compte, aucun script requis, aucune écriture.
     legal_pages = {"avis-legal.html": 10, "confidentialite.html": 13,
@@ -2278,6 +2325,7 @@ def run() -> None:
             check_legal_navigation(browser)
             check_skip_links(browser)
             check_private_resource_referrers(browser)
+            check_newyear_release_boundary(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
