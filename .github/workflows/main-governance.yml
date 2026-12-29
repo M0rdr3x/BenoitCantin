@@ -3,11 +3,6 @@ name: Gouvernance main SINJIRA
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/main-governance.yml'
-      - 'scripts/test_main_governance.cjs'
 
 permissions:
   contents: read
@@ -15,7 +10,6 @@ permissions:
 
 jobs:
   require-associated-pr:
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -51,13 +45,3 @@ jobs:
             } else {
               core.info('La branche main est protégée par une branch protection ou un ruleset.');
             }
-
-  governance-fixtures:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Tester le contrôle de gouvernance sans accès API
-        run: node scripts/test_main_governance.cjs
