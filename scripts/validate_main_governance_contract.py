@@ -137,6 +137,7 @@ def validate_contract_workflow(text):
         '.github/workflows/main-governance.yml',
         '.github/workflows/main-governance-contract.yml',
         'scripts/validate_main_governance_contract.py',
+        'scripts/test_main_governance.cjs',
     ):
         require(errors, text.count(f"      - '{path}'") >= 2, f'workflow contrat: {path} doit déclencher PR et push main')
 
@@ -148,6 +149,7 @@ def validate_contract_workflow(text):
     )
     require(errors, 'python3 scripts/validate_main_governance_contract.py --self-test' in text, 'auto-tests du validateur absents')
     require(errors, 'python3 scripts/validate_main_governance_contract.py' in text, 'validation du workflow réel absente')
+    require(errors, re.search(r'(?m)^\s+run: node scripts/test_main_governance\.cjs\s*$', text) is not None, 'tests comportementaux de gouvernance absents')
     require(errors, re.search(r'(?m)^\s{2}contents:\s*read\s*$', text) is not None, 'workflow contrat: contents doit être read')
     require(errors, re.search(r'(?im)^\s*[a-z0-9_-]+:\s*write\s*$', text) is None, 'workflow contrat: permission write interdite')
 
@@ -208,6 +210,8 @@ def run_self_tests(governance, readme, contract):
             raise SystemExit(f'ERREUR auto-test principes obligatoires: mutation non détectée: {name}')
 
     contract_cases = {
+        'tests comportementaux retirés': contract.replace('        run: node scripts/test_main_governance.cjs\n', '', 1),
+        'déclencheur des tests retiré': contract.replace("      - 'scripts/test_main_governance.cjs'\n", '', 1),
         'runner mobile contrat': contract.replace(f'runs-on: {RUNNER}', 'runs-on: ubuntu-latest', 1),
         'timeout contrat retiré': contract.replace(f'    timeout-minutes: {TIMEOUT_MINUTES}\n', '', 1),
         'checkout mobile': contract.replace(f'actions/checkout@{CHECKOUT_SHA}', 'actions/checkout@v6', 1),

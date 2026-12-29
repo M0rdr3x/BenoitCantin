@@ -19,8 +19,20 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const sha = context.sha;
-            const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha });
-            const mergedToMain = pulls.some(pr => pr.merged_at && pr.base?.ref === 'main');
+            // GitHub may expose the commit before its PR association is indexed.
+            // Retry only the observation, never relax the merged-PR requirement.
+            let mergedToMain = false;
+            for (let attempt = 1; attempt <= 6; attempt++) {
+              const pulls = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
+                owner, repo, commit_sha: sha, per_page: 100
+              });
+              mergedToMain = pulls.some(pr => pr.merged_at && pr.base?.ref === 'main');
+              if (mergedToMain) break;
+              if (attempt < 6) {
+                core.info(`Association PR non confirmée, tentative ${attempt}/6. Nouvelle observation dans 5 secondes.`);
+                await new Promise(resolve => setTimeout(resolve, 5000));
+              }
+            }
             if (!mergedToMain) {
               core.setFailed(`Le commit ${sha} est arrivé sur main sans Pull Request fusionnée associée. Examiner immédiatement ce changement.`);
               return;
