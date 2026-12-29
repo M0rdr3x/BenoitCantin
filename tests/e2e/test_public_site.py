@@ -228,7 +228,7 @@ def check_newyear_release_boundary(browser):
     root = Path(__file__).resolve().parents[2]
     html = (root / "index.html").read_text(encoding="utf-8")
     script = (root / "assets/js/sinjira-nouvel-an-2027.js").read_text(encoding="utf-8")
-    matches = re.findall(r'<section id="sinjira-nouvel-an"\b.*?</section>', html, re.S)
+    matches = re.findall(r'<section id="sinjira-nouvel-an"(?=\s|>).*?</section>', html, re.S)
     assert_true(len(matches) == 1 and html.count("sinjira-nouvel-an-2027.js?v=2") == 1,
                 "New Year event source or cache version changed")
     pending = "En attente de validation officielle du PDF. Aucun téléchargement disponible."
