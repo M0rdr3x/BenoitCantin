@@ -269,6 +269,36 @@ def check_newyear_release_boundary(browser):
     print(f"OK {BROWSER_NAME}: New Year pending state before, at and after Quebec midnight")
 
 
+def check_community_live_pending(browser):
+    """Native public/account previews must not imply a working live service."""
+    assert_true(IS_LOCAL, "Live preview fixture must use the local site")
+    context = browser.new_context(java_script_enabled=False, service_workers="block",
+                                  locale="fr-CA", viewport={"width": 320, "height": 720})
+    base = urlparse(BASE_URL)
+    context.route(lambda url: (urlparse(url).scheme, urlparse(url).netloc) !=
+                  (base.scheme, base.netloc), lambda route: route.abort())
+    try:
+        page = context.new_page()
+        for path, selector in (
+            ("projets/sinjira/communaute/", "#community-live-roadmap"),
+            ("compte/communaute.html", "#v25-live-roadmap"),
+        ):
+            response = page.goto(urljoin(BASE_URL, path), wait_until="domcontentloaded")
+            assert_true(response is not None and response.status == 200,
+                        "Community preview unavailable")
+            card = page.locator(selector)
+            assert_true(card.count() == 1 and card.locator(
+                '[data-live-availability="pending"]').inner_text() == "Non activé",
+                "Community live availability must remain pending")
+            assert_true("Aucun salon en direct n’est actuellement accessible." in card.inner_text(),
+                        "Community preview must state that rooms are unavailable")
+            assert_true(card.locator("a, button, form, iframe, input, [role=button]").count() == 0,
+                        "Pending live module exposes an unexpected action")
+    finally:
+        context.close()
+    print(f"OK {BROWSER_NAME}: public and account live previews remain non-active without JS")
+
+
 def check_legal_navigation(browser):
     # Sommaire natif : aucun compte, aucun script requis, aucune écriture.
     legal_pages = {"avis-legal.html": 10, "confidentialite.html": 13,
@@ -2326,6 +2356,7 @@ def run() -> None:
             check_skip_links(browser)
             check_private_resource_referrers(browser)
             check_newyear_release_boundary(browser)
+            check_community_live_pending(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
