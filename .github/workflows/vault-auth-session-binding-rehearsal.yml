@@ -6,6 +6,8 @@ on:
     paths:
       - 'supabase/security-candidates/vault_auth_session_binding*.sql'
       - 'scripts/rehearse_vault_local_backup_restore.sh'
+      - 'scripts/test_vault_preflight_fail_closed.sh'
+      - 'scripts/sql/sinjira_vault_binding_prepostflight_read_only.sql'
       - 'supabase/migrations/**'
       - 'supabase/config.toml'
       - '.github/workflows/vault-auth-session-binding-rehearsal.yml'
@@ -88,3 +90,5 @@ jobs:
           supabase test db supabase/security-candidates/vault_auth_session_binding.test.sql --local
           bash -n scripts/rehearse_vault_local_backup_restore.sh
           bash scripts/rehearse_vault_local_backup_restore.sh
+          bash -n scripts/test_vault_preflight_fail_closed.sh
+          bash scripts/test_vault_preflight_fail_closed.sh
