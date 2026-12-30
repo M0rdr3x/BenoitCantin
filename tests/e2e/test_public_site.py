@@ -317,6 +317,30 @@ def check_independent_project_portals(browser):
     new_chapters = re.findall(pattern, independent.read_text(encoding="utf-8"), re.S)
     assert_true(len(old_chapters) == 8 and old_chapters == new_chapters,
                 "Independent rules must preserve all eight official chapters")
+    # Transitional legacy routes remain intact; only discovery and explicit links change.
+    import xml.etree.ElementTree as ET
+    legacy_base = "projets/sinjira/jeux/"
+    games_base = "projets/jeux/"
+    suffixes = ("", "fracture-du-reseau-mere/", "fracture-du-reseau-mere/regles.html",
+                "fracture-du-reseau-mere/feuille-de-score.html",
+                "fracture-du-reseau-mere/jouer.html", "reseau-mere-resistance/")
+    urls = {loc.text for loc in ET.parse(root / "sitemap.xml").iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+    for suffix in suffixes:
+        filename = suffix + "index.html" if not suffix or suffix.endswith("/") else suffix
+        old = (root / legacy_base / filename).read_text(encoding="utf-8")
+        new = "/" + games_base + suffix
+        canonical_url = "https://www.benoitcantin.com" + new
+        assert_true(f'<link rel="canonical" href="{canonical_url}">' in old,
+                    "Legacy canonical must identify the independent game route")
+        assert_true('data-game-migration="v1"' in old and f'href="{new}"' in old,
+                    "Legacy page must offer a native link to the independent route")
+        assert_true("https://www.benoitcantin.com/" + legacy_base + suffix not in urls,
+                    "Legacy game route must not be advertised by sitemap")
+        assert_true((canonical_url in urls) == (not suffix.endswith("jouer.html")),
+                    "Independent sitemap must exclude suspended Web mode only")
+    catalog = (root / games_base / "index.html").read_text(encoding="utf-8")
+    assert_true('id="jeu-fracture"' in catalog and 'id="jeu-resistance"' in catalog,
+                "Catalogue must preserve known game selection anchors")
     origin = urlparse(BASE_URL)
     for width in (240, 320, 390, 768, 1440):
         context = browser.new_context(java_script_enabled=False, service_workers="block",
