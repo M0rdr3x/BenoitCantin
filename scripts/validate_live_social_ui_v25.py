@@ -96,7 +96,7 @@ def main():
     html='\n'.join(p.read_text('utf-8',errors='ignore').lower() for p in ROOT.rglob('*.html'))
     for asset in ('sinjira-live-ui-v25.js','sinjira-live-ui-model-v25.js','v25-live-ui.css'):
         require(asset not in html,f'asset UI chargé avant preuve production: {asset}')
-    require('prochaine étape' in community.lower() and 'realtime sécurisé' in community.lower(),'carte Communauté ne doit pas annoncer En direct actif')
+    require('data-live-availability="pending">Non activé<' in community and 'Aucun salon en direct n’est actuellement accessible.' in community,'carte Communauté ne doit pas annoncer En direct actif')
 
     for marker in (
         'node scripts/test_live_social_ui_model_v25.mjs',
