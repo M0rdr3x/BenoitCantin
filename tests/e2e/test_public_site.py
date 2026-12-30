@@ -328,6 +328,8 @@ def check_independent_project_portals(browser):
             for path in ("", "projets/jeux/", "projets/jeux/fracture-du-reseau-mere/",
                          "projets/jeux/reseau-mere-resistance/",
                          "projets/jeux/fracture-du-reseau-mere/regles.html",
+                         "projets/jeux/fracture-du-reseau-mere/feuille-de-score.html",
+                         "projets/jeux/fracture-du-reseau-mere/jouer.html",
                          "projets/serveurs-jeux/"):
                 response = page.goto(urljoin(BASE_URL, path), wait_until="load")
                 assert_true(response is not None and response.status == 200,
@@ -345,8 +347,20 @@ def check_independent_project_portals(browser):
                                 {card.get_attribute("href") for card in cards.all()} == PERSONAL_PORTALS,
                                 "Personal entry points must be distinct")
                 else:
-                    assert_true(page.locator("script").count() == 0,
-                                f"{path}: unexpected script on independent static portal")
+                    if path.endswith("/feuille-de-score.html"):
+                        scripts = page.locator("script")
+                        assert_true(scripts.count() == 1 and scripts.get_attribute("src") ==
+                                    "/assets/js/sinjira-fracture-score-page-v35.mjs?v=35.11.08",
+                                    "Only the existing local score module may run")
+                        assert_true(page.locator("#fracture-score-config button").is_disabled(),
+                                    "No-JS score submission must stay disabled")
+                    else:
+                        assert_true(page.locator("script").count() == 0,
+                                    f"{path}: unexpected script on independent static portal")
+                    if path.endswith("/jouer.html"):
+                        assert_true(page.locator('main[data-game-web-state="pending"]').count() == 1
+                                    and page.locator("main form, main button, main input").count() == 0,
+                                    "Suspended Web mode must expose no lobby controls")
                     assert_true(page.locator("h1").count() == 1, "Expected one page heading")
                     canonical = page.locator('link[rel="canonical"]').get_attribute("href")
                     assert_true(canonical == "https://www.benoitcantin.com/" + path,
@@ -381,6 +395,56 @@ def check_independent_project_portals(browser):
         finally:
             context.close()
     print(f"OK {BROWSER_NAME}: independent personal portals, five widths, native navigation")
+
+
+def check_independent_score_runtime(browser):
+    """Use synthetic scores; no account, storage, service worker or external traffic."""
+    context = browser.new_context(service_workers="block", locale="fr-CA",
+                                  viewport={"width": 320, "height": 800})
+    origin = urlparse(BASE_URL)
+    requests = []
+    def observe(route):
+        request = route.request
+        url = urlparse(request.url)
+        requests.append((request.method, url.path))
+        if (url.scheme, url.netloc) != (origin.scheme, origin.netloc) or request.method != "GET":
+            route.abort()
+        else:
+            route.continue_()
+    context.route("**/*", observe)
+    try:
+        page = context.new_page()
+        path = "projets/jeux/fracture-du-reseau-mere/feuille-de-score.html"
+        response = page.goto(urljoin(BASE_URL, path), wait_until="load")
+        assert_true(response is not None and response.status == 200, "Score page unavailable")
+        page.locator("#fracture-rounds-body tr").nth(9).wait_for()
+        assert_true(page.locator("#fracture-rounds-body tr").count() == 10, "Ten rounds expected")
+        csp = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
+        assert_true("connect-src 'none'" in csp and "form-action 'none'" in csp,
+                    "Local score CSP weakened")
+        initial_requests = len(requests)
+        for row in page.locator("#fracture-rounds-body tr").all():
+            row.locator('[data-camp="resistance"]').fill("4")
+            row.locator('[data-camp="reseau"]').fill("2")
+        page.locator("#fracture-correct").fill("2")
+        page.locator("#fracture-incorrect").fill("1")
+        assert_true(page.locator("#fracture-final-r").inner_text() == "46" and
+                    page.locator("#fracture-final-m").inner_text() == "23",
+                    "Independent score differs from official calculation")
+        assert_true("Résistance" in page.locator("#fracture-conclusion").inner_text(),
+                    "Unexpected winning faction")
+        assert_true(len(requests) == initial_requests, "Score interactions initiated a request")
+        assert_true(page.evaluate("localStorage.length===0 && sessionStorage.length===0"),
+                    "Unexpected browser score persistence")
+        assert_true(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),
+                    "Score page overflow")
+        page.reload(wait_until="load")
+        page.locator("#fracture-rounds-body tr").nth(9).wait_for()
+        assert_true(page.locator("#fracture-rounds-body input").first.input_value() == "",
+                    "Reload restored private score data")
+    finally:
+        context.close()
+    print(f"OK {BROWSER_NAME}: independent score calculations and no score persistence or requests")
 
 
 def check_legal_navigation(browser):
@@ -2446,6 +2510,7 @@ def run() -> None:
             check_newyear_release_boundary(browser)
             check_community_live_pending(browser)
             check_independent_project_portals(browser)
+            check_independent_score_runtime(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""
