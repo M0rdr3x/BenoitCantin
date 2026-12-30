@@ -636,7 +636,7 @@ def assert_preorder_public_steps_responsive(browser) -> None:
                         f"{BROWSER_NAME}: ancre Livraison non fonctionnelle à {width}px")
         expected = (
             "/", "/projets/sinjira/", "/projets/sinjira/romans/",
-            "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
+            "/projets/sinjira/registre/",
             "/projets/sinjira/communaute/", "/compte/",
         )
         actual = tuple(page.locator("[data-main-nav] a").evaluate_all(

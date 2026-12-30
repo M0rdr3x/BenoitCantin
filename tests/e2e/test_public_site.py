@@ -341,6 +341,30 @@ def check_independent_project_portals(browser):
     catalog = (root / games_base / "index.html").read_text(encoding="utf-8")
     assert_true('id="jeu-fracture"' in catalog and 'id="jeu-resistance"' in catalog,
                 "Catalogue must preserve known game selection anchors")
+    # Literary shell: remove game catalogue from menus, not from legacy game pages or accounts.
+    literary_pages = (
+        "projets/sinjira/codex/index.html",
+        "projets/sinjira/communaute/index.html",
+        "projets/sinjira/index.html",
+        "projets/sinjira/marche/index.html",
+        "projets/sinjira/monde-parallele/index.html",
+        "projets/sinjira/registre/index.html",
+        "projets/sinjira/romans/index.html",
+        "projets/sinjira/romans/le-sang-du-sauveur/index.html",
+        "projets/sinjira/romans/les-cicatrices-du-salut/index.html",
+        "projets/sinjira/romans/lire-demo.html",
+        "projets/sinjira/romans/precommande.html",
+    )
+    for filename in literary_pages:
+        html = (root / filename).read_text(encoding="utf-8")
+        sections = re.findall(r"<(?:nav|footer)\b[^>]*>.*?</(?:nav|footer)>", html, re.S | re.I)
+        assert_true(sections and not any(re.search(r'href="(?:/projets/sinjira/jeux/|(?:\.\./)?jeux/)"', part)
+                                        for part in sections),
+                    f"{filename}: old games catalogue in literary navigation")
+        assert_true('href="/compte/"' in html, f"{filename}: account link missing")
+    home = (root / "projets/sinjira/index.html").read_text(encoding="utf-8")
+    assert_true('href="/projets/jeux/"' in home and 'href="/projets/serveurs-jeux/"' in home,
+                "Literary landing must retain explicit cross-portal access")
     origin = urlparse(BASE_URL)
     for width in (240, 320, 390, 768, 1440):
         context = browser.new_context(java_script_enabled=False, service_workers="block",

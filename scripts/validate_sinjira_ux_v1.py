@@ -21,6 +21,11 @@ EXPECTED = (
     "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
     "/projets/sinjira/communaute/", "/compte/",
 )
+LITERARY_EXPECTED = tuple(href for href in EXPECTED if href != "/projets/sinjira/jeux/")
+PERSONAL_EXPECTED = (
+    "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
+    "/a-propos.html", "/contact.html", "/compte/",
+)
 REQUIRED = (
     "index.html", "compte/index.html", "compte/connexion.html",
     "compte/inscription.html", "compte/mes-lectures.html",
@@ -99,7 +104,12 @@ def check():
             continue
         relative = str(path.relative_to(ROOT))
         count += 1
-        if parser.navs != 1 or tuple(parser.links) != EXPECTED:
+        expected = EXPECTED
+        if relative.startswith("projets/sinjira/") and not relative.startswith("projets/sinjira/jeux/"):
+            expected = LITERARY_EXPECTED
+        elif relative == "index.html" and 'data-personal-portals="v1"' in text:
+            expected = PERSONAL_EXPECTED
+        if parser.navs != 1 or tuple(parser.links) != expected:
             problems.append(f"{relative}: destinations du menu non homogènes: {parser.links}")
         if 'data-sinjira-ux="v1"' not in text:
             problems.append(f"{relative}: configuration de l'interface mobile absente")
@@ -216,7 +226,7 @@ def main():
         for problem in problems:
             print("- " + problem)
         return 1
-    print(f"OK : {count} pages, navigation 7 destinations, contrôle mobile/tablette, "
+    print(f"OK : {count} pages, navigation par espace, contrôle mobile/tablette, "
           "raccourcis et accessibilité statique conformes")
     return 0
 

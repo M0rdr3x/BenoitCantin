@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIMARY_PAGES = {
     "projets/sinjira/index.html": "https://www.benoitcantin.com/projets/sinjira/",
     "projets/sinjira/romans/index.html": "https://www.benoitcantin.com/projets/sinjira/romans/",
-    "projets/sinjira/jeux/index.html": "https://www.benoitcantin.com/projets/sinjira/jeux/",
+    "projets/sinjira/jeux/index.html": "https://www.benoitcantin.com/projets/jeux/",
     "projets/sinjira/registre/index.html": "https://www.benoitcantin.com/projets/sinjira/registre/",
     "projets/sinjira/communaute/index.html": "https://www.benoitcantin.com/projets/sinjira/communaute/",
     "projets/sinjira/monde-parallele/index.html": "https://www.benoitcantin.com/projets/sinjira/monde-parallele/",
@@ -47,7 +47,6 @@ GLOBAL_NAV_HREFS = (
 
 FOOTER_HREFS = (
     "/projets/sinjira/romans/",
-    "/projets/sinjira/jeux/",
     "/projets/sinjira/registre/",
     "/projets/sinjira/communaute/",
     "/projets/sinjira/monde-parallele/",
@@ -95,6 +94,8 @@ def main() -> int:
                 errors.append(f"Navigation principale absente: {rel}")
             else:
                 nav = nav_match.group(0)
+                if not rel.startswith("projets/sinjira/jeux/") and 'href="/projets/sinjira/jeux/"' in nav:
+                    errors.append(f"Ancien catalogue dans le menu littéraire : {rel}")
                 for href in GLOBAL_NAV_HREFS:
                     if f'href="{href}"' not in nav and f"href='{href}'" not in nav:
                         errors.append(f"Lien global {href} absent de {rel}")
@@ -104,7 +105,12 @@ def main() -> int:
             errors.append(f"Pied de page public absent: {rel}")
         else:
             footer = footer_match.group(0)
-            for href in FOOTER_HREFS:
+            expected_footer = FOOTER_HREFS
+            if rel.startswith("projets/sinjira/jeux/"):
+                expected_footer = FOOTER_HREFS + ("/projets/sinjira/jeux/",)
+            elif 'href="/projets/sinjira/jeux/"' in footer:
+                errors.append(f"Ancien catalogue dans le pied de page littéraire : {rel}")
+            for href in expected_footer:
                 if f'href="{href}"' not in footer and f"href='{href}'" not in footer:
                     errors.append(f"Lien pied de page {href} absent de {rel}")
 
