@@ -308,6 +308,15 @@ def check_community_live_pending(browser):
 def check_independent_project_portals(browser):
     """Check public entry points without JS, accounts or external traffic."""
     assert_true(IS_LOCAL, "Portal candidate must use the isolated local site")
+    import re
+    root = Path(__file__).resolve().parents[2]
+    legacy = root / "projets/sinjira/jeux/fracture-du-reseau-mere/regles.html"
+    independent = root / "projets/jeux/fracture-du-reseau-mere/regles.html"
+    pattern = r'<section class="fracture-rule-section" id="[^"]+">.*?</section>'
+    old_chapters = re.findall(pattern, legacy.read_text(encoding="utf-8"), re.S)
+    new_chapters = re.findall(pattern, independent.read_text(encoding="utf-8"), re.S)
+    assert_true(len(old_chapters) == 8 and old_chapters == new_chapters,
+                "Independent rules must preserve all eight official chapters")
     origin = urlparse(BASE_URL)
     for width in (240, 320, 390, 768, 1440):
         context = browser.new_context(java_script_enabled=False, service_workers="block",
@@ -317,7 +326,9 @@ def check_independent_project_portals(browser):
         try:
             page = context.new_page()
             for path in ("", "projets/jeux/", "projets/jeux/fracture-du-reseau-mere/",
-                         "projets/jeux/reseau-mere-resistance/", "projets/serveurs-jeux/"):
+                         "projets/jeux/reseau-mere-resistance/",
+                         "projets/jeux/fracture-du-reseau-mere/regles.html",
+                         "projets/serveurs-jeux/"):
                 response = page.goto(urljoin(BASE_URL, path), wait_until="load")
                 assert_true(response is not None and response.status == 200,
                             f"{path}: portal unavailable")
@@ -346,7 +357,21 @@ def check_independent_project_portals(browser):
                         for slug in ("fracture-du-reseau-mere", "reseau-mere-resistance"):
                             assert_true(page.locator(f'main a[href="/projets/jeux/{slug}/"]').count() == 1,
                                         "Missing independent game detail link")
+                    if path.endswith("/regles.html"):
+                        chapters = ("objectif", "materiel", "identites", "solo", "ronde",
+                                    "accusation", "variantes", "clarte")
+                        for chapter in chapters:
+                            assert_true(page.locator(f"main section#{chapter}").count() == 1 and
+                                        page.locator(f'nav.fracture-rule-nav a[href="#{chapter}"]').count() == 1,
+                                        "Missing official rule chapter or anchor")
+                        assert_true(page.locator("main table").count() == 2,
+                                    "Official rule tables missing")
+                        page.locator('nav.fracture-rule-nav a[href="#accusation"]').click()
+                        assert_true(urlparse(page.url).fragment == "accusation",
+                                    "Native rule anchor failed")
                     if path.endswith("fracture-du-reseau-mere/"):
+                        assert_true(page.locator('main a[href="/projets/jeux/fracture-du-reseau-mere/regles.html"]').count() == 1,
+                                    "Missing independent rule link")
                         assert_true(page.locator('[data-game-web-state="pending"]').count() == 1,
                                     "Web game must remain suspended")
             assert_true(page.locator('[data-server-state="pending"]').count() == 1,
