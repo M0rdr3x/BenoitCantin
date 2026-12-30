@@ -1,0 +1,21 @@
+/* Standalone manual: preserve full tables without document overflow. */
+.portal-rules .fracture-rule-nav{margin:0 0 2rem;padding:1rem;border:1px solid #405369;border-radius:12px;background:#1b2633}
+.portal-rules .fracture-rule-section{padding:clamp(.75rem,3vw,1.5rem);border:1px solid #405369;border-radius:12px;background:#1b2633;min-width:0;scroll-margin-top:1rem}
+.portal-rules .fracture-table-wrap{max-width:100%;overflow-x:auto;margin-block:1rem}
+.portal-rules table{border-collapse:collapse;width:100%;font-size:.95rem}
+.portal-rules th,.portal-rules td{padding:.5rem;border:1px solid #506176;text-align:left;vertical-align:top}
+.portal-rules th{background:#263648}
+.portal-rules .fracture-rule-callout{border-inline-start:3px solid #7dbbe7;padding:.25rem 1rem;background:#18212c}
+.portal-rules .fracture-mode-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem}
+.portal-rules .fracture-mode-grid article{padding:1rem;background:#18212c;border-radius:8px;min-width:0}
+.portal-rules li+li{margin-top:.5rem}
+.portal-rules .eyebrow{font-weight:700;color:#b8e0ff}
+@media print{
+.personal-project-portal{background:#fff;color:#000;color-scheme:light}
+.personal-project-portal .portal-header,.personal-project-portal .portal-footer,.portal-rules .fracture-rule-nav,.portal-rules .portal-action,.personal-project-portal .portal-skip{display:none}
+.portal-rules .fracture-rule-section,.portal-rules .fracture-mode-grid article,.portal-rules .fracture-rule-callout,.portal-rules th{background:#fff;color:#000}
+.portal-rules a,.portal-rules .eyebrow{color:#000}
+.portal-rules .fracture-table-wrap{overflow:visible}
+.portal-rules tr{break-inside:avoid}
+.portal-shell{width:100%}
+}
