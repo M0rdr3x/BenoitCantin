@@ -21,3 +21,7 @@
 .portal-skip{position:absolute;inset:0 auto auto 0;padding:12px;background:#18212c;transform:translateY(-120%)}
 .portal-skip:focus{transform:none;z-index:5}
 @media(max-width:360px){.portal-shell{width:calc(100% - 1.25rem)}}
+
+.portal-cover{display:block;max-width:100%;height:auto;width:min(100%,360px);border-radius:12px}
+.personal-project-portal dt{font-weight:700}
+.personal-project-portal dd{margin:0 0 .7rem}
