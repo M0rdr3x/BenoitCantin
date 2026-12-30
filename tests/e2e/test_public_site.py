@@ -365,6 +365,30 @@ def check_independent_project_portals(browser):
     home = (root / "projets/sinjira/index.html").read_text(encoding="utf-8")
     assert_true('href="/projets/jeux/"' in home and 'href="/projets/serveurs-jeux/"' in home,
                 "Literary landing must retain explicit cross-portal access")
+    personal_pages = ("a-propos.html", "contact.html", "confidentialite.html",
+                      "avis-legal.html", "gouvernance-vie-privee.html",
+                      "transparence-ia.html", "404.html", "merci.html", "offline.html")
+    expected_personal_nav = ["/", "/projets/sinjira/", "/projets/jeux/",
+                             "/projets/serveurs-jeux/", "/a-propos.html",
+                             "/contact.html", "/compte/"]
+    for filename in personal_pages:
+        html = (root / filename).read_text(encoding="utf-8")
+        nav = re.search(r"<nav\b[^>]*data-main-nav[^>]*>.*?</nav>", html, re.S)
+        assert_true(nav is not None and re.findall(r'href="([^"]+)"', nav.group()) == expected_personal_nav,
+                    f"{filename}: personal navigation mismatch")
+    universe = (root / "univers.html").read_text(encoding="utf-8")
+    assert_true('href="/projets/sinjira/jeux/"' not in universe,
+                "Literary universe must not contain legacy game catalogue")
+    library = (root / "compte/bibliotheque-jeux.html").read_text(encoding="utf-8")
+    library_main = re.search(r"<main\b[^>]*>.*?</main>", library, re.S)
+    assert_true(library_main is not None, "Game library main missing")
+    for suffix in ("", "fracture-du-reseau-mere/", "reseau-mere-resistance/",
+                   "fracture-du-reseau-mere/feuille-de-score.html"):
+        assert_true(f'href="/projets/jeux/{suffix}"' in library_main.group(),
+                    "Game library public link not migrated")
+    assert_true('data-library-account-games' in library_main.group() and
+                'href="playtests.html"' in library_main.group(),
+                "Account-specific game access must remain intact")
     origin = urlparse(BASE_URL)
     for width in (240, 320, 390, 768, 1440):
         context = browser.new_context(java_script_enabled=False, service_workers="block",

@@ -26,6 +26,17 @@ PERSONAL_EXPECTED = (
     "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
     "/a-propos.html", "/contact.html", "/compte/",
 )
+PERSONAL_PAGES = {
+    "a-propos.html",
+    "contact.html",
+    "confidentialite.html",
+    "avis-legal.html",
+    "gouvernance-vie-privee.html",
+    "transparence-ia.html",
+    "404.html",
+    "merci.html",
+    "offline.html",
+}
 REQUIRED = (
     "index.html", "compte/index.html", "compte/connexion.html",
     "compte/inscription.html", "compte/mes-lectures.html",
@@ -107,7 +118,9 @@ def check():
         expected = EXPECTED
         if relative.startswith("projets/sinjira/") and not relative.startswith("projets/sinjira/jeux/"):
             expected = LITERARY_EXPECTED
-        elif relative == "index.html" and 'data-personal-portals="v1"' in text:
+        elif relative == "univers.html":
+            expected = LITERARY_EXPECTED
+        elif relative in PERSONAL_PAGES or (relative == "index.html" and 'data-personal-portals="v1"' in text):
             expected = PERSONAL_EXPECTED
         if parser.navs != 1 or tuple(parser.links) != expected:
             problems.append(f"{relative}: destinations du menu non homogènes: {parser.links}")
