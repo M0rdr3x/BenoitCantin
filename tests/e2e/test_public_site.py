@@ -316,7 +316,8 @@ def check_independent_project_portals(browser):
                       (origin.scheme, origin.netloc), lambda route: route.abort())
         try:
             page = context.new_page()
-            for path in ("", "projets/jeux/", "projets/serveurs-jeux/"):
+            for path in ("", "projets/jeux/", "projets/jeux/fracture-du-reseau-mere/",
+                         "projets/jeux/reseau-mere-resistance/", "projets/serveurs-jeux/"):
                 response = page.goto(urljoin(BASE_URL, path), wait_until="load")
                 assert_true(response is not None and response.status == 200,
                             f"{path}: portal unavailable")
@@ -339,6 +340,15 @@ def check_independent_project_portals(browser):
                     canonical = page.locator('link[rel="canonical"]').get_attribute("href")
                     assert_true(canonical == "https://www.benoitcantin.com/" + path,
                                 "Wrong independent canonical URL")
+                    assert_true(urlparse(page.url).path == "/" + path,
+                                f"{path}: independent portal redirected")
+                    if path == "projets/jeux/":
+                        for slug in ("fracture-du-reseau-mere", "reseau-mere-resistance"):
+                            assert_true(page.locator(f'main a[href="/projets/jeux/{slug}/"]').count() == 1,
+                                        "Missing independent game detail link")
+                    if path.endswith("fracture-du-reseau-mere/"):
+                        assert_true(page.locator('[data-game-web-state="pending"]').count() == 1,
+                                    "Web game must remain suspended")
             assert_true(page.locator('[data-server-state="pending"]').count() == 1,
                         "Unverified server catalogue must stay pending")
             assert_true(page.locator('[data-server-state="pending"] a, [data-server-state="pending"] button').count() == 0,
