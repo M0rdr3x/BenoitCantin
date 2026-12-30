@@ -122,8 +122,8 @@ def main() -> int:
     for forbidden in ('--linked', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD', 'inputs.apply', 'db push'):
         require(forbidden not in workflow, f'workflow En direct ne doit jamais viser la production: {forbidden}')
 
-    require('Prochaine étape · Realtime sécurisé' in community, 'la carte #249 doit rester en aperçu avant preuve CI/runtime')
-    require('Cette carte n’affiche pas de faux statut en direct' in community, 'aucun faux temps réel avant activation du runtime')
+    require('data-live-availability="pending">Non activé<' in community, 'la carte #249 doit rester en aperçu avant preuve CI/runtime')
+    require('Aucun salon en direct n’est actuellement accessible.' in community, 'aucun faux temps réel avant activation du runtime')
 
     print('OK En direct V25: fondation RLS fail-closed, helper self-only SECURITY INVOKER, identité serveur, anti-spam par compte, Broadcast minimal et Presence privée; production non touchée.')
     return 0
