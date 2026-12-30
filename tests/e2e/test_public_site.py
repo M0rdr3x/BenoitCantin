@@ -287,9 +287,14 @@ def check_community_live_pending(browser):
             assert_true(response is not None and response.status == 200,
                         "Community preview unavailable")
             card = page.locator(selector)
-            assert_true(card.count() == 1 and card.locator(
-                '[data-live-availability="pending"]').inner_text() == "Non activé",
-                "Community live availability must remain pending")
+            badge = card.locator('[data-live-availability="pending"]')
+            assert_true(card.count() == 1 and badge.count() == 1,
+                        f"{path}: expected exactly one pending live preview and badge")
+            # Public CSS intentionally renders the label in uppercase.
+            # Require exact DOM wording and visible, case-normalized text.
+            assert_true(badge.text_content() == "Non activé" and badge.is_visible()
+                        and badge.inner_text().strip().casefold() == "non activé",
+                        f"{path}: community live availability must remain visibly pending")
             assert_true("Aucun salon en direct n’est actuellement accessible." in card.inner_text(),
                         "Community preview must state that rooms are unavailable")
             assert_true(card.locator("a, button, form, iframe, input, [role=button]").count() == 0,
