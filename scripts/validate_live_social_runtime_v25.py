@@ -73,7 +73,7 @@ def main():
     html='\n'.join(p.read_text('utf-8',errors='ignore').lower() for p in ROOT.rglob('*.html'))
     require('sinjira-live-runtime-v25.js' not in html,'runtime chargé par une page avant preuve production')
     require('sinjira-live-command-parser-v25.js' not in html,'parseur chargé par une page avant preuve production')
-    require('prochaine étape' in cl and 'realtime' in cl,'carte Communauté doit rester en état feuille de route')
+    require('data-live-availability="pending">Non activé<' in community and 'Aucun salon en direct n’est actuellement accessible.' in community,'carte Communauté doit rester en état feuille de route')
 
     for marker in (
         'cp assets/js/sinjira-live-command-parser-v25.js /tmp/sinjira-live-command-parser-v25.mjs',
