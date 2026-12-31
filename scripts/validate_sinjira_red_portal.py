@@ -39,7 +39,7 @@ def check():
                 "rgba(134,80,178", "rgba(120,61,82", "#c4bbd8"):
         if old in css:
             err.append("Ancien halo mauve encore présent : " + old)
-    if 'home-sinjira-only-v1.css?v=1.1.11' not in html:
+    if 'home-sinjira-only-v1.css?v=1.1.13' not in html:
         err.append("Cache CSS pas invalidé")
     if 'src="/assets/icons/sinjira-officiel-20261120.png"' not in html or "sinjira.svg" in html:
         err.append("Image officielle absente ou ancienne cible encore présente")
@@ -53,6 +53,15 @@ def check():
         glows = re.findall(r'--card-glow:(rgba?\([^)]+\))', rule)
         if len(glows) != 1 or not is_red(glows[0]):
             err.append(f"Palette rouge/noire non conforme : {route}")
+    # Les anciens sélecteurs rouges restent protégés pour la compatibilité.
+    # Le portail personnel possède désormais sa propre grille.
+    for token in ('[data-personal-portals="v1"]', '[data-portal-grid="v1"]',
+                  '.portal-card-symbol', 'repeat(3,minmax(0,1fr))'):
+        if token not in css:
+            err.append("Style des portails indépendants absent : " + token)
+    for href in ("/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/"):
+        if html.count(f'class="home-project" href="{href}"') != 1:
+            err.append("Carte de portail absente ou dupliquée : " + href)
     if ":focus-visible" not in css or "prefers-reduced-motion:reduce" not in css:
         err.append("Protection d'accessibilité supprimée")
     if "@media(max-width:700px)" not in css or "@media(max-width:420px)" not in css:
@@ -66,4 +75,4 @@ if __name__ == "__main__":
     if errors:
         print("ECHEC : " + "; ".join(errors))
         sys.exit(1)
-    print("OK : trois cercles rouges/noirs, emblème, quatre rubriques, cache et accessibilité")
+    print("OK : palette rouge/noire, emblème, trois portails, cache et accessibilité")

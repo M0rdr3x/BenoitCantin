@@ -17,9 +17,8 @@ BROWSER = os.environ.get("BROWSER", "chromium").strip().lower()
 WIDTHS = (320, 390, 420, 600, 768, 1020, 1024, 1440)
 LOGO = "/assets/icons/sinjira-officiel-20261120.png"
 NAV_PATHS = (
-    "/", "/projets/sinjira/", "/projets/sinjira/romans/",
-    "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
-    "/projets/sinjira/communaute/", "/compte/",
+    "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
+    "/a-propos.html", "/contact.html", "/compte/",
 )
 
 
@@ -64,10 +63,13 @@ def test_home(page):
     verify(tuple(nav.locator("a").evaluate_all(
         "(links) => links.map(a => new URL(a.href).pathname)"
     )) == NAV_PATHS, "menu principal incomplet ou mal ordonné")
-    verify(page.locator(".home-project").count() == 4,
-           "les quatre accès directs SINJIRA doivent rester présents")
-    verify(page.locator('.home-project img[loading="lazy"][decoding="async"][fetchpriority="low"][width][height]').count() == 4,
-           "images secondaires non différées ou dimensions absentes")
+    verify(tuple(page.locator(".home-project").evaluate_all(
+        "(links) => links.map(a => new URL(a.href).pathname)"
+    )) == NAV_PATHS[1:4], "trois portails indépendants requis")
+    verify(page.locator('.home-project img[loading="lazy"][decoding="async"][fetchpriority="low"][width][height]').count() == 1,
+           "couverture secondaire non différée ou dimensions absentes")
+    verify(page.locator('.home-project svg.portal-card-symbol[width][height][aria-hidden="true"]').count() == 2,
+           "pictogrammes locaux manquants")
     verify(page.locator('.sinjira-orbit img[fetchpriority="high"]').count() == 1,
            "priorité du logo principal perdue")
 
@@ -156,17 +158,22 @@ def check_direct_access(page):
     link.press("Enter")
     verify(urlparse(page.url).fragment == "univers-titre",
            "navigation directe vers les rubriques impossible au clavier")
-    verify(page.locator(".home-project").count() == 4,
-           "les quatre rubriques ne sont plus disponibles")
+    verify(tuple(page.locator(".home-project").evaluate_all(
+        "(links) => links.map(a => new URL(a.href).pathname)"
+    )) == NAV_PATHS[1:4], "les trois portails ne sont plus disponibles")
     verify(page.locator(".home-project").evaluate_all(
         """cards => cards.every(card => {
           const color = getComputedStyle(card).getPropertyValue('--card-glow').trim();
           const match = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
           if (!match) return false;
           const [r,g,b] = match.slice(1).map(Number);
-          return r >= 150 && r > 1.45*g && r > 1.35*b;
+          const route = new URL(card.href).pathname;
+          if (route === '/projets/sinjira/') return r >= 150 && r > 1.45*g && r > 1.35*b;
+          if (route === '/projets/jeux/') return b > r && b > g;
+          if (route === '/projets/serveurs-jeux/') return g > r && g > b;
+          return false;
         })"""),
-           "palette rouge/noire des cartes non conforme")
+           "palette distincte des portails non conforme")
 
 
 def test_short_mobile_menu(page):
@@ -392,22 +399,19 @@ def test_responsive_images(browser):
                    f"logo adaptatif incorrect à {width}px DPR {density}: {selected_logo}")
             verify(logo.get_attribute("src")==LOGO and logo.get_attribute("fetchpriority")=="high",
                    "repli PNG ou priorité du logo perdu")
-            for name in ("registre", "jeux", "communaute"):
-                image = page.locator(f'.home-project[href="/projets/sinjira/{name}/"] img')
-                image.scroll_into_view_if_needed()
-                page.wait_for_function(
-                    """selector => {
-                      const img = document.querySelector(selector);
-                      return img && img.complete && img.naturalWidth > 0;
-                    }""", arg=f'.home-project[href="/projets/sinjira/{name}/"] img',
-                    timeout=12_000)
-                current = image.evaluate("(img) => new URL(img.currentSrc).pathname")
-                verify(current in (
-                    f"/assets/media/sinjira-{name}-home-160.webp",
-                    f"/assets/media/sinjira-{name}-home-336.webp"),
-                    f"source adaptative incorrecte à {width}px DPR {density}: {current}")
-                verify(image.bounding_box()["width"] <= 113,
-                       f"image de carte hors format à {width}px")
+            image = page.locator('.home-project[href="/projets/sinjira/"] img')
+            image.scroll_into_view_if_needed()
+            page.wait_for_function("""() => {
+                const img = document.querySelector('.home-project[href="/projets/sinjira/"] img');
+                return img && img.complete && img.naturalWidth > 0;
+            }""", timeout=12_000)
+            verify(image.evaluate("(img) => new URL(img.currentSrc).pathname") ==
+                   "/assets/media/sinjira-livre-1-cover-480.webp", "couverture locale incorrecte")
+            verify(image.bounding_box()["width"] <= 113, "couverture hors format")
+            for symbol in page.locator(".home-project svg.portal-card-symbol").all():
+                bounds = symbol.bounding_box()
+                verify(bounds is not None and 0 < bounds["width"] <= 76.5
+                       and 0 < bounds["height"] <= 76.5, "pictogramme hors format")
         finally:
             context.close()
 

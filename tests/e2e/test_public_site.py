@@ -32,12 +32,13 @@ AUTH_ROUTES = [
     "compte/mot-de-passe-oublie.html",
     "compte/reinitialiser-mot-de-passe.html",
 ]
-EXPECTED_FEATURES = {
+LEGACY_FEATURES = {
     "/projets/sinjira/romans/",
     "/projets/sinjira/registre/",
     "/projets/sinjira/jeux/",
     "/projets/sinjira/communaute/",
 }
+PERSONAL_PORTALS = {"/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/"}
 IS_LOCAL = (urlparse(BASE_URL).hostname or "").lower() in {"127.0.0.1", "localhost"}
 
 
@@ -302,6 +303,49 @@ def check_community_live_pending(browser):
     finally:
         context.close()
     print(f"OK {BROWSER_NAME}: public and account live previews remain non-active without JS")
+
+
+def check_independent_project_portals(browser):
+    """Check public entry points without JS, accounts or external traffic."""
+    assert_true(IS_LOCAL, "Portal candidate must use the isolated local site")
+    origin = urlparse(BASE_URL)
+    for width in (240, 320, 390, 768, 1440):
+        context = browser.new_context(java_script_enabled=False, service_workers="block",
+                                      viewport={"width": width, "height": 800}, locale="fr-CA")
+        context.route(lambda url: (urlparse(url).scheme, urlparse(url).netloc) !=
+                      (origin.scheme, origin.netloc), lambda route: route.abort())
+        try:
+            page = context.new_page()
+            for path in ("", "projets/jeux/", "projets/serveurs-jeux/"):
+                response = page.goto(urljoin(BASE_URL, path), wait_until="load")
+                assert_true(response is not None and response.status == 200,
+                            f"{path}: portal unavailable")
+                nav = page.locator("header nav")
+                for href in PERSONAL_PORTALS:
+                    link = nav.locator(f'a[href="{href}"]')
+                    assert_true(link.count() == 1 and link.is_visible(),
+                                f"{path} {width}: missing native portal navigation")
+                assert_true(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),
+                            f"{path} {width}: document overflow")
+                if not path:
+                    cards = page.locator("[data-portal-grid='v1'] a.home-project")
+                    assert_true(cards.count() == 3 and
+                                {card.get_attribute("href") for card in cards.all()} == PERSONAL_PORTALS,
+                                "Personal entry points must be distinct")
+                else:
+                    assert_true(page.locator("script").count() == 0,
+                                f"{path}: unexpected script on independent static portal")
+                    assert_true(page.locator("h1").count() == 1, "Expected one page heading")
+                    canonical = page.locator('link[rel="canonical"]').get_attribute("href")
+                    assert_true(canonical == "https://www.benoitcantin.com/" + path,
+                                "Wrong independent canonical URL")
+            assert_true(page.locator('[data-server-state="pending"]').count() == 1,
+                        "Unverified server catalogue must stay pending")
+            assert_true(page.locator('[data-server-state="pending"] a, [data-server-state="pending"] button').count() == 0,
+                        "Unverified server connection must not be offered")
+        finally:
+            context.close()
+    print(f"OK {BROWSER_NAME}: independent personal portals, five widths, native navigation")
 
 
 def check_legal_navigation(browser):
@@ -596,11 +640,15 @@ def run() -> None:
         assert_true(page.locator(".home-cosmos .orbit-node").count() == 0,
                     f"{BROWSER_NAME}: anciennes portes encore présentes dans le cercle")
         cards = page.locator("a.home-project")
-        assert_true(cards.count() == 4,
-                    f"{BROWSER_NAME}: 4 rubriques SINJIRA attendues, trouvé {cards.count()}")
+        portal_version = page.locator("body").get_attribute("data-personal-portals")
+        # The isolated checkout must serve the new layout. A production run
+        # may still serve the exact previous layout until deployment.
+        assert_true(portal_version == "v1" or (not IS_LOCAL and portal_version is None),
+                    "Unexpected personal portal release")
+        expected = PERSONAL_PORTALS if portal_version == "v1" else LEGACY_FEATURES
+        assert_true(cards.count() == len(expected), "Unexpected number of portal cards")
         hrefs = {cards.nth(i).get_attribute("href") for i in range(cards.count())}
-        assert_true(hrefs == EXPECTED_FEATURES,
-                    f"{BROWSER_NAME}: rubriques SINJIRA inattendues: {hrefs}")
+        assert_true(hrefs == expected, f"{BROWSER_NAME}: unexpected portal destinations: {hrefs}")
         assert_true(page.locator('body.home-sinjira-only a[href^="/projets/projet-nova"]').count() == 0,
                     f"{BROWSER_NAME}: lien Nova encore affiché sur la page d'accueil")
         assert_true("Projet Nova" not in page.locator("main").inner_text(),
@@ -2362,6 +2410,7 @@ def run() -> None:
             check_private_resource_referrers(browser)
             check_newyear_release_boundary(browser)
             check_community_live_pending(browser)
+            check_independent_project_portals(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""

@@ -21,6 +21,10 @@ EXPECTED = (
     "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
     "/projets/sinjira/communaute/", "/compte/",
 )
+PERSONAL_EXPECTED = (
+    "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
+    "/a-propos.html", "/contact.html", "/compte/",
+)
 REQUIRED = (
     "index.html", "compte/index.html", "compte/connexion.html",
     "compte/inscription.html", "compte/mes-lectures.html",
@@ -99,7 +103,8 @@ def check():
             continue
         relative = str(path.relative_to(ROOT))
         count += 1
-        if parser.navs != 1 or tuple(parser.links) != EXPECTED:
+        expected = PERSONAL_EXPECTED if relative == "index.html" and 'data-personal-portals="v1"' in text else EXPECTED
+        if parser.navs != 1 or tuple(parser.links) != expected:
             problems.append(f"{relative}: destinations du menu non homogènes: {parser.links}")
         if 'data-sinjira-ux="v1"' not in text:
             problems.append(f"{relative}: configuration de l'interface mobile absente")
