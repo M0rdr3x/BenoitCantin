@@ -464,6 +464,27 @@ def check_independent_project_portals(browser):
                         "Unverified server catalogue must stay pending")
             assert_true(page.locator('[data-server-state="pending"] a, [data-server-state="pending"] button').count() == 0,
                         "Unverified server connection must not be offered")
+            assert_true(page.locator("main form, main input, main button, main iframe").count() == 0,
+                        "Pending server portal must not collect credentials or expose connection controls")
+            assert_true(page.locator('[data-server-safety="v1"]').is_visible(),
+                        "Server connection safety guidance missing")
+            assert_true("Aucun serveur confirmé" in page.locator('[data-server-state="pending"]').inner_text(),
+                        "Pending status must not be presented as an outage or live status")
+            assert_true("leur disponibilité n’a pas encore été vérifiée" in page.locator('[data-server-state="pending"]').inner_text(),
+                        "Unknown availability must remain explicit")
+            assert_true("formulaire personnel reste désactivé" in page.locator("main").inner_text(),
+                        "Unavailable personal contact must not be advertised as active support")
+            main_links = page.locator("main a")
+            assert_true([link.get_attribute("href") for link in main_links.all()] ==
+                        ["/projets/jeux/", "/contact.html"],
+                        "Pending server portal must only offer verified internal discovery links")
+            for link in main_links.all():
+                rect = link.bounding_box()
+                assert_true(link.is_visible() and rect is not None and rect["height"] >= 44,
+                            f"Server discovery link is not a usable touch target at {width}px")
+            main_links.first.click()
+            assert_true(urlparse(page.url).path == "/projets/jeux/",
+                        "Native link from servers to games catalogue failed")
         finally:
             context.close()
     print(f"OK {BROWSER_NAME}: independent personal portals, five widths, native navigation")
