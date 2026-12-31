@@ -22,6 +22,11 @@ EXPECTED = (
     "/projets/sinjira/communaute/", "/compte/",
 )
 LITERARY_EXPECTED = tuple(href for href in EXPECTED if href != "/projets/sinjira/jeux/")
+ACCOUNT_EXPECTED = tuple("/projets/jeux/" if href == "/projets/sinjira/jeux/" else href
+                         for href in EXPECTED)
+ACCOUNT_WITHOUT_GLOBAL_NAV = {
+    "compte/confirmer.html", "compte/liseuse.html", "compte/mes-personnages.html",
+}
 PERSONAL_EXPECTED = (
     "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
     "/a-propos.html", "/contact.html", "/compte/",
@@ -101,6 +106,7 @@ def is_approved_ux_stylesheet(href: str, page: str) -> bool:
 def check():
     problems = []
     count = 0
+    account_global_nav_count = 0
     for rel in REQUIRED:
         if not (ROOT / rel).is_file():
             problems.append(f"Fichier critique introuvable : {rel}")
@@ -110,13 +116,18 @@ def check():
         text = path.read_text("utf-8", errors="replace")
         parser = NavLinks()
         parser.feed(text)
+        relative = path.relative_to(ROOT).as_posix()
         if not parser.navs:
             # Lecture immersive et stubs de redirection sans menu global.
+            if relative.startswith("compte/") and relative not in ACCOUNT_WITHOUT_GLOBAL_NAV:
+                problems.append(f"{relative}: menu global du compte absent")
             continue
-        relative = str(path.relative_to(ROOT))
         count += 1
         expected = EXPECTED
-        if relative.startswith("projets/sinjira/") and not relative.startswith("projets/sinjira/jeux/"):
+        if relative.startswith("compte/"):
+            expected = ACCOUNT_EXPECTED
+            account_global_nav_count += 1
+        elif relative.startswith("projets/sinjira/") and not relative.startswith("projets/sinjira/jeux/"):
             expected = LITERARY_EXPECTED
         elif relative == "univers.html":
             expected = LITERARY_EXPECTED
@@ -148,6 +159,8 @@ def check():
                 problems.append(f"{relative}: préchargement du menu après le CSS (risque CLS)")
         if "Projet Nova" in text[text.find("data-main-nav"):text.find("</nav>", text.find("data-main-nav"))]:
             problems.append(f"{relative}: ancien lien Nova toujours présent dans le menu")
+    if account_global_nav_count < 44:
+        problems.append(f"Compte: couverture des menus globaux suspecte ({account_global_nav_count}/44)")
     if count < 50:
         problems.append(f"Seulement {count} pages équipées; couverture suspecte")
     home = (ROOT / "index.html").read_text("utf-8")
