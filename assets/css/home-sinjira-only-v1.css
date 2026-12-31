@@ -250,3 +250,8 @@
 .home-page[data-personal-portals="v1"] .home-projects[data-portal-grid="v1"] .home-project{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;overflow-wrap:anywhere}
 .home-page[data-personal-portals="v1"] .portal-card-symbol{width:76px;height:76px;max-width:100%;color:#ffad9c}
 @media(max-width:900px){.home-page[data-personal-portals="v1"] .home-projects[data-portal-grid="v1"]{grid-template-columns:minmax(0,1fr)}}
+
+/* Palette distincte des portails, sans modifier les anciennes cartes. */
+.home-page[data-personal-portals="v1"] .home-project[href="/projets/sinjira/"]{--card-glow:rgba(220,73,58,.25)}
+.home-page[data-personal-portals="v1"] .home-project[href="/projets/jeux/"]{--card-glow:rgba(70,125,220,.25)}
+.home-page[data-personal-portals="v1"] .home-project[href="/projets/serveurs-jeux/"]{--card-glow:rgba(45,174,125,.25)}

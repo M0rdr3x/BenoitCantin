@@ -125,11 +125,23 @@ def main() -> int:
             errors.append(f"Miniature invalide ou modifiée : {name}")
 
     cards = re.findall(r'<a class="home-project".*?</a>', home, flags=re.I | re.S)
-    if len(cards) != 4:
-        errors.append(f"index.html: 4 cartes principales attendues, trouvé {len(cards)}.")
+    expected_cards = ("/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/")
+    if len(cards) != len(expected_cards):
+        errors.append(f"index.html: 3 cartes principales attendues, trouvé {len(cards)}.")
     else:
         card_image_bytes = 0
         for idx, card in enumerate(cards, start=1):
+            if f'href="{expected_cards[idx - 1]}"' not in card:
+                errors.append(f"index.html: destination de la carte {idx} incorrecte.")
+            if idx > 1:
+                symbol = re.search(r'<svg\b[^>]*class="portal-card-symbol"[^>]*>.*?</svg>', card, re.S)
+                if (not symbol or len(symbol.group().encode("utf-8")) > 2048
+                        or not all(token in symbol.group() for token in
+                                   ('width="76"', 'height="76"', 'aria-hidden="true"'))
+                        or re.search(r'<(?:script|image|foreignObject|use)\b|\b(?:href|src|on\w+)\s*=', symbol.group(), re.I)
+                        or re.search(r'<img\b', card, re.I)):
+                    errors.append(f"index.html: pictogramme local de la carte {idx} invalide.")
+                continue
             image = re.search(r"<img\b[^>]*>", card, flags=re.I)
             if not image:
                 errors.append(f"index.html: carte {idx} sans image.")
@@ -150,21 +162,15 @@ def main() -> int:
             else:
                 candidates = [asset]
                 srcset = re.search(r'\bsrcset="([^"]+)"', tag)
-                if idx > 1:
-                    name = ("registre", "jeux", "communaute")[idx - 2]
-                    expected_set = (f"/assets/media/sinjira-{name}-home-160.webp 160w, "
-                                    f"/assets/media/sinjira-{name}-home-336.webp 336w")
-                    if not srcset or srcset.group(1) != expected_set or not re.search(r'\bsizes="[^"]+"', tag):
-                        errors.append(f"index.html: variantes adaptatives de la carte {idx} absentes.")
-                    if srcset:
-                        for item in srcset.group(1).split(","):
-                            candidate = resolve_asset(ROOT / "index.html", item.strip().split()[0])
-                            if candidate is None or not candidate.is_file():
-                                errors.append(f"index.html: variante de la carte {idx} manquante.")
-                            else:
-                                candidates.append(candidate)
+                if srcset:
+                    for item in srcset.group(1).split(","):
+                        candidate = resolve_asset(ROOT / "index.html", item.strip().split()[0])
+                        if candidate is None or not candidate.is_file():
+                            errors.append(f"index.html: variante de la carte {idx} manquante.")
+                        else:
+                            candidates.append(candidate)
                 card_image_bytes += max(candidate.stat().st_size for candidate in candidates)
-        print(f"Images des quatre cartes accueil : {card_image_bytes:,} octets.")
+        print(f"Images des trois portails accueil : {card_image_bytes:,} octets.")
         if card_image_bytes > HOME_CARD_IMAGE_TOTAL_LIMIT:
             errors.append(f"index.html: poids cumulé des cartes {card_image_bytes:,} > {HOME_CARD_IMAGE_TOTAL_LIMIT:,} octets.")
 

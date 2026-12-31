@@ -47,8 +47,15 @@ def main():
         errors.append('Le lobby Web incompatible doit rester explicitement suspendu.')
     if 'sinjira-fracture-deduction-simplifiee-couverture.webp' not in games:
         errors.append('La page Jeux doit afficher la nouvelle couverture Fracture.')
-    if '/projets/sinjira/jeux/fracture-du-reseau-mere/' not in sitemap:
-        errors.append('La page Fracture doit être présente dans le sitemap.')
+    canonical = 'https://www.benoitcantin.com/projets/jeux/fracture-du-reseau-mere/'
+    legacy_url = 'https://www.benoitcantin.com/projets/sinjira/jeux/fracture-du-reseau-mere/'
+    if f'<loc>{canonical}</loc>' not in sitemap or f'<loc>{legacy_url}</loc>' in sitemap:
+        errors.append('Le sitemap doit référencer uniquement la nouvelle fiche Fracture.')
+    public_profile = ROOT / 'projets/jeux/fracture-du-reseau-mere/index.html'
+    if not public_profile.is_file() or f'href="{canonical}"' not in read(public_profile):
+        errors.append('Fiche Fracture indépendante ou canonical absente.')
+    if f'href="{canonical}"' not in index:
+        errors.append('Canonical de transition Fracture absente.')
     for p in LEGACY:
         legacy=read(p)
         if 'noindex' not in legacy.lower(): errors.append(f'Page héritée non noindex: {p.name}')
