@@ -118,6 +118,23 @@ class RecoveryDrillSecurityTests(unittest.TestCase):
             )
         )
 
+    def test_linked_project_guard_is_required(self) -> None:
+        self.assertRejected(self.baseline.replace('test ! -e supabase/.temp/project-ref', 'true', 1))
+
+    def test_nonlocal_auth_target_is_rejected(self) -> None:
+        self.assertRejected(self.baseline.replace('API_URL="http://127.0.0.1:54321"',
+                                                  'API_URL="https://example.invalid"', 1))
+
+    def test_auth_proxy_is_rejected(self) -> None:
+        self.assertRejected(self.baseline.replace("curl --noproxy '*'", "curl", 1))
+
+    def test_auth_response_logging_is_rejected(self) -> None:
+        self.assertRejected(self.baseline.replace(
+            '          echo "OK Auth local:', '          cat "$auth_dir/auth-strong.json"\n          echo "OK Auth local:', 1))
+
+    def test_auth_cleanup_is_required(self) -> None:
+        self.assertRejected(self.baseline.replace("trap 'rm -rf -- \"$auth_dir\"' EXIT", "true", 1))
+
     def test_guard_path_trigger_cannot_be_removed(self) -> None:
         self.assertRejected(
             self.baseline.replace(

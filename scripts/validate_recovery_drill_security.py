@@ -83,14 +83,29 @@ def validate_text(text: str) -> None:
     require('python3 scripts/validate_recovery_drill_security.py' in text, 'Le recovery drill doit exécuter son validateur avant la CLI.')
     require('python3 scripts/test_recovery_drill_security.py' in text, 'Le recovery drill doit exécuter les tests du garde avant la CLI.')
 
+    require('test ! -e supabase/.temp/project-ref' in active, 'Refuser un projet lié avant démarrage.')
+    require('http://127.0.0.1:54321|http://localhost:54321) ;;' in active, 'API Auth locale exacte requise.')
+    require('*) echo "API Auth non locale ou inattendue." >&2; exit 1 ;;' in active, 'Refus explicite des autres API.')
+    require('API_URL="http://127.0.0.1:54321"' in active, 'Utiliser uniquement une adresse loopback numérique.')
+    require(active.count("curl --noproxy '*' --proto '=http' --max-time 20") == 2, 'Deux requêtes Auth locales sans proxy, bornées.')
+    require('umask 077' in active and 'auth_dir="$(mktemp -d)"' in active, 'Réponses Auth dans un répertoire temporaire privé.')
+    require("trap 'rm -rf -- \"$auth_dir\"' EXIT" in active, 'Nettoyage des réponses Auth obligatoire.')
+    require(not re.search(r'(?m)^\s*(?:cat|tee)\b.*auth-(?:weak|strong)\.json', active), 'Ne jamais journaliser les réponses Auth.')
+    require('preuve locale uniquement' in active and 'GITHUB_STEP_SUMMARY' in active, 'Preuve de reconstruction explicitement locale.')
+
     expected_steps = [
         f'uses: actions/setup-python@{SETUP_PYTHON_SHA}',
         'python3 scripts/validate_recovery_drill_security.py',
         f'uses: supabase/setup-cli@{SETUP_CLI_SHA}',
+        'test ! -e supabase/.temp/project-ref',
         'supabase start',
         'supabase db reset',
         'supabase test db',
         'supabase status -o env',
+        'case "$API_URL" in',
+        'API_URL="http://127.0.0.1:54321"',
+        "curl --noproxy '*' --proto '=http' --max-time 20",
+        'GITHUB_STEP_SUMMARY',
         'supabase stop --no-backup',
     ]
     positions = [text.find(marker) for marker in expected_steps]
