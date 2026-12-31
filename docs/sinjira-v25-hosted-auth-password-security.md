@@ -58,3 +58,16 @@ Tant que ces preuves ne sont pas réunies, la formulation correcte est : **workf
 ## Limites à ne pas confondre
 
 Les avis `rls_enabled_no_policy` sur plusieurs tables privées serveur-only ne justifient pas l'ajout de politiques client permissives. Le modèle Coffre et Mon IA repose volontairement sur l'absence de politique client et des RPC serveur étroits ; ces INFO doivent être analysés selon le contrat de chaque table, pas supprimés en masse pour faire disparaître un Advisor.
+
+## Revalidation du 31 décembre 2026
+
+Le projet correspondant à la configuration du dépôt est ACTIVE_HEALTHY.
+Une nouvelle lecture du Security Advisor confirme la présence de
+`auth_leaked_password_protection` au niveau WARN. Un INFO
+`rls_enabled_no_policy` est également présent ; aucun ERROR retourné.
+Le plan courant et le paramètre Auth n'ont pas été relus directement :
+le plan Free de septembre est une observation historique, non une preuve
+actuelle. La condition de fermeture ci-dessus reste inchangée.
+Aucun PATCH, changement de plan, SQL d'écriture ou test de compte réel.
+Le relevé agrégé des tables et des droits figure dans
+[SUPABASE_PRODUCTION_RUNBOOK.md](SUPABASE_PRODUCTION_RUNBOOK.md).
