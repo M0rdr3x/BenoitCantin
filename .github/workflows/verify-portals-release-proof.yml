@@ -1,0 +1,132 @@
+name: Web A1 — artefacts des trois portails
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/verify-portals-release-proof.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portals-release-proof-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  isolated-candidate:
+    name: Construire et sceller le candidat sans déployer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SINJIRA_RELEASE_SHA: 'c1f0f738323eddfba60a55037e9ce0d66ab6f2c3'
+    steps:
+      - name: Checkout du candidat immuable
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: M0rdr3x/BenoitCantin
+          ref: 'c1f0f738323eddfba60a55037e9ce0d66ab6f2c3'
+          path: candidate
+          persist-credentials: false
+      - name: Vérifier le SHA
+        working-directory: candidate
+        run: test "$(git rev-parse HEAD)" = "$SINJIRA_RELEASE_SHA"
+      - name: Configurer Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - name: Gardes du constructeur public
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          python3 scripts/build_netlify_public.py --self-test-security
+          python3 scripts/build_netlify_public.py --check
+          python3 scripts/build_netlify_public.py --check --security-containment
+      - name: Construire le candidat de production sans promotion
+        working-directory: candidate
+        env:
+          CONTEXT: production
+        run: python3 scripts/build_netlify_public.py --output _site --standalone-netlify
+      - name: Construire la prévisualisation non indexable
+        working-directory: candidate
+        env:
+          CONTEXT: deploy-preview
+        run: python3 scripts/build_netlify_public.py --output _preview_site --standalone-netlify
+      - name: Contrôler les portails et sceller les deux ZIP publics
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import zipfile
+          from pathlib import Path
+
+          sha = os.environ["SINJIRA_RELEASE_SHA"]
+          assert re.fullmatch(r"[0-9a-f]{40}", sha)
+          output = Path("../release-proof")
+          output.mkdir(exist_ok=False)
+          required = (
+              "index.html",
+              "projets/sinjira/index.html",
+              "projets/sinjira/romans/index.html",
+              "projets/jeux/index.html",
+              "projets/jeux/fracture-du-reseau-mere/index.html",
+              "projets/jeux/fracture-du-reseau-mere/regles.html",
+              "projets/jeux/fracture-du-reseau-mere/feuille-de-score.html",
+              "projets/jeux/reseau-mere-resistance/index.html",
+              "projets/serveurs-jeux/index.html",
+              ".well-known/security.txt", ".well-known/release.json",
+              "_headers", "_redirects",
+          )
+          forbidden = {".git", ".github", "docs", "scripts", "supabase", "tests",
+                       "mobile-native", ".env", "netlify.toml", "vercel.json"}
+          proof = {"source_sha": sha, "deployed": False, "archives": []}
+          for directory, context in (("_site", "production"), ("_preview_site", "preview")):
+              root = Path(directory)
+              assert root.is_dir() and not root.is_symlink()
+              assert all((root / p).is_file() for p in required)
+              assert not any((root / p).exists() for p in forbidden)
+              metadata = json.loads((root / ".well-known/release.json").read_text("utf-8"))
+              assert metadata["source_sha"] == sha and metadata["context"] == context
+              home = (root / "index.html").read_text("utf-8")
+              assert re.findall(r'class="home-project" href="([^"]+)"', home) == [
+                  "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/"
+              ]
+              files = sorted(root.rglob("*"))
+              assert not any(p.is_symlink() for p in files)
+              files = [p for p in files if p.is_file()]
+              archive = output / f"portails-{context}-{sha[:12]}.zip"
+              with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                  for file in files:
+                      z.write(file, file.relative_to(root).as_posix())
+              with zipfile.ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  assert set(z.namelist()) == {p.relative_to(root).as_posix() for p in files}
+              proof["archives"].append({
+                  "context": context, "file": archive.name, "files": len(files),
+                  "bytes": archive.stat().st_size,
+                  "sha256": hashlib.file_digest(archive.open("rb"), "sha256").hexdigest(),
+              })
+          (output / "release-proof.json").write_text(json.dumps(proof, indent=2) + "\n", "utf-8")
+          print(json.dumps(proof, indent=2))
+          PY
+      - name: Conserver exclusivement les ZIP publics et leur manifeste
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: portails-release-proof-${{ env.SINJIRA_RELEASE_SHA }}
+          path: |
+            release-proof/portails-production-*.zip
+            release-proof/portails-preview-*.zip
+            release-proof/release-proof.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Rappeler la limite de qualification
+        run: |
+          echo 'Artefacts isolés uniquement : aucune publication, aucune modification DNS, aucun accès Supabase.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Le verrou de promotion #450 reste ouvert tant que les preuves HTTP réelles ne sont pas acquises.' >> "$GITHUB_STEP_SUMMARY"
