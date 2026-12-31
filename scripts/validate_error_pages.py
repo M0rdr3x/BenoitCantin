@@ -11,9 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 GLOBAL_NAV = (
     "/",
     "/projets/sinjira/",
-    "/projets/sinjira/romans/",
-    "/projets/sinjira/registre/",
-    "/projets/sinjira/communaute/",
+    "/projets/jeux/",
+    "/projets/serveurs-jeux/",
+    "/a-propos.html",
+    "/contact.html",
     "/compte/",
 )
 
