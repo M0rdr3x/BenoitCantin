@@ -36,8 +36,21 @@ PRIVATE_RUNTIME_PATHS = (
     "/histoire-de-vie/remise.html",
 )
 
+# Chaque nouvelle destination doit servir son propre contenu, pas un faux 200.
+PORTAL_PAGE_MARKERS = {
+    "/projets/sinjira/": ('<h1>SINJIRA™</h1>',),
+    "/projets/jeux/": ('data-project-portal="jeux"', '<h1>Jeux et créations ludiques</h1>'),
+    "/projets/serveurs-jeux/": ('data-project-portal="serveurs-jeux"', '<h1>Serveurs de jeux</h1>'),
+    "/projets/jeux/fracture-du-reseau-mere/": ('data-project-portal="jeux"', '<h1>Fracture du Réseau-Mère</h1>'),
+    "/projets/jeux/fracture-du-reseau-mere/regles.html": ('data-project-portal="jeux"', '<h1>Règles complètes</h1>'),
+    "/projets/jeux/fracture-du-reseau-mere/feuille-de-score.html": ('data-project-portal="jeux"', '<h1>Feuille de score interactive</h1>'),
+    "/projets/jeux/fracture-du-reseau-mere/jouer.html": ('data-game-web-state="pending"', '<meta name="robots" content="noindex,follow">'),
+    "/projets/jeux/reseau-mere-resistance/": ('data-project-portal="jeux"', '<h1>Réseau-Mère : Résistance</h1>'),
+}
+
 PUBLIC_PATHS = (
     "/",
+    *PORTAL_PAGE_MARKERS,
     "/.well-known/security.txt",
     "/assistant.html",
     "/transparence-ia.html",
@@ -90,14 +103,15 @@ REQUIRED_ROBOTS_DISALLOWS = (
 EXPECTED_NAV_HREFS = (
     "/",
     "/projets/sinjira/",
-    "/projets/projet-nova/",
+    "/projets/jeux/",
+    "/projets/serveurs-jeux/",
     "/a-propos.html",
+    "/contact.html",
     "/compte/",
 )
 
-FORBIDDEN_GLOBAL_NAV_HREFS = (
-    "/projets/sinjira/registre/",
-    "/contact.html",
+EXPECTED_HOME_PORTALS = (
+    "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
 )
 
 
@@ -242,17 +256,33 @@ def validate_home(body: str) -> list[str]:
         return ["Navigation principale introuvable sur l’accueil."]
 
     nav_html = nav.group(1)
-    for href in EXPECTED_NAV_HREFS:
-        if f'href="{href}"' not in nav_html and f"href='{href}'" not in nav_html:
-            errors.append(f"Lien navigation attendu absent: {href}")
-    for href in FORBIDDEN_GLOBAL_NAV_HREFS:
-        if f'href="{href}"' in nav_html or f"href='{href}'" in nav_html:
-            errors.append(f"Lien interdit encore présent dans la navigation globale: {href}")
+    hrefs = tuple(re.findall(r"""\bhref=["']([^"']+)["']""", nav_html, re.I))
+    if hrefs != EXPECTED_NAV_HREFS:
+        errors.append(f"Navigation principale non conforme: {hrefs!r}")
+    if 'data-personal-portals="v1"' not in body:
+        errors.append("Marqueur des trois portails absent de l’accueil.")
+    cards = tuple(re.findall(r'class="home-project" href="([^"]+)"', body))
+    if cards != EXPECTED_HOME_PORTALS:
+        errors.append(f"Cartes des trois portails non conformes: {cards!r}")
 
     if "data-ai-transparency" not in body:
         errors.append("Bandeau Transparence IA absent de l’accueil.")
     if "/transparence-ia.html" not in body:
         errors.append("Lien Transparence IA absent de l’accueil.")
+    return errors
+
+
+def validate_portal_page(path: str, headers: object, body: str) -> list[str]:
+    errors: list[str] = []
+    content_type = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if content_type != "text/html":
+        errors.append(f"{path}: Content-Type HTML attendu.")
+    canonical = f'<link rel="canonical" href="https://www.benoitcantin.com{path}">'
+    if canonical not in body:
+        errors.append(f"{path}: URL canonique attendue absente.")
+    for marker in PORTAL_PAGE_MARKERS[path]:
+        if marker not in body:
+            errors.append(f"{path}: contenu attendu absent: {marker}")
     return errors
 
 
@@ -547,6 +577,11 @@ def validate_release(
             errors.extend(validate_netlify_hosting_headers(headers))
         errors.extend(validate_home(body))
 
+    for portal_path in PORTAL_PAGE_MARKERS:
+        response = responses.get(portal_path)
+        if response and response[0] == 200:
+            errors.extend(validate_portal_page(portal_path, response[1], response[2]))
+
     for compass_path in COMPASS_ASSET_PATHS:
         compass_response = responses.get(compass_path)
         if compass_response and compass_response[0] == 200:
@@ -646,10 +681,21 @@ class FixtureHandler(BaseHTTPRequestHandler):
             body = """<!doctype html><html><body>
 <nav class="main-nav" id="navigation-principale">
 <a href="/">Accueil</a><a href="/projets/sinjira/">SINJIRA</a>
-<a href="/projets/projet-nova/">Projet Nova</a><a href="/a-propos.html">A propos</a>
+<a href="/projets/jeux/">Jeux</a><a href="/projets/serveurs-jeux/">Serveurs de jeux</a>
+<a href="/a-propos.html">A propos</a><a href="/contact.html">Contact</a>
 <a href="/compte/">Compte</a></nav>
+<section data-personal-portals="v1">
+<a class="home-project" href="/projets/sinjira/">Romans</a>
+<a class="home-project" href="/projets/jeux/">Jeux</a>
+<a class="home-project" href="/projets/serveurs-jeux/">Serveurs</a>
+</section>
 <aside data-ai-transparency>Transparence IA <a href="/transparence-ia.html">Lire</a></aside>
 </body></html>"""
+        elif self.path in PORTAL_PAGE_MARKERS:
+            body = (
+                f'<html><head><link rel="canonical" href="https://www.benoitcantin.com{self.path}">'
+                '</head><body>' + " ".join(PORTAL_PAGE_MARKERS[self.path]) + '</body></html>'
+            )
         elif self.path in COMPASS_ASSET_PATHS:
             kind = COMPASS_ASSET_PATHS[self.path]
             if kind == "compass-html":
@@ -732,6 +778,19 @@ def self_test() -> None:
     run_fixture("preview-vercel")
     run_fixture("production-candidate")
     run_fixture("production")
+
+    portal = "/projets/jeux/"
+    if not validate_portal_page(portal, {"Content-Type": "text/html"}, "<html>OK</html>"):
+        raise SystemExit("ERREUR auto-test HTTP : faux 200 du portail Jeux accepté.")
+    if not validate_portal_page(portal, {"Content-Type": "application/json"},
+                                " ".join(PORTAL_PAGE_MARKERS[portal])):
+        raise SystemExit("ERREUR auto-test HTTP : portail non HTML accepté.")
+    if not validate_home('<nav id="navigation-principale"><a href="/">Accueil</a></nav>'):
+        raise SystemExit("ERREUR auto-test HTTP : ancienne navigation acceptée.")
+    suspended = "/projets/jeux/fracture-du-reseau-mere/jouer.html"
+    if not validate_portal_page(suspended, {"Content-Type": "text/html"},
+                                f'<link rel="canonical" href="https://www.benoitcantin.com{suspended}">'):
+        raise SystemExit("ERREUR auto-test HTTP : mode Web sans suspension accepté.")
 
     compass = "/projets/projet-nova/boussole-electorale.html"
     broken_compass = validate_compass_asset(
