@@ -6,6 +6,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/verify-portals-release-proof.yml'
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,21 +20,29 @@ concurrency:
 jobs:
   isolated-candidate:
     name: Construire et sceller le candidat sans déployer
+    # Les PR testent la recette sur leur base approuvée; seuls les pushes
+    # ou lancements manuels sur main produisent un nouveau candidat main.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      SINJIRA_RELEASE_SHA: 'c1f0f738323eddfba60a55037e9ce0d66ab6f2c3'
+      SINJIRA_RELEASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+      PROOF_EVENT: ${{ github.event_name }}
     steps:
       - name: Checkout du candidat immuable
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: M0rdr3x/BenoitCantin
-          ref: 'c1f0f738323eddfba60a55037e9ce0d66ab6f2c3'
+          ref: ${{ env.SINJIRA_RELEASE_SHA }}
           path: candidate
           persist-credentials: false
       - name: Vérifier le SHA
         working-directory: candidate
-        run: test "$(git rev-parse HEAD)" = "$SINJIRA_RELEASE_SHA"
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SINJIRA_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SINJIRA_RELEASE_SHA"
       - name: Configurer Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
@@ -86,7 +96,8 @@ jobs:
           )
           forbidden = {".git", ".github", "docs", "scripts", "supabase", "tests",
                        "mobile-native", ".env", "netlify.toml", "vercel.json"}
-          proof = {"source_sha": sha, "deployed": False, "archives": []}
+          proof = {"source_sha": sha, "event": os.environ["PROOF_EVENT"],
+                   "deployed": False, "archives": []}
           for directory, context in (("_site", "production"), ("_preview_site", "preview")):
               root = Path(directory)
               assert root.is_dir() and not root.is_symlink()
@@ -119,7 +130,7 @@ jobs:
       - name: Conserver exclusivement les ZIP publics et leur manifeste
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: portails-release-proof-${{ env.SINJIRA_RELEASE_SHA }}
+          name: portails-release-proof-${{ env.SINJIRA_RELEASE_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             release-proof/portails-production-*.zip
             release-proof/portails-preview-*.zip
