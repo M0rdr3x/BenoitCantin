@@ -28,6 +28,12 @@ GLOBAL_NAV = (
 )
 
 
+PERSONAL_NAV = (
+    "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
+    "/a-propos.html", "/contact.html", "/compte/",
+)
+
+
 def robots_value(html: str) -> str:
     for tag in re.findall(r"<meta\b[^>]*>", html, re.I):
         if re.search(r"\bname=[\"']robots[\"']", tag, re.I):
@@ -64,12 +70,20 @@ def validate_page(rel: str, errors: list[str]) -> None:
         ):
             if marker not in shell:
                 errors.append(f"{rel}: contrat mobile/public absent: {marker}")
-        # Toutes les pages racines publiques utilisent le même menu
-        # SINJIRA; les anciennes destinations Nova restent dans leurs
-        # pages archivées mais ne sont plus promues dans l'en-tête.
-        for href in GLOBAL_NAV:
-            if f'href="{href}"' not in shell and f"href='{href}'" not in shell:
-                errors.append(f"{rel}: lien public principal absent: {href}")
+        # La racine personnelle a trois espaces distincts; les autres pages
+        # conservent leur contrat historique pendant la migration.
+        nav = re.search(r"<nav\b[^>]*data-main-nav[^>]*>.*?</nav>", shell, re.I | re.S)
+        if not nav:
+            errors.append(f"{rel}: navigation principale absente.")
+        else:
+            links = tuple(re.findall(r'\bhref=["\']([^"\']+)["\']', nav.group(), re.I))
+            if rel == "index.html" and 'data-personal-portals="v1"' in html:
+                if links != PERSONAL_NAV:
+                    errors.append(f"{rel}: menu des trois portails incorrect: {links}")
+            else:
+                for href in GLOBAL_NAV:
+                    if href not in links:
+                        errors.append(f"{rel}: lien public principal absent: {href}")
         if 'data-sinjira-ux="v1"' in html and '/projets/projet-nova/' in shell:
             errors.append(f"{rel}: Projet Nova ne doit plus figurer au menu SINJIRA.")
 
