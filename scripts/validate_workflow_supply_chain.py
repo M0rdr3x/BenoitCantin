@@ -56,10 +56,11 @@ def root_permissions_are_explicit(source: str) -> bool:
 
 
 def inspect_netlify_staging_secrets(source: str) -> list[str]:
-    """Require credentials only in the two canonical deployment step envs."""
+    """Require credentials only in the exact preflight and two deployment envs."""
     errors: list[str] = []
-    expected = {"preview_deploy", "production_deploy"}
+    expected = {"identity_preflight", "preview_deploy", "production_deploy"}
     seen: set[str] = set()
+    ordered: list[str] = []
     blocks = re.split(r"(?m)^      - name:", source)
     secret_pattern = r"(?i)\$\{\{[^}]*\bsecrets\b"
     if re.search(secret_pattern, blocks[0]):
@@ -76,6 +77,20 @@ def inspect_netlify_staging_secrets(source: str) -> list[str]:
             if step in seen:
                 errors.append(f"Netlify staging: étape dupliquée {step}")
             seen.add(step)
+            ordered.append(step)
+            if step == "identity_preflight":
+                # The new secret-bearing step is allowed only for this exact
+                # read-only command and environment, not an arbitrary script.
+                exact = [
+                    "        id: identity_preflight",
+                    "        env:",
+                    *sorted(required),
+                    "        run: python3 scripts/validate_netlify_staging_identity.py",
+                ]
+                actual = block.splitlines()[1:]
+                actual = [line for line in actual if line.strip()]
+                if actual != exact:
+                    errors.append("Netlify staging: précontrôle identité non conforme")
             env = re.search(r"(?m)^        env:\n((?:          [^\n]+\n)+)", block)
             if (len(refs) != 2 or set(refs) != required or env is None
                     or not required.issubset(set(env.group(1).splitlines()))):
@@ -84,6 +99,8 @@ def inspect_netlify_staging_secrets(source: str) -> list[str]:
             errors.append("Netlify staging: secret dans une étape non autorisée")
     if seen != expected:
         errors.append("Netlify staging: étapes de déploiement attendues absentes")
+    if ordered != ["identity_preflight", "preview_deploy", "production_deploy"]:
+        errors.append("Netlify staging: ordre précontrôle/déploiements non conforme")
     return errors
 
 
@@ -175,7 +192,9 @@ def self_test() -> None:
     )
     staging = (
         "jobs:\n  staging:\n    steps:\n"
-        "      - name: Preview\n        id: preview_deploy\n" + staging_env
+        "      - name: Identity\n        id: identity_preflight\n" + staging_env
+        + "        run: python3 scripts/validate_netlify_staging_identity.py\n"
+        + "      - name: Preview\n        id: preview_deploy\n" + staging_env
         + "        run: echo preview\n"
         + "      - name: Production candidate\n        id: production_deploy\n" + staging_env
         + "        run: echo candidate\n"
@@ -187,6 +206,16 @@ def self_test() -> None:
         staging + "      - name: Build\n" + staging_env + "        run: echo build\n",
         staging.replace("        id: production_deploy", "        id: preview_deploy"),
         staging.replace("        env:\n", "        other:\n", 1),
+        staging.replace("run: python3 scripts/validate_netlify_staging_identity.py",
+                        "run: echo identity"),
+        staging.replace("run: python3 scripts/validate_netlify_staging_identity.py",
+                        "run: python3 scripts/validate_netlify_staging_identity.py\n        continue-on-error: true"),
+        staging.replace("id: identity_preflight", "id: unapproved_preflight"),
+        staging.replace("id: identity_preflight", "id: preview_deploy", 1)
+               .replace("id: preview_deploy\n" + staging_env + "        run: echo preview",
+                        "id: identity_preflight\n" + staging_env + "        run: echo preview"),
+        staging.replace("        run: python3 scripts/validate_netlify_staging_identity.py\n",
+                        "        if: false\n        run: python3 scripts/validate_netlify_staging_identity.py\n"),
     ):
         if not inspect_netlify_staging_secrets(mutant):
             raise SystemExit("Auto-test défectueux : isolation secrets Netlify")

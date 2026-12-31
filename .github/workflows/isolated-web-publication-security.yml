@@ -30,6 +30,11 @@ jobs:
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), "Python 3.12 requis"'
       - name: Contrôler la syntaxe du constructeur
         run: python3 -m py_compile scripts/build_netlify_public.py scripts/validate_web_release_http.py
+      - name: Auto-tester le contrat HTTP et le verrou Netlify avant envoi
+        run: |
+          set -euo pipefail
+          python3 scripts/validate_web_release_http.py --self-test
+          python3 scripts/validate_netlify_staging_identity.py --self-test
       - name: Simuler les fichiers cachés les symlinks et les documents privés
         run: python3 scripts/build_netlify_public.py --self-test-security
       - name: Vérifier les formats publics et refuser archives et sources non approuvées
