@@ -117,7 +117,7 @@ def run():
                 ))
                 require(paths == (
                     "/", "/projets/sinjira/", "/projets/sinjira/romans/",
-                    "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
+                    "/projets/sinjira/registre/",
                     "/projets/sinjira/communaute/", "/compte/",
                 ), f"destinations de secours incomplètes ou mal ordonnées : {paths}")
                 require(not page.evaluate(
