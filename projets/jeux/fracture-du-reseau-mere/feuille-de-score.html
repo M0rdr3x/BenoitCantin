@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="fr-CA" data-disable-sinjira-assistant="true">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Feuille de score — Fracture du Réseau-Mère | Jeux | Benoit Cantin</title>
+<meta name="description" content="Calculateur de scores local pour les parties physiques. Aucune donnée transmise par cet outil.">
+<link rel="canonical" href="https://www.benoitcantin.com/projets/jeux/fracture-du-reseau-mere/feuille-de-score.html">
+<link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#10151d">
+<link rel="stylesheet" href="/assets/css/personal-project-portals-v1.css?v=1">
+<link rel="stylesheet" href="/assets/css/fracture-score-v35.css?v=35.11.08">
+<link rel="stylesheet" href="/assets/css/personal-project-tools-v1.css?v=1">
+</head>
+<body class="personal-project-portal fracture-score-page" data-project-portal="jeux">
+<a class="portal-skip" href="#contenu">Aller au contenu</a>
+<header class="portal-header"><div class="portal-shell"><a class="portal-brand" href="/">Benoit Cantin</a>
+<nav aria-label="Navigation principale">
+<a href="/">Accueil</a>
+<a href="/projets/sinjira/">SINJIRA — Romans</a>
+<a href="/projets/jeux/" aria-current="location">Jeux</a>
+<a href="/projets/serveurs-jeux/">Serveurs de jeux</a>
+</nav></div></header>
+<main class="fracture-online-main portal-shell" id="contenu" tabindex="-1">
+<section class="fracture-online-hero">
+<a class="project-back" href="index.html">← Présentation de Fracture</a>
+<span class="eyebrow">Édition Déduction simplifiée · Partie physique</span>
+<h1>Feuille de score interactive</h1>
+<noscript><p class="portal-note">JavaScript est nécessaire au calcul local. Les boutons restent désactivés sans JavaScript; le manuel des règles reste accessible.</p></noscript>
+<p>Calculez les points d’Opération, les bonus des accusations et le résultat de votre partie, selon le manuel officiel. Cet outil sert aux <strong>parties physiques</strong> : il ne distribue aucune carte, ne révèle aucune identité et <strong>ne réactive pas le moteur multijoueur Web</strong>, toujours en mise à niveau.</p>
+<div class="hero-actions">
+<a class="btn btn-secondary" href="regles.html">Règles officielles</a>
+<a class="btn btn-secondary" href="jouer.html">État du mode Web</a>
+</div>
+</section>
+<nav class="fracture-score-jump" aria-label="Sections de la feuille"><a href="#fracture-config-title">Configuration</a><a href="#fracture-round-title">Rondes</a><a href="#fracture-result-title">Résultat</a></nav>
+<section class="fracture-score-panel" aria-labelledby="fracture-config-title">
+<h2 id="fracture-config-title">1. Configurer la partie</h2>
+<form id="fracture-score-config" class="fracture-score-config" method="post">
+<label for="fracture-humans">Joueurs humains
+<input id="fracture-humans" type="number" inputmode="numeric" min="1" max="20" step="1" value="3" required>
+</label>
+<label class="fracture-score-check" for="fracture-express">
+<input id="fracture-express" type="checkbox" disabled> Format Express — 6 rondes, uniquement 13 à 20 humains
+</label>
+<button class="btn btn-primary" type="submit" disabled>Créer la feuille</button>
+</form>
+<p id="fracture-score-rules" class="fracture-score-facts"></p>
+<p id="fracture-score-range" class="fracture-score-help"></p>
+<p class="fracture-score-help">En Solo et Duo, utilisez 3 sièges actifs; les sièges invisibles sont contrôlés par les humains. En règle standard, 3 cartes sont distribuées par siège, 2 sont conservées et toutes les 2N cartes du centre sont récupérées en deux passages. Les défausses ne marquent pas de point.</p>
+</section>
+<section class="fracture-score-panel" aria-labelledby="fracture-round-title">
+<div class="fracture-score-heading">
+<div><h2 id="fracture-round-title">2. Points des rondes</h2><p>Entrez le score total révélé des cartes Opération pour chaque faction à chaque ronde. Aucun nom de joueur n’est demandé.</p></div>
+<strong id="fracture-progress" aria-live="polite">0 / 10 rondes</strong>
+</div>
+<form id="fracture-score-form" method="post" novalidate>
+<div class="fracture-score-table-wrap">
+<table class="fracture-score-table">
+<caption>Score des cartes récupérées, par faction et par ronde</caption>
+<thead><tr><th scope="col">Ronde</th><th scope="col">Résistance</th><th scope="col">Réseau-Mère</th></tr></thead>
+<tbody id="fracture-rounds-body"></tbody>
+</table>
+</div>
+<fieldset id="fracture-final-panel" class="fracture-score-final" hidden>
+<legend>3. Accusations finales (après les rondes)</legend>
+<p>Après révélation des identités, comptez chaque accusation déposée par les joueurs humains : <strong>+3 points Résistance</strong> par agent correctement accusé; <strong>+3 points Réseau-Mère</strong> par Résistant faussement accusé. Les sièges invisibles n’ajoutent pas de vote.</p>
+<div class="fracture-score-accusations">
+<label for="fracture-correct">Accusations correctes
+<input id="fracture-correct" type="number" min="0" step="1" inputmode="numeric" autocomplete="off">
+</label>
+<label for="fracture-incorrect">Accusations erronées
+<input id="fracture-incorrect" type="number" min="0" step="1" inputmode="numeric" autocomplete="off">
+</label>
+</div>
+</fieldset>
+</form>
+<p id="fracture-score-status" class="fracture-score-status" role="status" aria-live="polite" aria-atomic="true"></p>
+</section>
+<section class="fracture-score-panel fracture-score-results" aria-labelledby="fracture-result-title">
+<h2 id="fracture-result-title">Résultat de la partie</h2>
+<div class="fracture-score-table-wrap">
+<table class="fracture-score-table fracture-score-totals">
+<thead><tr><th scope="col">Calcul</th><th scope="col">Résistance</th><th scope="col">Réseau-Mère</th></tr></thead>
+<tbody>
+<tr><th scope="row">Points Opération</th><td id="fracture-total-r">0</td><td id="fracture-total-m">0</td></tr>
+<tr><th scope="row">Rondes remportées</th><td id="fracture-wins-r">0</td><td id="fracture-wins-m">0</td></tr>
+<tr><th scope="row">Bonus accusations</th><td id="fracture-bonus-r">—</td><td id="fracture-bonus-m">—</td></tr>
+<tr class="fracture-score-grand-total"><th scope="row">Total final</th><td id="fracture-final-r">—</td><td id="fracture-final-m">—</td></tr>
+</tbody>
+</table>
+</div>
+<p id="fracture-conclusion" class="fracture-score-conclusion" role="status" aria-live="polite">Saisissez les scores pour obtenir le résultat.</p>
+<p class="fracture-score-help">Départage officiel : total de points, puis nombre de rondes remportées. Si l’égalité persiste, jouez une ronde supplémentaire sans nouveau bonus d’accusation. Une égalité ne donne pas automatiquement une victoire.</p>
+<div class="hero-actions fracture-score-actions">
+<button id="fracture-print" type="button" class="btn btn-secondary" disabled>Imprimer la feuille</button>
+<button id="fracture-reset" type="button" class="btn btn-secondary" disabled>Effacer les scores</button>
+</div>
+</section>
+<section class="fracture-score-panel fracture-score-privacy" aria-labelledby="fracture-privacy-title">
+<h2 id="fracture-privacy-title">Confidentialité et limites</h2>
+<p>Les scores restent dans la mémoire de cet onglet. <strong>Aucun compte, aucune identité secrète, aucun vote nominatif, aucun cookie ni aucune sauvegarde locale ou distante</strong> n’est utilisé par cet outil. Fermer ou recharger la page efface la feuille; utilisez l’impression si vous souhaitez conserver le résultat.</p>
+<p>Cette feuille n’est pas un moteur de cartes, un lobby, un arbitre d’accusations individuelles ni une validation d’équilibrage. La règle de référence demeure le <a href="regles.html">manuel Déduction simplifiée</a>.</p>
+</section>
+</main>
+<footer class="portal-footer"><div class="portal-shell"><p>© Benoit Cantin · Portail personnel</p><nav aria-label="Informations"><a href="/contact.html">Contact</a><a href="/confidentialite.html">Confidentialité</a><a href="/avis-legal.html">Avis légal</a></nav></div></footer>
+<script type="module" src="/assets/js/sinjira-fracture-score-page-v35.mjs?v=35.11.08"></script>
+</body>
+</html>

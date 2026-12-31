@@ -70,20 +70,19 @@ def validate_page(rel: str, errors: list[str]) -> None:
         ):
             if marker not in shell:
                 errors.append(f"{rel}: contrat mobile/public absent: {marker}")
-        # La racine personnelle a trois espaces distincts; les autres pages
-        # conservent leur contrat historique pendant la migration.
+        # Les pages personnelles ont trois espaces distincts; Univers
+        # conserve son menu littéraire.
         nav = re.search(r"<nav\b[^>]*data-main-nav[^>]*>.*?</nav>", shell, re.I | re.S)
         if not nav:
             errors.append(f"{rel}: navigation principale absente.")
         else:
             links = tuple(re.findall(r'\bhref=["\']([^"\']+)["\']', nav.group(), re.I))
-            if rel == "index.html" and 'data-personal-portals="v1"' in html:
+            if rel != "univers.html":
                 if links != PERSONAL_NAV:
                     errors.append(f"{rel}: menu des trois portails incorrect: {links}")
             else:
-                for href in GLOBAL_NAV:
-                    if href not in links:
-                        errors.append(f"{rel}: lien public principal absent: {href}")
+                if links != GLOBAL_NAV:
+                    errors.append(f"{rel}: menu littéraire incorrect: {links}")
         if 'data-sinjira-ux="v1"' in html and '/projets/projet-nova/' in shell:
             errors.append(f"{rel}: Projet Nova ne doit plus figurer au menu SINJIRA.")
 

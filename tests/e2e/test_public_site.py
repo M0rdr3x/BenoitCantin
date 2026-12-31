@@ -308,6 +308,87 @@ def check_community_live_pending(browser):
 def check_independent_project_portals(browser):
     """Check public entry points without JS, accounts or external traffic."""
     assert_true(IS_LOCAL, "Portal candidate must use the isolated local site")
+    import re
+    root = Path(__file__).resolve().parents[2]
+    legacy = root / "projets/sinjira/jeux/fracture-du-reseau-mere/regles.html"
+    independent = root / "projets/jeux/fracture-du-reseau-mere/regles.html"
+    pattern = r'<section class="fracture-rule-section" id="[^"]+">.*?</section>'
+    old_chapters = re.findall(pattern, legacy.read_text(encoding="utf-8"), re.S)
+    new_chapters = re.findall(pattern, independent.read_text(encoding="utf-8"), re.S)
+    assert_true(len(old_chapters) == 8 and old_chapters == new_chapters,
+                "Independent rules must preserve all eight official chapters")
+    # Transitional legacy routes remain intact; only discovery and explicit links change.
+    import xml.etree.ElementTree as ET
+    legacy_base = "projets/sinjira/jeux/"
+    games_base = "projets/jeux/"
+    suffixes = ("", "fracture-du-reseau-mere/", "fracture-du-reseau-mere/regles.html",
+                "fracture-du-reseau-mere/feuille-de-score.html",
+                "fracture-du-reseau-mere/jouer.html", "reseau-mere-resistance/")
+    urls = {loc.text for loc in ET.parse(root / "sitemap.xml").iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+    for suffix in suffixes:
+        filename = suffix + "index.html" if not suffix or suffix.endswith("/") else suffix
+        old = (root / legacy_base / filename).read_text(encoding="utf-8")
+        new = "/" + games_base + suffix
+        canonical_url = "https://www.benoitcantin.com" + new
+        assert_true(f'<link rel="canonical" href="{canonical_url}">' in old,
+                    "Legacy canonical must identify the independent game route")
+        assert_true('data-game-migration="v1"' in old and f'href="{new}"' in old,
+                    "Legacy page must offer a native link to the independent route")
+        assert_true("https://www.benoitcantin.com/" + legacy_base + suffix not in urls,
+                    "Legacy game route must not be advertised by sitemap")
+        assert_true((canonical_url in urls) == (not suffix.endswith("jouer.html")),
+                    "Independent sitemap must exclude suspended Web mode only")
+    catalog = (root / games_base / "index.html").read_text(encoding="utf-8")
+    assert_true('id="jeu-fracture"' in catalog and 'id="jeu-resistance"' in catalog,
+                "Catalogue must preserve known game selection anchors")
+    # Literary shell: remove game catalogue from menus, not from legacy game pages or accounts.
+    literary_pages = (
+        "projets/sinjira/codex/index.html",
+        "projets/sinjira/communaute/index.html",
+        "projets/sinjira/index.html",
+        "projets/sinjira/marche/index.html",
+        "projets/sinjira/monde-parallele/index.html",
+        "projets/sinjira/registre/index.html",
+        "projets/sinjira/romans/index.html",
+        "projets/sinjira/romans/le-sang-du-sauveur/index.html",
+        "projets/sinjira/romans/les-cicatrices-du-salut/index.html",
+        "projets/sinjira/romans/lire-demo.html",
+        "projets/sinjira/romans/precommande.html",
+    )
+    for filename in literary_pages:
+        html = (root / filename).read_text(encoding="utf-8")
+        sections = re.findall(r"<(?:nav|footer)\b[^>]*>.*?</(?:nav|footer)>", html, re.S | re.I)
+        assert_true(sections and not any(re.search(r'href="(?:/projets/sinjira/jeux/|(?:\.\./)?jeux/)"', part)
+                                        for part in sections),
+                    f"{filename}: old games catalogue in literary navigation")
+        assert_true('href="/compte/"' in html, f"{filename}: account link missing")
+    home = (root / "projets/sinjira/index.html").read_text(encoding="utf-8")
+    assert_true('href="/projets/jeux/"' in home and 'href="/projets/serveurs-jeux/"' in home,
+                "Literary landing must retain explicit cross-portal access")
+    personal_pages = ("a-propos.html", "contact.html", "confidentialite.html",
+                      "avis-legal.html", "gouvernance-vie-privee.html",
+                      "transparence-ia.html", "404.html", "merci.html", "offline.html")
+    expected_personal_nav = ["/", "/projets/sinjira/", "/projets/jeux/",
+                             "/projets/serveurs-jeux/", "/a-propos.html",
+                             "/contact.html", "/compte/"]
+    for filename in personal_pages:
+        html = (root / filename).read_text(encoding="utf-8")
+        nav = re.search(r"<nav\b[^>]*data-main-nav[^>]*>.*?</nav>", html, re.S)
+        assert_true(nav is not None and re.findall(r'href="([^"]+)"', nav.group()) == expected_personal_nav,
+                    f"{filename}: personal navigation mismatch")
+    universe = (root / "univers.html").read_text(encoding="utf-8")
+    assert_true('href="/projets/sinjira/jeux/"' not in universe,
+                "Literary universe must not contain legacy game catalogue")
+    library = (root / "compte/bibliotheque-jeux.html").read_text(encoding="utf-8")
+    library_main = re.search(r"<main\b[^>]*>.*?</main>", library, re.S)
+    assert_true(library_main is not None, "Game library main missing")
+    for suffix in ("", "fracture-du-reseau-mere/", "reseau-mere-resistance/",
+                   "fracture-du-reseau-mere/feuille-de-score.html"):
+        assert_true(f'href="/projets/jeux/{suffix}"' in library_main.group(),
+                    "Game library public link not migrated")
+    assert_true('data-library-account-games' in library_main.group() and
+                'href="playtests.html"' in library_main.group(),
+                "Account-specific game access must remain intact")
     origin = urlparse(BASE_URL)
     for width in (240, 320, 390, 768, 1440):
         context = browser.new_context(java_script_enabled=False, service_workers="block",
@@ -316,7 +397,12 @@ def check_independent_project_portals(browser):
                       (origin.scheme, origin.netloc), lambda route: route.abort())
         try:
             page = context.new_page()
-            for path in ("", "projets/jeux/", "projets/serveurs-jeux/"):
+            for path in ("", "projets/jeux/", "projets/jeux/fracture-du-reseau-mere/",
+                         "projets/jeux/reseau-mere-resistance/",
+                         "projets/jeux/fracture-du-reseau-mere/regles.html",
+                         "projets/jeux/fracture-du-reseau-mere/feuille-de-score.html",
+                         "projets/jeux/fracture-du-reseau-mere/jouer.html",
+                         "projets/serveurs-jeux/"):
                 response = page.goto(urljoin(BASE_URL, path), wait_until="load")
                 assert_true(response is not None and response.status == 200,
                             f"{path}: portal unavailable")
@@ -333,12 +419,47 @@ def check_independent_project_portals(browser):
                                 {card.get_attribute("href") for card in cards.all()} == PERSONAL_PORTALS,
                                 "Personal entry points must be distinct")
                 else:
-                    assert_true(page.locator("script").count() == 0,
-                                f"{path}: unexpected script on independent static portal")
+                    if path.endswith("/feuille-de-score.html"):
+                        scripts = page.locator("script")
+                        assert_true(scripts.count() == 1 and scripts.get_attribute("src") ==
+                                    "/assets/js/sinjira-fracture-score-page-v35.mjs?v=35.11.08",
+                                    "Only the existing local score module may run")
+                        assert_true(page.locator("#fracture-score-config button").is_disabled(),
+                                    "No-JS score submission must stay disabled")
+                    else:
+                        assert_true(page.locator("script").count() == 0,
+                                    f"{path}: unexpected script on independent static portal")
+                    if path.endswith("/jouer.html"):
+                        assert_true(page.locator('main[data-game-web-state="pending"]').count() == 1
+                                    and page.locator("main form, main button, main input").count() == 0,
+                                    "Suspended Web mode must expose no lobby controls")
                     assert_true(page.locator("h1").count() == 1, "Expected one page heading")
                     canonical = page.locator('link[rel="canonical"]').get_attribute("href")
                     assert_true(canonical == "https://www.benoitcantin.com/" + path,
                                 "Wrong independent canonical URL")
+                    assert_true(urlparse(page.url).path == "/" + path,
+                                f"{path}: independent portal redirected")
+                    if path == "projets/jeux/":
+                        for slug in ("fracture-du-reseau-mere", "reseau-mere-resistance"):
+                            assert_true(page.locator(f'main a[href="/projets/jeux/{slug}/"]').count() == 1,
+                                        "Missing independent game detail link")
+                    if path.endswith("/regles.html"):
+                        chapters = ("objectif", "materiel", "identites", "solo", "ronde",
+                                    "accusation", "variantes", "clarte")
+                        for chapter in chapters:
+                            assert_true(page.locator(f"main section#{chapter}").count() == 1 and
+                                        page.locator(f'nav.fracture-rule-nav a[href="#{chapter}"]').count() == 1,
+                                        "Missing official rule chapter or anchor")
+                        assert_true(page.locator("main table").count() == 2,
+                                    "Official rule tables missing")
+                        page.locator('nav.fracture-rule-nav a[href="#accusation"]').click()
+                        assert_true(urlparse(page.url).fragment == "accusation",
+                                    "Native rule anchor failed")
+                    if path.endswith("fracture-du-reseau-mere/"):
+                        assert_true(page.locator('main a[href="/projets/jeux/fracture-du-reseau-mere/regles.html"]').count() == 1,
+                                    "Missing independent rule link")
+                        assert_true(page.locator('[data-game-web-state="pending"]').count() == 1,
+                                    "Web game must remain suspended")
             assert_true(page.locator('[data-server-state="pending"]').count() == 1,
                         "Unverified server catalogue must stay pending")
             assert_true(page.locator('[data-server-state="pending"] a, [data-server-state="pending"] button').count() == 0,
@@ -346,6 +467,56 @@ def check_independent_project_portals(browser):
         finally:
             context.close()
     print(f"OK {BROWSER_NAME}: independent personal portals, five widths, native navigation")
+
+
+def check_independent_score_runtime(browser):
+    """Use synthetic scores; no account, storage, service worker or external traffic."""
+    context = browser.new_context(service_workers="block", locale="fr-CA",
+                                  viewport={"width": 320, "height": 800})
+    origin = urlparse(BASE_URL)
+    requests = []
+    def observe(route):
+        request = route.request
+        url = urlparse(request.url)
+        requests.append((request.method, url.path))
+        if (url.scheme, url.netloc) != (origin.scheme, origin.netloc) or request.method != "GET":
+            route.abort()
+        else:
+            route.continue_()
+    context.route("**/*", observe)
+    try:
+        page = context.new_page()
+        path = "projets/jeux/fracture-du-reseau-mere/feuille-de-score.html"
+        response = page.goto(urljoin(BASE_URL, path), wait_until="load")
+        assert_true(response is not None and response.status == 200, "Score page unavailable")
+        page.locator("#fracture-rounds-body tr").nth(9).wait_for()
+        assert_true(page.locator("#fracture-rounds-body tr").count() == 10, "Ten rounds expected")
+        csp = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
+        assert_true("connect-src 'none'" in csp and "form-action 'none'" in csp,
+                    "Local score CSP weakened")
+        initial_requests = len(requests)
+        for row in page.locator("#fracture-rounds-body tr").all():
+            row.locator('[data-camp="resistance"]').fill("4")
+            row.locator('[data-camp="reseau"]').fill("2")
+        page.locator("#fracture-correct").fill("2")
+        page.locator("#fracture-incorrect").fill("1")
+        assert_true(page.locator("#fracture-final-r").inner_text() == "46" and
+                    page.locator("#fracture-final-m").inner_text() == "23",
+                    "Independent score differs from official calculation")
+        assert_true("Résistance" in page.locator("#fracture-conclusion").inner_text(),
+                    "Unexpected winning faction")
+        assert_true(len(requests) == initial_requests, "Score interactions initiated a request")
+        assert_true(page.evaluate("localStorage.length===0 && sessionStorage.length===0"),
+                    "Unexpected browser score persistence")
+        assert_true(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"),
+                    "Score page overflow")
+        page.reload(wait_until="load")
+        page.locator("#fracture-rounds-body tr").nth(9).wait_for()
+        assert_true(page.locator("#fracture-rounds-body input").first.input_value() == "",
+                    "Reload restored private score data")
+    finally:
+        context.close()
+    print(f"OK {BROWSER_NAME}: independent score calculations and no score persistence or requests")
 
 
 def check_legal_navigation(browser):
@@ -2411,6 +2582,7 @@ def run() -> None:
             check_newyear_release_boundary(browser)
             check_community_live_pending(browser)
             check_independent_project_portals(browser)
+            check_independent_score_runtime(browser)
             check_conversation_isolation(browser)
         browser.close()
         auth_note = f", {len(AUTH_ROUTES)} pages Auth locales + assistant V{ASSISTANT_VERSION} contextuel" if IS_LOCAL else ""

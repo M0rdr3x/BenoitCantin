@@ -21,10 +21,22 @@ EXPECTED = (
     "/projets/sinjira/jeux/", "/projets/sinjira/registre/",
     "/projets/sinjira/communaute/", "/compte/",
 )
+LITERARY_EXPECTED = tuple(href for href in EXPECTED if href != "/projets/sinjira/jeux/")
 PERSONAL_EXPECTED = (
     "/", "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
     "/a-propos.html", "/contact.html", "/compte/",
 )
+PERSONAL_PAGES = {
+    "a-propos.html",
+    "contact.html",
+    "confidentialite.html",
+    "avis-legal.html",
+    "gouvernance-vie-privee.html",
+    "transparence-ia.html",
+    "404.html",
+    "merci.html",
+    "offline.html",
+}
 REQUIRED = (
     "index.html", "compte/index.html", "compte/connexion.html",
     "compte/inscription.html", "compte/mes-lectures.html",
@@ -103,7 +115,13 @@ def check():
             continue
         relative = str(path.relative_to(ROOT))
         count += 1
-        expected = PERSONAL_EXPECTED if relative == "index.html" and 'data-personal-portals="v1"' in text else EXPECTED
+        expected = EXPECTED
+        if relative.startswith("projets/sinjira/") and not relative.startswith("projets/sinjira/jeux/"):
+            expected = LITERARY_EXPECTED
+        elif relative == "univers.html":
+            expected = LITERARY_EXPECTED
+        elif relative in PERSONAL_PAGES or (relative == "index.html" and 'data-personal-portals="v1"' in text):
+            expected = PERSONAL_EXPECTED
         if parser.navs != 1 or tuple(parser.links) != expected:
             problems.append(f"{relative}: destinations du menu non homogènes: {parser.links}")
         if 'data-sinjira-ux="v1"' not in text:
@@ -221,7 +239,7 @@ def main():
         for problem in problems:
             print("- " + problem)
         return 1
-    print(f"OK : {count} pages, navigation 7 destinations, contrôle mobile/tablette, "
+    print(f"OK : {count} pages, navigation par espace, contrôle mobile/tablette, "
           "raccourcis et accessibilité statique conformes")
     return 0
 

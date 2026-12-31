@@ -28,6 +28,12 @@ DESTINATIONS = (
     "/projets/sinjira/codex/",
 )
 
+LITERARY_DESTINATIONS = tuple(href for href in DESTINATIONS if href != "/projets/sinjira/jeux/")
+
+
+def expected_destinations(path):
+    return DESTINATIONS if path == "/projets/sinjira/jeux/" else LITERARY_DESTINATIONS
+
 
 def test_sources() -> None:
     script = ROOT / "assets/js/sinjira-universe-nav-v2.js"
@@ -68,12 +74,12 @@ def main() -> None:
                         )
                         strip = nav.locator(".container")
                         links = strip.locator("a")
-                        assert links.count() == len(DESTINATIONS), (path, width)
+                        assert links.count() == len(expected_destinations(path)), (path, width)
                         destinations = links.evaluate_all(
                             "(elements) => elements.map(link => new URL(link.getAttribute('href'), "
                             "location.href).pathname)"
                         )
-                        assert tuple(destinations) == DESTINATIONS, (path, width, destinations)
+                        assert tuple(destinations) == expected_destinations(path), (path, width, destinations)
                         touch_targets = links.evaluate_all(
                             "(elements) => elements.filter(link => "
                             "link.getBoundingClientRect().height < 47.5)"
@@ -132,7 +138,7 @@ def main() -> None:
                     finally:
                         context.close()
 
-            # Dégradation progressive : les sept rubriques restent accessibles
+            # Dégradation progressive : les rubriques propres à chaque espace restent accessibles
             # sur les trois pages, même lorsque JavaScript est désactivé.
             context = browser.new_context(
                 viewport={"width": 240, "height": 820}, java_script_enabled=False
@@ -144,12 +150,12 @@ def main() -> None:
                     assert response is not None and response.status == 200, path
                     nav = page.locator("nav.universe-subnav")
                     links = nav.locator(".container a")
-                    assert links.count() == len(DESTINATIONS), path
+                    assert links.count() == len(expected_destinations(path)), path
                     destinations = links.evaluate_all(
                         "(elements) => elements.map(link => "
                         "new URL(link.getAttribute('href'), location.href).pathname)"
                     )
-                    assert tuple(destinations) == DESTINATIONS, (path, destinations)
+                    assert tuple(destinations) == expected_destinations(path), (path, destinations)
                     assert links.evaluate_all(
                         "(elements) => elements.every(link => "
                         "link.getBoundingClientRect().height >= 47.5)"

@@ -1,0 +1,14 @@
+/* Standalone game tools; reuse the existing score calculation and form styles. */
+.personal-project-portal .fracture-online-main{min-width:0;padding-block:1.5rem 3rem}
+.personal-project-portal .fracture-online-hero,.personal-project-portal .fracture-online-card{padding:clamp(.75rem,3vw,1.5rem);background:#1b2633;border:1px solid #405369;border-radius:12px;min-width:0}
+.personal-project-portal .hero-actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}
+.personal-project-portal .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;max-width:100%;padding:.5rem .75rem;background:#243b50;color:#f1f5f9;border:1px solid #7dbbe7;border-radius:8px;font:inherit;text-decoration:none;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.personal-project-portal .btn:disabled{opacity:.6;cursor:not-allowed}
+.personal-project-portal button:focus-visible,.personal-project-portal input:focus-visible{outline:3px solid #fcd34d;outline-offset:3px}
+.personal-project-portal fieldset{min-width:0}
+.personal-project-portal .fracture-score-config label,.personal-project-portal .fracture-score-accusations label{max-width:100%;min-width:0}
+@media print{
+.personal-project-portal{color:#111;background:#fff;color-scheme:light}
+.personal-project-portal .portal-header,.personal-project-portal .portal-footer,.personal-project-portal .portal-skip{display:none!important}
+.personal-project-portal .portal-shell{width:100%}
+}

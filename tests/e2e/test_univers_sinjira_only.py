@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Univers SINJIRA : un seul projet principal, six parcours, zéro débordement.
+"""Univers SINJIRA : un seul projet principal, cinq parcours littéraires, zéro débordement.
 
 Contrôles locaux PC/mobile et clavier, sans compte ni données privées.
 """
@@ -18,7 +18,6 @@ BROWSER = os.environ.get("BROWSER", "chromium")
 WIDTHS = (240, 320, 390, 768, 1440)
 DESTINATIONS = (
     "/projets/sinjira/romans/",
-    "/projets/sinjira/jeux/",
     "/projets/sinjira/registre/",
     "/projets/sinjira/communaute/",
     "/projets/sinjira/monde-parallele/",
@@ -43,7 +42,8 @@ def static_contract() -> str:
     assert "Trois portes" not in html and "trois portes" not in html
     assert "sinjira-emblem.webp" not in html
     assert "Un seul univers à l’honneur" in html
-    assert html.count('class="univers-path-link"') == 6
+    assert tuple(re.findall(r'class="univers-path-link" href="([^"]+)"', html)) == DESTINATIONS
+    assert 'href="/projets/sinjira/jeux/"' not in html
     for path in DESTINATIONS:
         assert f'href="{path}"' in html, path
         assert (ROOT / path.lstrip("/") / "index.html").is_file(), path
@@ -52,7 +52,7 @@ def static_contract() -> str:
     assert not re.search(r'\b(?:style|onclick|onerror|onload)\s*=', html, re.I)
     assert ':focus-visible' in css and "prefers-reduced-motion" in css
     assert "@media(max-width:520px)" in css
-    print("OK: un seul cercle officiel, six destinations existantes et aucun Nova en vitrine")
+    print("OK: un seul cercle officiel, cinq destinations littéraires existantes et aucun Nova en vitrine")
     return html
 
 
@@ -95,8 +95,8 @@ def test_view(browser, html: str, width: int, js_enabled: bool) -> None:
             }"""
         ), (BROWSER, width, "logo officiel absent ou non chargé")
         routes = page.locator("nav[aria-label='Rubriques de SINJIRA'] a.univers-path-link")
-        assert routes.count() == 6, (BROWSER, width, routes.count())
-        assert tuple(routes.nth(i).get_attribute("href") for i in range(6)) == DESTINATIONS
+        assert routes.count() == len(DESTINATIONS), (BROWSER, width, routes.count())
+        assert tuple(routes.nth(i).get_attribute("href") for i in range(len(DESTINATIONS))) == DESTINATIONS
         for item in [hub] + routes.all():
             b = item.bounding_box()
             assert b, (BROWSER, width, "lien masqué")
