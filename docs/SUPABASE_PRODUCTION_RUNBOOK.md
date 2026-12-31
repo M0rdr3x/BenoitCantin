@@ -692,3 +692,51 @@ Les conditions de sauvegarde restaurable de production, revue du
 retour arrière coordonné et autorisation spécifique restent obligatoires.
 Ne jamais restaurer aveuglément les sessions ou écraser des données
 utilisateur récentes. Aucun changement de production dans ce lot.
+
+## A1 — Relevé de sécurité hébergée du 31 décembre 2026 (lecture seule)
+
+Référence source : main c9b458a21f0cbad72dee22d8882bce3799f618d5.
+Projet correspondant à la configuration versionnée : ACTIVE_HEALTHY, PostgreSQL 17.
+Les 23 workflows push du commit ont réussi, dont la reconstruction locale.
+Cette reconstruction ne prouve pas la restaurabilité d'une sauvegarde hébergée.
+
+| Contrôle de métadonnées SQL | public | private |
+| --- | ---: | ---: |
+| Tables ordinaires ou partitionnées | 136 | 15 |
+| RLS activée | 136 | 15 |
+| RLS activée sans politique | 41 | 15 |
+| Droit effectif MAINTAIN pour anon | 52 | 0 |
+| Droit effectif MAINTAIN pour authenticated | 73 | 0 |
+
+Les décomptes MAINTAIN peuvent se chevaucher. Aucune RLS désactivée dans
+ce périmètre. Le nombre de tables sans politique ne représente pas un nombre
+de vulnérabilités : l'accès client peut être volontairement interdit.
+Le contrôle des politiques métier, des RPC et des vues reste distinct.
+
+Security Advisor : 2 avis, 0 ERROR, 1 WARN (auth_leaked_password_protection),
+1 INFO (rls_enabled_no_policy). Le WARN demeure ouvert. Le plan actuel
+n'a pas été revérifié ; ne pas déduire sa valeur du relevé de septembre.
+Aucune donnée utilisateur, aucun secret, aucune URL signée n'a été lu.
+Aucune écriture SQL, migration, modification Auth ou restauration réelle.
+
+### Conditions de clôture
+
+- HIBP : vérifier l'éligibilité actuelle et obtenir une autorisation explicite,
+  notamment avant toute dépense. Utiliser uniquement la procédure hébergée
+  ciblée existante, puis vérifier le paramètre et la disparition du WARN.
+- MAINTAIN : les droits relevés le 28 novembre persistent. Le correctif
+  versionné 20261127230813 et son workflow de qualification existent déjà.
+  Ne pas créer de migration concurrente ni synchroniser tout le lot futur.
+  Exiger prévol exact, réconciliation du ledger, sauvegarde restaurable et
+  autorisation de déploiement ciblé avant intervention ; postvol ensuite.
+- Sauvegardes : la preuve de reconstruction locale et la répétition
+  sélective synthétique du Coffre ne sont pas une preuve de restauration
+  de production. Confirmer une sauvegarde privée et tester le retour dans
+  un environnement isolé autorisé avant toute intervention destructive.
+- Conserver les contrôles d'accès serveur-only ; ne pas ajouter de politique
+  permissive pour supprimer un INFO du linter.
+
+Verdict : audit partiel en lecture seule effectué ; **NO_GO pour une
+remédiation distante non autorisée** et clôture A1 non acquise. Le contrôle
+web de #450 demeure indépendant. Les résultats de ce relevé ne constituent
+pas une certification de sécurité générale.
