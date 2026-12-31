@@ -16,6 +16,21 @@ PAGES = (
     "compte/mot-de-passe-oublie.html", "compte/reinitialiser-mot-de-passe.html",
 )
 WIDTHS = (240, 280, 320, 390, 540, 680, 768, 1440)
+GLOBAL_PATHS = (
+    "/", "/projets/sinjira/", "/projets/sinjira/romans/", "/projets/jeux/",
+    "/projets/sinjira/registre/", "/projets/sinjira/communaute/", "/compte/",
+)
+
+
+def check_global_nav(page):
+    nav = page.locator("[data-main-nav]")
+    check(nav.count() == 1, "menu global unique absent")
+    paths = tuple(nav.locator("a").evaluate_all(
+        "(links) => links.map(a => new URL(a.href).pathname)"
+    ))
+    check(paths == GLOBAL_PATHS, f"menu partagé incorrect : {paths}")
+    check(nav.locator('a[href="/compte/"][aria-current="location"]').count() == 1,
+          "état accessible du compte absent")
 
 
 def check(condition, reason):
@@ -89,6 +104,7 @@ def run():
                                        timeout=30_000)
                     check(response is not None and response.status<400,
                           f"page absente {path}")
+                    check_global_nav(page)
                     page.wait_for_function("""() =>
                       !!document.querySelector('.universe-subnav[data-sinjira-auth-nav-ready]')
                     """, timeout=12_000)
@@ -194,6 +210,9 @@ def run():
                 try:
                     p2=fallback.new_page()
                     p2.goto(urljoin(BASE,PAGES[0]),wait_until="load")
+                    check_global_nav(p2)
+                    check(p2.locator('[data-main-nav] a[href="/projets/jeux/"]').is_visible(),
+                          "nouveau lien Jeux inaccessible sans JS")
                     # WebKit sans JS peut appliquer les feuilles de style après
                     # DOMContentLoaded : vérifier après la disposition flex réelle.
                     p2.wait_for_function("""() => {
