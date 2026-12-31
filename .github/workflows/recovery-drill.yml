@@ -66,6 +66,12 @@ jobs:
           test -s supabase/tests/server_only_rls_contract_v25.test.sql
           test -s supabase/tests/performance_advisor_contract_v25.test.sql
 
+      - name: Refuser un projet lié avant la reconstruction
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e supabase/.temp/project-ref
+
       - name: Démarrer une pile Supabase locale propre
         run: supabase start
 
@@ -82,8 +88,16 @@ jobs:
           status_env="$(supabase status -o env)"
           API_URL="$(sed -n 's/^API_URL="\(.*\)"$/\1/p' <<< "$status_env" | head -n1)"
           ANON_KEY="$(sed -n 's/^ANON_KEY="\(.*\)"$/\1/p' <<< "$status_env" | head -n1)"
-          test -n "$API_URL"
           test -n "$ANON_KEY"
+          # N'envoyer aucune clé ou donnée de test vers une API distante.
+          case "$API_URL" in
+            http://127.0.0.1:54321|http://localhost:54321) ;;
+            *) echo "API Auth non locale ou inattendue." >&2; exit 1 ;;
+          esac
+          API_URL="http://127.0.0.1:54321"
+          umask 077
+          auth_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$auth_dir"' EXIT
 
           # Les deux requêtes portent les mêmes métadonnées adultes valides requises
           # par handle_new_sinjira_user(). La seule variable testée ici est donc la
@@ -91,33 +105,43 @@ jobs:
           weak_payload='{"email":"sinjira-auth-weak@example.com","password":"12345678901","data":{"pseudo":"Test Auth faible","birth_date":"1990-01-15","date_of_birth":"1990-01-15","gender":"Homme","sex":"male"}}'
           strong_payload='{"email":"sinjira-auth-strong@example.com","password":"123456789012","data":{"pseudo":"Test Auth valide","birth_date":"1990-01-15","date_of_birth":"1990-01-15","gender":"Homme","sex":"male"}}'
 
-          weak_code="$(curl --silent --show-error --output /tmp/auth-weak.json --write-out '%{http_code}' \
+          weak_code="$(curl --noproxy '*' --proto '=http' --max-time 20 --silent --show-error --output "$auth_dir/auth-weak.json" --write-out '%{http_code}' \
             --request POST "$API_URL/auth/v1/signup" \
             --header "apikey: $ANON_KEY" \
             --header 'Content-Type: application/json' \
             --data "$weak_payload")"
           if [ "$weak_code" -lt 400 ]; then
             echo "Auth local a accepté un mot de passe de 11 caractères."
-            cat /tmp/auth-weak.json
             exit 1
           fi
-          if ! grep -Eiq 'password|weak|characters|length' /tmp/auth-weak.json; then
+          if ! grep -Eiq 'password|weak|characters|length' "$auth_dir/auth-weak.json"; then
             echo "Auth local a refusé la requête, mais pas avec un diagnostic de mot de passe faible."
-            cat /tmp/auth-weak.json
             exit 1
           fi
 
-          strong_code="$(curl --silent --show-error --output /tmp/auth-strong.json --write-out '%{http_code}' \
+          strong_code="$(curl --noproxy '*' --proto '=http' --max-time 20 --silent --show-error --output "$auth_dir/auth-strong.json" --write-out '%{http_code}' \
             --request POST "$API_URL/auth/v1/signup" \
             --header "apikey: $ANON_KEY" \
             --header 'Content-Type: application/json' \
             --data "$strong_payload")"
           if [ "$strong_code" -ge 400 ]; then
             echo "Auth local a refusé le mot de passe de 12 caractères prévu par le contrat."
-            cat /tmp/auth-strong.json
             exit 1
           fi
           echo "OK Auth local: métadonnées de sécurité valides, 11 caractères refusés, 12 caractères acceptés."
+
+      - name: Résumer la reconstruction locale sans données
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "### Reconstruction Supabase locale"
+            printf '%s\n' "- SHA source : $GITHUB_SHA"
+            echo "- Reconstruction depuis les migrations : PASS"
+            echo "- Contrats pgTAP : PASS"
+            echo "- Auth locale 11/12 caractères : PASS"
+            echo "- Aucune sauvegarde de production restaurée : preuve locale uniquement"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Arrêter et supprimer la pile locale
         if: always()
