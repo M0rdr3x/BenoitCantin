@@ -76,6 +76,12 @@ jobs:
       - name: Auto-tester le smoke HTTP
         run: python3 scripts/validate_web_release_http.py --self-test
 
+      - name: Vérifier l’identité Netlify avant tout envoi
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: python3 scripts/validate_netlify_staging_identity.py
+
       - name: Vérifier l’allowlist publique
         run: python3 scripts/build_netlify_public.py --check
 
