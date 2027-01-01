@@ -1,0 +1,51 @@
+name: A1 — observation des portails en production
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/check_live_portal_observation.py'
+      - 'scripts/validate_web_release_http.py'
+      - '.github/workflows/live-portal-observation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/check_live_portal_observation.py'
+      - 'scripts/validate_web_release_http.py'
+      - '.github/workflows/live-portal-observation.yml'
+  schedule:
+    - cron: '41 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Auto-test observation publique A1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - run: python3 scripts/check_live_portal_observation.py --self-test
+
+  observe:
+    name: Observer les trois portails et le SHA public
+    needs: contract
+    # Observation distincte de la qualification de construction. Aucun trafic de PR.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - run: python3 scripts/check_live_portal_observation.py --live
