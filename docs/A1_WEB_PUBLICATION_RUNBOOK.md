@@ -62,7 +62,7 @@ Si un contrôle échoue : NO_GO, suspendre les nouvelles promotions, conserver l
 
 ## 5. Registre de clôture de la livraison web (issue #450)
 
-Relevé du 1er janvier 2027 : aucun run schedule/dispatch trouvé au SHA de main 1ddcf3a. Le connecteur ne permet pas de lire Settings > Pages (endpoint refusé) ni les règles de protection de main (403). Ces refus ne signifient ni absence de Pages ni absence de protection. Aucun accès Netlify ni déclenchement staging disponible par ce connecteur. Le propriétaire doit vérifier ces paramètres dans les interfaces officielles. Aucun secret n'est nécessaire dans le rapport.
+Relevé du 1er janvier 2027 : aucun run schedule/dispatch trouvé au SHA de main 1ddcf3a. Le connecteur ne permet pas de lire Settings > Pages (endpoint refusé) ni les règles de protection de main (403). Ces refus ne signifient ni absence de Pages ni absence de protection. Aucun accès Netlify ni déclenchement staging disponible par ce connecteur. Le propriétaire doit vérifier ces paramètres dans les interfaces officielles. Le constat et les contrôles de protection de main sont détaillés dans [A1_GITHUB_MAIN_PROTECTION.md](A1_GITHUB_MAIN_PROTECTION.md). Aucun secret n'est nécessaire dans le rapport.
 
 La copie web publique indexée consultée montre encore l'ancien accueil centré sur SINJIRA ; elle date de trois jours au moment du relevé. Les récupérations du marqueur de release et de la route serveurs ont échoué via l'outil de consultation. Ne pas assimiler ces échecs à des HTTP 404 ni conclure au SHA actuellement servi. Exiger des sondes directes et datées avant toute décision GO.
 
