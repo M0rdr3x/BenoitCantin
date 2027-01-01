@@ -8,6 +8,7 @@ FUNCTIONS = ROOT / "supabase" / "functions"
 CONFIG = ROOT / "supabase" / "config.toml"
 
 CANONICAL = {
+    "download-livre-i-cadeau",
     "admin-analytics", "admin-console", "admin-license-codes", "admin-reports",
     "admin-sinjira-v18", "admin-social-v20", "admin-users", "conscience-vault",
     "delete-player-account", "fracture-engine-gateway", "get-document-url",
@@ -23,6 +24,12 @@ RETIRED = {
 }
 
 CUSTOM_AUTH = {
+    "download-livre-i-cadeau": (
+        "MAX_PDF_BYTES = 4070306", "APPROVED_SHA256", "PUBLIC_PATHS.has",
+        "req.method !== 'GET'", "requestUrl.search", "redirect: 'error'",
+        "actual === expectedHash", "offset + value.byteLength > expectedBytes",
+        "Cache-Control", "no-store", "Referrer-Policy", "Content-Disposition",
+    ),
     "nova-civic-poll": (
         "NOVA_POLL_ENABLED", "NOVA_POLL_APPROVED_VERSION", "NOVA_POLL_TURNSTILE_SECRET",
         "NOVA_POLL_TURNSTILE_SITE_KEY", "NOVA_POLL_HMAC_KEY",

@@ -51,9 +51,20 @@ def geometry(page):
     }""")
 
 
+def check_newyear_gift(page):
+    gift = page.locator('#sinjira-nouvel-an')
+    verify(gift.count() == 1, 'cadeau du Nouvel An absent')
+    verify(gift.locator('.ny-clock').count() == 0, 'compte à rebours expiré encore présent')
+    link = gift.locator('a[data-ny-download]')
+    verify(link.count() == 1 and link.is_visible(), 'lien du cadeau absent')
+    verify(link.get_attribute('href') == 'https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau', 'destination du cadeau incorrecte')
+    verify('520 pages' in link.inner_text(), 'édition intégrale non identifiée')
+
+
 def test_home(page):
     response = page.goto(BASE, wait_until="domcontentloaded", timeout=30_000)
     verify(response is not None and response.status < 400, "accueil local inaccessible")
+    check_newyear_gift(page)
     page.wait_for_function(
         "() => document.documentElement.hasAttribute('data-sinjira-nav-initialized')",
         timeout=12_000,

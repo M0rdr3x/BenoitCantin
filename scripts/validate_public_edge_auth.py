@@ -11,6 +11,7 @@ CONFIG = ROOT / 'supabase' / 'config.toml'
 # son propre mécanisme de sécurité applicatif. Ajouter une nouvelle exception
 # exige donc une modification explicite et révisable de ce fichier.
 INTENTIONAL_PUBLIC_FUNCTIONS = {
+    'download-livre-i-cadeau': 'cadeau Livre I approuvé; un PDF fixe, borne et empreinte SHA-256',
     'send-game-report': 'génération/téléchargement public borné; envoi externe désactivé par défaut',
     'get-document-url': 'documents publics approuvés; authentification utilisateur optionnelle',
     'life-story-delivery': 'accès posthume par jeton opaque dédié, sans Compte SINJIRA requis',
@@ -65,6 +66,17 @@ def main() -> int:
         if not function_entry.exists():
             errors.append(f'{name}: fonction publique configurée mais index.ts absent')
             continue
+        if name == 'download-livre-i-cadeau':
+            source = function_entry.read_text(encoding='utf-8')
+            for token in ('MAX_PDF_BYTES = 4070306', '537dbe86dad08c288d5f559707b888257c40ea6aadb89b5abfbbf9789e1825a6',
+                          'requestUrl.search', "req.method !== 'GET'", 'PUBLIC_PATHS.has',
+                          "redirect: 'error'", "crypto.subtle.digest('SHA-256'", 'actual === expectedHash',
+                          'offset + value.byteLength > expectedBytes', "'Content-Disposition': 'attachment;",
+                          'return readVerifiedPdf(response)', 'Deno.serve(createGiftHandler())'):
+                if token not in source:
+                    errors.append(f'{name}: garde de cadeau absente: {token}')
+            if 'createSignedUrl(' in source or 'getPublicUrl(' in source:
+                errors.append(f'{name}: URL Storage interdite en réponse')
         if name == 'nova-civic-poll':
             source = function_entry.read_text(encoding='utf-8')
             safeguards = (
