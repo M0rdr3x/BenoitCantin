@@ -12,6 +12,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+# Use the same strict private-header contract as the independent live monitor.
+if __package__:
+    from .validate_publication_live_boundary import PRIVATE_HEADER_ROUTES, validate_private_headers as validate_live_private_headers
+else:
+    from validate_publication_live_boundary import PRIVATE_HEADER_ROUTES, validate_private_headers as validate_live_private_headers
+
 USER_AGENT = "SINJIRA-Web-Release-Smoke/1.0"
 TIMEOUT_SECONDS = 12
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -250,7 +256,8 @@ def request(base_url: str, path: str) -> tuple[int, object, str]:
         },
     )
     technical = path in TECHNICAL_404_PATHS
-    handler = (TechnicalStatusRedirectHandler() if technical
+    status_only = technical or path in PRIVATE_HEADER_ROUTES
+    handler = (TechnicalStatusRedirectHandler() if status_only
                else SameHostRedirectHandler(host, allow_http=local))
     opener = build_opener(handler)
     try:
@@ -258,7 +265,7 @@ def request(base_url: str, path: str) -> tuple[int, object, str]:
             # A forbidden technical route is a status probe, not a download.
             # Do not consume error bodies or unexpectedly exposed source files.
             body = (read_response_body(response)
-                    if not technical and response.status == 200 else "")
+                    if not status_only and response.status == 200 else "")
             return response.status, response.headers, body
     except HTTPError as exc:
         try:
@@ -395,8 +402,10 @@ def validate_headers(headers: object, context: str) -> list[str]:
         errors.append("CSP réseau: BubblaV doit rester bloqué dans connect-src.")
     if "'self'" not in directives.get("frame-ancestors", []):
         errors.append("CSP réseau: frame-ancestors 'self' absent.")
-    if "'self'" not in directives.get("object-src", []):
-        errors.append("CSP réseau: object-src 'self' absent.")
+    object_directives = [raw.strip().split() for raw in csp.split(";")
+                         if raw.strip() and raw.strip().split()[0].lower() == "object-src"]
+    if len(object_directives) != 1 or directives.get("object-src") != ["'none'"]:
+        errors.append("CSP réseau: object-src 'none' unique obligatoire.")
     if "'self'" not in directives.get("base-uri", []):
         errors.append("CSP réseau: base-uri 'self' absent.")
 
@@ -414,10 +423,11 @@ def validate_headers(headers: object, context: str) -> list[str]:
     ):
         if endpoint not in directives.get("connect-src", []):
             errors.append(f"CSP réseau: endpoint Supabase attendu absent: {endpoint}.")
-    expected_frame_sources = ["'self'", "https://gpvivleexywljowcqkru.supabase.co"]
+    expected_frame_sources = ["'self'", "https://gpvivleexywljowcqkru.supabase.co",
+                              "https://challenges.cloudflare.com"]
     if directives.get("frame-src", []) != expected_frame_sources:
         errors.append(
-            "CSP réseau: frame-src doit autoriser uniquement self et l’origine Supabase officielle."
+            "CSP réseau: frame-src doit autoriser uniquement self, Supabase officiel et Cloudflare Turnstile."
         )
     if "https://formspree.io" not in directives.get("form-action", []):
         errors.append("CSP réseau: Formspree attendu absent de form-action.")
@@ -569,7 +579,7 @@ def validate_release(
         return errors
 
     responses: dict[str, tuple[int, object, str]] = {}
-    for path in PUBLIC_PATHS:
+    for path in dict.fromkeys((*PUBLIC_PATHS, *PRIVATE_HEADER_ROUTES)):
         try:
             responses[path] = request(base_url, path)
         except (URLError, OSError, TimeoutError) as exc:
@@ -623,6 +633,12 @@ def validate_release(
         if response:
             errors.extend(validate_private_headers(response[1], private_path))
 
+    for private_path in PRIVATE_HEADER_ROUTES:
+        response = responses.get(private_path)
+        if response:
+            errors.extend(f"{private_path}: {error}"
+                          for error in validate_live_private_headers(response[0], response[1]))
+
     assistant = responses.get("/assistant.html")
     if assistant and "Assistant Nova" not in assistant[2]:
         errors.append("/assistant.html: contenu attendu absent.")
@@ -661,7 +677,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         technical = self.path in TECHNICAL_404_PATHS
-        private_runtime = self.path in PRIVATE_RUNTIME_PATHS
+        private_runtime = self.path in PRIVATE_RUNTIME_PATHS or self.path in PRIVATE_HEADER_ROUTES
         release_metadata = self.path == RELEASE_METADATA_PATH
         self.send_response(404 if technical else 200)
         asset_kind = COMPASS_ASSET_PATHS.get(self.path)
@@ -676,7 +692,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("X-Permitted-Cross-Domain-Policies", "none")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
-        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("X-Frame-Options", "DENY" if private_runtime else "SAMEORIGIN")
         self.send_header("Referrer-Policy", "no-referrer" if private_runtime else "strict-origin-when-cross-origin")
         if private_runtime:
             self.send_header("Pragma", "no-cache")
@@ -689,17 +705,20 @@ class FixtureHandler(BaseHTTPRequestHandler):
             "default-src 'self'; "
             "img-src 'self' data: https:; "
             "style-src 'self' 'unsafe-inline'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            + ("script-src 'self' https://cdn.jsdelivr.net; script-src-attr 'none'; "
+               if private_runtime else "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; ")
+            + 
             "worker-src 'self' blob:; "
             "font-src 'self'; "
             "connect-src 'self' https://gpvivleexywljowcqkru.supabase.co "
             "wss://gpvivleexywljowcqkru.supabase.co; "
-            "frame-src 'self' https://gpvivleexywljowcqkru.supabase.co; "
+            "frame-src 'self' https://gpvivleexywljowcqkru.supabase.co https://challenges.cloudflare.com; "
             "form-action 'self' https://formspree.io; "
-            "frame-ancestors 'self'; object-src 'self'; base-uri 'self'",
+            + ("frame-ancestors 'none'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests"
+               if private_runtime else "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
         )
         if private_runtime or release_metadata:
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, no-store, max-age=0" if private_runtime else "no-store")
         if getattr(self.server, "preview", False) or private_runtime or release_metadata:
             self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         self.end_headers()
@@ -870,6 +889,46 @@ def self_test() -> None:
             if status != code or body or fp.read.called:
                 raise SystemExit("ERREUR auto-test HTTP : corps d'erreur technique téléchargé.")
             fp.close.assert_called_once()
+
+    with patch(__name__ + ".build_opener") as opener:
+        response = MagicMock(status=200, headers={})
+        response.read.side_effect = AssertionError("Le corps privé ne doit jamais être lu.")
+        opener.return_value.open.return_value.__enter__.return_value = response
+        for private_path in PRIVATE_HEADER_ROUTES:
+            status, _, body = request("http://127.0.0.1:8000", private_path)
+            if status != 200 or body or response.read.called:
+                raise SystemExit("ERREUR auto-test HTTP : corps privé téléchargé.")
+            if not isinstance(opener.call_args.args[0], TechnicalStatusRedirectHandler):
+                raise SystemExit("ERREUR auto-test HTTP : redirection privée suivie.")
+    from email.message import Message
+    private = Message()
+    for key, value in {
+        "Cache-Control": "private, no-store, max-age=0",
+        "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        "Pragma": "no-cache", "X-Content-Type-Options": "nosniff",
+        "Strict-Transport-Security": "max-age=31536000",
+        "Content-Security-Policy": "script-src 'self'; script-src-attr 'none'; "
+                                   "frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests",
+    }.items():
+        private[key] = value
+    if validate_live_private_headers(200, private):
+        raise SystemExit("ERREUR auto-test HTTP : contrat privé strict valide refusé.")
+    for key in list(private.keys()):
+        broken_private = Message()
+        for name, value in private.items():
+            if name != key:
+                broken_private[name] = value
+        if not validate_live_private_headers(200, broken_private):
+            raise SystemExit("ERREUR auto-test HTTP : en-tête privé absent accepté.")
+    private["X-Frame-Options"] = "SAMEORIGIN"
+    if not validate_live_private_headers(200, private):
+        raise SystemExit("ERREUR auto-test HTTP : en-tête privé dupliqué accepté.")
+    if not validate_live_private_headers(302, private):
+        raise SystemExit("ERREUR auto-test HTTP : redirection privée acceptée.")
+    for policy in ("object-src 'self'", "object-src 'none'; object-src 'none'"):
+        if not any("object-src" in error for error in validate_headers(
+                {"Content-Security-Policy": policy}, "production")):
+            raise SystemExit("ERREUR auto-test HTTP : object-src dangereux ou dupliqué accepté.")
 
     compass = "/projets/projet-nova/boussole-electorale.html"
     broken_compass = validate_compass_asset(
