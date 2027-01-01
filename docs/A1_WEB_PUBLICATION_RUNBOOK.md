@@ -7,7 +7,18 @@ Statut initial : **NO_GO production** (issue #450). La qualification GitHub ne c
 - Choisir un SHA complet de main dont tous les contrôles applicables ont réussi. Ne pas sélectionner un commit de PR non fusionnée.
 - Vérifier que le run `Web A1 — artefacts des trois portails` est un run push réussi du même SHA ; relever le run, l'artefact, son digest SHA-256, la date d'expiration et les deux archives du manifeste. `deployed: false` est une preuve de construction seulement.
 - Utiliser une branche `a1/web-release-*` figée au SHA choisi. Ne pas réutiliser une branche antérieure au contrôle préalable d'identité Netlify.
-- Exemple déjà qualifié au 31 décembre 2026 : `8d111197c16491a305bf3619769230e35d5dd1f0`, branche `a1/web-release-secure-8d11119`, 22/22 contrôles push, run [52990687263](https://github.com/M0rdr3x/BenoitCantin/actions/runs/52990687263), [artefact 18340930507](https://github.com/M0rdr3x/BenoitCantin/actions/runs/52990687263/artifacts/18340930507). Digest externe SHA-256 : `6624be6038c98567634aa5084922bcf6c3e4751e874afd5368985513ddc1afd5`. Expiration 14 janvier 2027 15:28:32 UTC. Cet exemple n'est pas une instruction de publier un SHA devenu obsolète.
+- Candidat retenu au 1er janvier 2027 : `8505274ede8345dfaef3298a134955fd14457ae0`, branche `a1/web-release-http-8505274`. Le contrat HTTP renforcé et le portail serveurs actualisé sont intégrés. Les modifications suivantes de #1494 concernent uniquement le diagnostic Lighthouse ; ne pas changer de candidat pour une modification de procédure seule.
+- CI push : 20/20 workflows réussis après relance ciblée de Lighthouse. Premier passage : 19/20, performance 77 %, TBT 830 ms ; relance sur le même SHA : 97 %, TBT 85 ms, seuils inchangés. La variabilité n'est pas expliquée et la recette réelle reste nécessaire.
+- [Run de construction 53094495667](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53094495667), [artefact 18383222935](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53094495667/artifacts/18383222935). Digest externe SHA-256 : `425a8daeb8630b01cd08d22606a4d3cfc3a42a468641cb6b534393d400635f37`. Expiration : 15 janvier 2027 05:28:01 UTC. Métadonnées et manifeste du job réussi relus, archive non téléchargée ni re-hachée indépendamment.
+
+Manifeste du candidat (event=push, deployed=false, SHA exact ci-dessus) :
+
+| Contexte | Archive | Fichiers | Octets | SHA-256 interne |
+| --- | --- | ---: | ---: | --- |
+| Production | portails-production-8505274ede83.zip | 727 | 39398787 | `f89f90c28fd833f9133ff1be804e5f2bddb409e9ca879aae9dbc114f00edc2d0` |
+| Preview | portails-preview-8505274ede83.zip | 727 | 39398787 | `22140c8583fa9359633addff9430e4e6536b02b9b9f98ea28859804ff2b23756` |
+
+Main `1ddcf3a9cdd8e64899de645b1df063390f28bc31` : 20/20 push réussis, [run 53100971755](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53100971755), [artefact 18385333653](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53100971755/artifacts/18385333653). Son manifeste confirme également deux archives de 727 fichiers et deployed=false. Ce résultat ne constitue pas une preuve de mise en ligne et ne remplace pas le candidat retenu.
 
 ## 2. Conditions opérateur avant tout envoi
 
@@ -24,7 +35,7 @@ Ouvrir [Netlify staging — deux deploys immuables](https://github.com/M0rdr3x/B
 
 | Champ | Valeur |
 | --- | --- |
-| expected_sha | SHA complet du candidat qualifié |
+| expected_sha | `8505274ede8345dfaef3298a134955fd14457ae0` (candidat retenu, sélectionner la branche exacte ci-dessus) |
 | expected_site_name | nom réel du projet Netlify confirmé par le propriétaire |
 | confirmation | STAGING_ONLY |
 
@@ -43,7 +54,7 @@ python3 scripts/validate_web_release_http.py https://www.benoitcantin.com/ --con
 python3 scripts/validate_web_release_http.py https://benoitcantin.com/ --context production --check-apex-redirect
 ```
 
-Remplacer SHA_COMPLET par le SHA réellement sélectionné. Exécuter également [Publication web — frontière technique live](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/publication-boundary-watch.yml) via Run workflow sur main. Les trois jobs live (confidentialité, hébergement, en-têtes privés) doivent réussir, indépendamment du job d'auto-test. Le moniteur quotidien ne remplace pas la preuve du SHA exact.
+Remplacer SHA_COMPLET par le SHA réellement sélectionné. Exécuter également [Publication web — frontière technique live](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/publication-boundary-watch.yml) via Run workflow sur main. Les trois jobs live (confidentialité, hébergement, en-têtes privés) doivent réussir, indépendamment du job d'auto-test. Exécuter également le [moniteur indépendant des expositions techniques](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/live-public-security-boundary.yml) sur main et vérifier le job live, pas seulement son auto-test. Le moniteur quotidien ne remplace pas la preuve du SHA exact.
 
 Contrôler visuellement PC et mobile : accueil trois portails, accès Romans, Jeux et Serveurs, navigation du compte, formulaires publics et liens de retour. Ne pas créer de compte réel ni traiter de données personnelles sans autorisation spécifique. L'inventaire serveur non vérifié doit rester indiqué comme tel.
 
@@ -51,12 +62,16 @@ Si un contrôle échoue : NO_GO, suspendre les nouvelles promotions, conserver l
 
 ## 5. Registre de clôture de la livraison web (issue #450)
 
+Relevé du 1er janvier 2027 : aucun run schedule/dispatch trouvé au SHA de main 1ddcf3a. Le connecteur ne permet pas de lire Settings > Pages (endpoint refusé) ni les règles de protection de main (403). Ces refus ne signifient ni absence de Pages ni absence de protection. Aucun accès Netlify ni déclenchement staging disponible par ce connecteur. Le propriétaire doit vérifier ces paramètres dans les interfaces officielles. Aucun secret n'est nécessaire dans le rapport.
+
+La copie web publique indexée consultée montre encore l'ancien accueil centré sur SINJIRA ; elle date de trois jours au moment du relevé. Les récupérations du marqueur de release et de la route serveurs ont échoué via l'outil de consultation. Ne pas assimiler ces échecs à des HTTP 404 ni conclure au SHA actuellement servi. Exiger des sondes directes et datées avant toute décision GO.
+
 Renseigner des preuves, pas des affirmations. Ne pas publier d'identifiants privés, jetons, exports de données ou configuration DNS sensible.
 
 | Critère | Preuve attendue | État initial |
 | --- | --- | --- |
-| SHA et CI | SHA complet + run(s) réussis | À relier au candidat choisi |
-| Construction isolée | artefact, digest, manifeste exact | À relier au candidat choisi |
+| SHA et CI | SHA complet + run(s) réussis | PROUVÉ en CI pour 8505274 (avec relance Lighthouse documentée) |
+| Construction isolée | artefact, digest, manifeste exact | PROUVÉ par le run et les métadonnées/manifeste ci-dessus ; re-hachage opérateur à effectuer |
 | Identité et staging | run + preuve des deux deploys distincts | NON PROUVÉ |
 | Source Pages / Netlify | contrôle administratif daté | NON PROUVÉ |
 | Promotion | confirmation opérateur du deploy exact | NON PROUVÉ |
