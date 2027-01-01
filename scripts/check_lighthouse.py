@@ -3,6 +3,7 @@
 import json
 import math
 import sys
+from urllib.parse import urlsplit
 from pathlib import Path
 
 # Seuils de recette (marge CI), distincts des objectifs terrain Core Web Vitals.
@@ -84,41 +85,83 @@ def diagnostic_metrics(report, emit=print):
 # Diagnostic agrégé : aucune URL brute, chaîne DOM, valeur libre ou donnée de session.
 PUBLIC_BOOT_SCRIPTS = (
     "site.js", "sinjira-nav-boot-v2.js", "sinjira-pwa-install.js",
-    "home-session-lazy-v24-5-1.js", "v19-session.js", "site-personality-v25.js", "sw.js",
+    "home-session-lazy-v24-5-1.js", "v19-session.js", "site-personality-v25.js",
+    "sinjira-nouvel-an-2027.js", "sw.js",
+)
+MAIN_THREAD_GROUPS = (
+    "scriptEvaluation", "styleLayout", "rendering", "parseHTML",
+    "scriptParseCompile", "garbageCollection", "other",
 )
 
 
-def boot_costs(report, emit=print):
-    from urllib.parse import urlsplit
+def public_script_name(url):
+    if not isinstance(url, str) or len(url) > 2048:
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.hostname not in ("127.0.0.1", "localhost", "www.benoitcantin.com", "benoitcantin.com"):
+            return None
+        if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+            return None
+    except ValueError:
+        return None
+    for name in PUBLIC_BOOT_SCRIPTS:
+        path = "/sw.js" if name == "sw.js" else "/assets/js/" + name
+        if parsed.path == path:
+            return name
+    return None
+
+
+def audit_items(report, audit_id):
     audits = report.get("audits", {})
     if not isinstance(audits, dict):
-        return
-    audit = audits.get("bootup-time", {})
+        return []
+    audit = audits.get(audit_id, {})
     details = audit.get("details", {}) if isinstance(audit, dict) else {}
     items = details.get("items", []) if isinstance(details, dict) else []
-    if not isinstance(items, list):
-        return
+    return items[:200] if isinstance(items, list) else []
+
+
+def task_diagnostics(report, emit=print):
+    """Aggregate only fixed labels and numbers; never print raw attribution URLs."""
+    groups = {}
+    for item in audit_items(report, "mainthread-work-breakdown"):
+        if not isinstance(item, dict):
+            continue
+        key, duration = item.get("group"), item.get("duration")
+        if isinstance(key, str) and key in MAIN_THREAD_GROUPS and valid_number(duration, 120000):
+            groups[key] = groups.get(key, 0) + duration
+    for key in MAIN_THREAD_GROUPS:
+        if key in groups:
+            emit(f"DIAGNOSTIC MAINTHREAD {key}: {groups[key]:.2f} ms")
+
+    # Long-task duration is not identical to the Lighthouse TBT metric:
+    # the estimated excess is diagnostic only, never a qualification criterion.
+    buckets = {}
+    for item in audit_items(report, "long-tasks"):
+        if not isinstance(item, dict):
+            continue
+        duration = item.get("duration")
+        if not valid_number(duration, 120000) or duration <= 50:
+            continue
+        key = public_script_name(item.get("url")) or "unattributed"
+        count, total, peak = buckets.get(key, (0, 0, 0))
+        buckets[key] = (count + 1, total + duration, max(peak, duration))
+    for key in (*PUBLIC_BOOT_SCRIPTS, "unattributed"):
+        if key in buckets:
+            count, total, peak = buckets[key]
+            emit(f"DIAGNOSTIC LONGTASK {key}: count={count}, total={total:.2f} ms, peak={peak:.2f} ms")
+
+
+def boot_costs(report, emit=print):
     totals = {}
-    for item in items[:200]:
+    for item in audit_items(report, "bootup-time"):
         if not isinstance(item, dict):
             continue
         value = item.get("total")
-        url = item.get("url")
-        if not valid_number(value, 120000) or not isinstance(url, str) or len(url) > 2048:
-            continue
-        try:
-            parsed = urlsplit(url)
-            if parsed.hostname not in ("127.0.0.1", "localhost", "www.benoitcantin.com", "benoitcantin.com"):
-                continue
-            if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
-                continue
-        except ValueError:
-            continue
-        for name in PUBLIC_BOOT_SCRIPTS:
-            path = "/sw.js" if name == "sw.js" else "/assets/js/" + name
-            if parsed.path == path:
-                totals[name] = totals.get(name, 0) + value
-                break
+        name = public_script_name(item.get("url"))
+        if name and valid_number(value, 120000):
+            totals[name] = totals.get(name, 0) + value
     for name in PUBLIC_BOOT_SCRIPTS:
         if name in totals:
             emit(f"DIAGNOSTIC CPU {name}: {totals[name]:.2f} ms")
@@ -171,7 +214,35 @@ def self_test():
         {"url": "http://127.0.0.1:4173/sw.js", "total": True},
     ]}}}}, costs.append)
     assert costs == ["DIAGNOSTIC CPU site.js: 25.00 ms"]
-    print("OK auto-tests du contrat Lighthouse : limites, mesures absentes et rapports invalides.")
+    tasks = []
+    task_diagnostics({"audits": {
+        "mainthread-work-breakdown": {"details": {"items": [
+            {"group": "styleLayout", "duration": 120},
+            {"group": "styleLayout", "duration": 30},
+            {"group": "secret", "duration": 999},
+            {"group": [], "duration": 123},
+            {"group": "rendering", "duration": True},
+        ]}},
+        "long-tasks": {"details": {"items": [
+            {"url": "http://127.0.0.1:4173/assets/js/site.js?v=1", "duration": 100},
+            {"url": "http://127.0.0.1:4173/assets/js/site.js?v=2", "duration": 70},
+            {"url": "https://example.invalid/private?secret=fixture", "duration": 90},
+            {"url": "http://127.0.0.1:4173/private/site.js", "duration": 60},
+            {"url": "http://127.0.0.1:4173/assets/js/sw.js", "duration": 50},
+            {"duration": float("nan")},
+            {"duration": True},
+            {"duration": 120001},
+        ]}},
+    }}, tasks.append)
+    assert tasks == [
+        "DIAGNOSTIC MAINTHREAD styleLayout: 150.00 ms",
+        "DIAGNOSTIC LONGTASK site.js: count=2, total=170.00 ms, peak=100.00 ms",
+        "DIAGNOSTIC LONGTASK unattributed: count=2, total=150.00 ms, peak=90.00 ms",
+    ]
+    empty = []
+    task_diagnostics({"audits": {"long-tasks": {"details": {"items": "invalid"}}}}, empty.append)
+    assert not empty
+    print("OK auto-tests du contrat Lighthouse : limites, mesures absentes, rapports invalides et diagnostics bornés.")
 
 
 def main() -> int:
@@ -191,6 +262,7 @@ def main() -> int:
         if isinstance(report, dict):
             diagnostic_metrics(report)
             boot_costs(report)
+            task_diagnostics(report)
         print("ECHEC Lighthouse mobile:")
         for item in failures:
             print("- " + item)
