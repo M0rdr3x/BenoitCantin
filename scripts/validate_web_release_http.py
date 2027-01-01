@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from io import BytesIO
+from unittest.mock import MagicMock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import threading
@@ -12,6 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 USER_AGENT = "SINJIRA-Web-Release-Smoke/1.0"
 TIMEOUT_SECONDS = 12
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 OFFICIAL_PRODUCTION_HOSTS = {"www.benoitcantin.com", "benoitcantin.com"}
 RELEASE_METADATA_PATH = "/.well-known/release.json"
 SELF_TEST_RELEASE_SHA = "a" * 40
@@ -40,7 +43,12 @@ PRIVATE_RUNTIME_PATHS = (
 PORTAL_PAGE_MARKERS = {
     "/projets/sinjira/": ('<h1>SINJIRA™</h1>',),
     "/projets/jeux/": ('data-project-portal="jeux"', '<h1>Jeux et créations ludiques</h1>'),
-    "/projets/serveurs-jeux/": ('data-project-portal="serveurs-jeux"', '<h1>Serveurs de jeux</h1>'),
+    "/projets/serveurs-jeux/": (
+        'data-project-portal="serveurs-jeux"', '<h1>Serveurs de jeux</h1>',
+        'data-server-state="pending"', 'Aucun serveur confirmé',
+        'data-server-safety="v1"', 'formulaire personnel reste désactivé',
+        'href="/projets/jeux/"', 'href="/contact.html"',
+    ),
     "/projets/jeux/fracture-du-reseau-mere/": ('data-project-portal="jeux"', '<h1>Fracture du Réseau-Mère</h1>'),
     "/projets/jeux/fracture-du-reseau-mere/regles.html": ('data-project-portal="jeux"', '<h1>Règles complètes</h1>'),
     "/projets/jeux/fracture-du-reseau-mere/feuille-de-score.html": ('data-project-portal="jeux"', '<h1>Feuille de score interactive</h1>'),
@@ -113,6 +121,13 @@ EXPECTED_NAV_HREFS = (
 EXPECTED_HOME_PORTALS = (
     "/projets/sinjira/", "/projets/jeux/", "/projets/serveurs-jeux/",
 )
+
+
+class TechnicalStatusRedirectHandler(HTTPRedirectHandler):
+    """Technical probes require a direct 404, never a redirected response."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class SameHostRedirectHandler(HTTPRedirectHandler):
@@ -212,6 +227,14 @@ def validate_netlify_pair(preview_url: str, production_url: str) -> list[str]:
     return errors
 
 
+def read_response_body(response: object) -> str:
+    """Bound memory consumption even when Content-Length is missing or false."""
+    raw = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise OSError("Réponse publique supérieure à la limite de 4 Mio.")
+    return raw.decode("utf-8", errors="replace")
+
+
 def request(base_url: str, path: str) -> tuple[int, object, str]:
     parsed_base = urlparse(base_url)
     host = (parsed_base.hostname or "").lower()
@@ -226,14 +249,22 @@ def request(base_url: str, path: str) -> tuple[int, object, str]:
             "Pragma": "no-cache",
         },
     )
-    opener = build_opener(SameHostRedirectHandler(host, allow_http=local))
+    technical = path in TECHNICAL_404_PATHS
+    handler = (TechnicalStatusRedirectHandler() if technical
+               else SameHostRedirectHandler(host, allow_http=local))
+    opener = build_opener(handler)
     try:
         with opener.open(req, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read().decode("utf-8", errors="replace")
+            # A forbidden technical route is a status probe, not a download.
+            # Do not consume error bodies or unexpectedly exposed source files.
+            body = (read_response_body(response)
+                    if not technical and response.status == 200 else "")
             return response.status, response.headers, body
     except HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        return exc.code, exc.headers, body
+        try:
+            return exc.code, exc.headers, ""
+        finally:
+            exc.close()
 
 
 def parse_csp(value: str) -> dict[str, list[str]]:
@@ -791,6 +822,54 @@ def self_test() -> None:
     if not validate_portal_page(suspended, {"Content-Type": "text/html"},
                                 f'<link rel="canonical" href="https://www.benoitcantin.com{suspended}">'):
         raise SystemExit("ERREUR auto-test HTTP : mode Web sans suspension accepté.")
+
+    server_portal = "/projets/serveurs-jeux/"
+    valid_server = (
+        f'<link rel="canonical" href="https://www.benoitcantin.com{server_portal}">'
+        + " ".join(PORTAL_PAGE_MARKERS[server_portal])
+    )
+    if validate_portal_page(server_portal, {"Content-Type": "text/html"}, valid_server):
+        raise SystemExit("ERREUR auto-test HTTP : nouveau portail serveurs valide refusé.")
+    for marker in ('data-server-state="pending"', 'data-server-safety="v1"',
+                   'Aucun serveur confirmé', 'formulaire personnel reste désactivé'):
+        if not validate_portal_page(server_portal, {"Content-Type": "text/html"},
+                                    valid_server.replace(marker, "", 1)):
+            raise SystemExit("ERREUR auto-test HTTP : portail serveurs incomplet accepté.")
+
+    if read_response_body(BytesIO(b"fixture")) != "fixture":
+        raise SystemExit("ERREUR auto-test HTTP : corps public valide refusé.")
+    with patch(__name__ + ".MAX_RESPONSE_BYTES", 8):
+        if read_response_body(BytesIO(b"12345678")) != "12345678":
+            raise SystemExit("ERREUR auto-test HTTP : limite exacte refusée.")
+        try:
+            read_response_body(BytesIO(b"123456789"))
+        except OSError:
+            pass
+        else:
+            raise SystemExit("ERREUR auto-test HTTP : réponse trop volumineuse acceptée.")
+
+    with patch(__name__ + ".build_opener") as opener:
+        response = MagicMock(status=200, headers={})
+        response.read.side_effect = AssertionError("Le corps technique ne doit jamais être lu.")
+        opener.return_value.open.return_value.__enter__.return_value = response
+        status, _, body = request("http://127.0.0.1:8000", TECHNICAL_404_PATHS[0])
+        if status != 200 or body or response.read.called:
+            raise SystemExit("ERREUR auto-test HTTP : route technique exposée téléchargée.")
+        if not isinstance(opener.call_args.args[0], TechnicalStatusRedirectHandler):
+            raise SystemExit("ERREUR auto-test HTTP : redirections techniques autorisées.")
+        if TechnicalStatusRedirectHandler().redirect_request(
+                None, None, 302, "fixture", {}, "http://127.0.0.1:8000/") is not None:
+            raise SystemExit("ERREUR auto-test HTTP : redirection technique suivie.")
+        for code in (301, 302, 404, 403, 500):
+            fp = MagicMock()
+            fp.read.side_effect = AssertionError("Le corps d'erreur ne doit jamais être lu.")
+            opener.return_value.open.side_effect = HTTPError(
+                "http://127.0.0.1:8000/", code, "fixture", {}, fp
+            )
+            status, _, body = request("http://127.0.0.1:8000", TECHNICAL_404_PATHS[0])
+            if status != code or body or fp.read.called:
+                raise SystemExit("ERREUR auto-test HTTP : corps d'erreur technique téléchargé.")
+            fp.close.assert_called_once()
 
     compass = "/projets/projet-nova/boussole-electorale.html"
     broken_compass = validate_compass_asset(
