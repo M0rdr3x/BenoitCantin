@@ -6,12 +6,16 @@ on:
     paths:
       - 'scripts/check_live_portal_observation.py'
       - 'scripts/validate_web_release_http.py'
+      - 'scripts/validate_publication_live_boundary.py'
+      - 'scripts/test_publication_live_boundary.py'
       - '.github/workflows/live-portal-observation.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/check_live_portal_observation.py'
       - 'scripts/validate_web_release_http.py'
+      - 'scripts/validate_publication_live_boundary.py'
+      - 'scripts/test_publication_live_boundary.py'
       - '.github/workflows/live-portal-observation.yml'
   schedule:
     - cron: '41 11 * * *'
@@ -33,6 +37,8 @@ jobs:
         with:
           python-version: '3.12.14'
       - run: python3 scripts/check_live_portal_observation.py --self-test
+      - run: python3 scripts/validate_publication_live_boundary.py --self-test
+      - run: python3 scripts/test_publication_live_boundary.py
 
   observe:
     name: Observer les trois portails et le SHA public
@@ -49,3 +55,36 @@ jobs:
         with:
           python-version: '3.12.14'
       - run: python3 scripts/check_live_portal_observation.py --live
+
+  security-baseline:
+    name: Relevé HTTP A1 (${{ matrix.mode }})
+    needs: contract
+    # Run once on a relevant trusted main push or an explicit manual main run.
+    # Existing daily publication-boundary-watch handles the scheduled probes.
+    # Do not depend on observe: a missing release marker must not hide these results.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [boundary, hosting, private-headers]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.14'
+      - name: Sonder les chemins fixes sans lire les corps
+        env:
+          OBSERVATION_MODE: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OBSERVATION_MODE" in
+            boundary|hosting|private-headers)
+              python3 scripts/validate_publication_live_boundary.py "--live-$OBSERVATION_MODE"
+              ;;
+            *) exit 1 ;;
+          esac
