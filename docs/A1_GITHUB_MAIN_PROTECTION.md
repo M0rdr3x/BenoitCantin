@@ -15,6 +15,34 @@ Le workflow main-governance.yml détecte les pushes sans PR après coup
 et avertit lorsque GITHUB_REF_PROTECTED est faux ; il ne bloque pas
 un push au niveau GitHub. Aucun changement de réglage n'a été effectué.
 
+## Import préparé le 1er janvier 2027
+
+Le fichier [A1_GITHUB_MAIN_RULESET.json](A1_GITHUB_MAIN_RULESET.json) est un
+modèle de ruleset conforme aux champs documentés de GitHub, à importer
+dans Settings > Rules > Rulesets > New ruleset > Import a ruleset.
+Le modèle est volontairement Disabled : vérifier le contenu et les
+droits, puis choisir Active et enregistrer lorsque le propriétaire
+est prêt. Aucun import ni activation n'a été réalisé par le connecteur.
+
+Les onze checks ont chacun une occurrence réussie dans les check-runs
+de #1497 (head 4a90f97d4363594f1f5e7e9a2a8824b23d83c2bb), avec app
+github-actions ID 15368. Main b69795049006c4e879c2deaa54c74852298be47c
+a réussi 22/22 workflows push. Le modèle cible uniquement refs/heads/main,
+sans bypass, exige PR, checks à jour, résolution des conversations,
+et interdit suppression et force push. Il conserve les trois méthodes
+de fusion actuellement autorisées par le dépôt. Il exige zéro
+approbation indépendante par défaut, faute de second mainteneur
+confirmé : si un réviseur habilité est disponible, configurer au moins
+une approbation et l'approbation du dernier push. Ce choix n'est pas
+une certification de revue indépendante.
+
+Le JSON a été construit à partir des champs API documentés et des
+check-runs observés, mais son import dans l'interface n'a pas été
+testé. Si l'interface refuse un champ, utiliser la configuration
+manuelle ci-dessous sans affaiblir les règles. Après activation,
+effectuer la recette de fermeture ; ne pas assimiler un modèle à
+une règle effective. Référence import : https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository#importing-a-ruleset
+
 ## Configuration propriétaire recommandée
 
 Dans [Settings > Rules > Rulesets](https://github.com/M0rdr3x/BenoitCantin/settings/rules),
