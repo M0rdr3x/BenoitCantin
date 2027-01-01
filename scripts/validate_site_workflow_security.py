@@ -64,6 +64,17 @@ def validate_text(text: str) -> list[str]:
     require(errors, 'python3 scripts/validate_site_workflow_security.py --self-test' in text, 'auto-tests du contrat absents')
     require(errors, 'python3 scripts/validate_site_workflow_security.py\n' in text, 'validation du contrat absente')
     require(errors, text.count('needs: workflow-contract') == 1, 'le job validate doit dépendre du contrat')
+    # Conserver l'identifiant interne du job et un nom de check non ambigu.
+    # Le contrôle doit rester présent sur toute PR prête à fusionner.
+    require(errors, text.count('    name: Validation centrale A1 du site\n') == 1
+            and '  validate:\n    name: Validation centrale A1 du site\n    needs: workflow-contract\n' in text,
+            'nom unique et dépendance de la validation centrale A1 requis')
+    require(errors, "  pull_request:\n    branches: [ main ]\n    types: [opened, synchronize, reopened, ready_for_review]\n" in text,
+            'déclencheur PR central incomplet')
+    require(errors, re.search(r'(?m)^\s*(?:paths|paths-ignore|branches-ignore):', text) is None,
+            'filtre de déclenchement interdit pour le contrôle central obligatoire')
+    require(errors, "    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false\n" in text,
+            'garde PR brouillon centrale requise')
     require(errors, 'python scripts/validate_site.py' in text, 'validation principale du site absente')
     require(errors, exact_run_count(text, V18_SELF) == 1, 'auto-test admin V18 absent ou dupliqué')
     require(errors, exact_run_count(text, V18_VALIDATE) == 1, 'validation admin V18 absente ou dupliquée')
@@ -86,6 +97,11 @@ def run_self_tests(text: str) -> None:
         'python large': text.replace(f"python-version: '{PYTHON_VERSION}'", "python-version: '3.12'", 1),
         'node large': text.replace(f"node-version: '{NODE_VERSION}'", "node-version: '22'", 1),
         'dépendance contrat retirée': text.replace('    needs: workflow-contract\n', '', 1),
+        'nom central ambigu': text.replace('    name: Validation centrale A1 du site\n', '', 1),
+        'nom central dupliqué': text.replace('    name: Contrat sécurité validation site\n', '    name: Validation centrale A1 du site\n', 1),
+        'PR sans ready_for_review': text.replace(', ready_for_review', '', 1),
+        'filtre PR ajouté': text.replace('    types: [opened, synchronize, reopened, ready_for_review]\n', '    types: [opened, synchronize, reopened, ready_for_review]\n    paths: [scripts/**]\n', 1),
+        'garde brouillon changée': text.replace("github.event.pull_request.draft == false", "github.event.pull_request.draft == true", 1),
         'auto-test V18 retiré': text.replace(f'        run: {V18_SELF}\n', '', 1),
         'validation V18 retirée': text.replace(f'        run: {V18_VALIDATE}\n', '', 1),
         'auto-test admin-console retiré': text.replace(f'        run: {ADMIN_CONSOLE_SELF}\n', '', 1),

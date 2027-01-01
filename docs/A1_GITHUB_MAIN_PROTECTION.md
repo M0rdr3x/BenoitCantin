@@ -60,10 +60,14 @@ l'interface au moment d'activer le ruleset.
 | Lighthouse mobile Chromium | e2e-site.yml |
 
 Ne pas ajouter le check générique validate : il apparaît plusieurs
-fois dans le même relevé. Renommer et qualifier le job de validation
-centrale avec un nom unique avant de l'ajouter. La validation centrale
-complète reste obligatoire dans la recette opérateur même avant ce
-renommage. Ne pas sélectionner les jobs live de surveillance, les
+fois dans le même relevé. Le job de validation centrale est renommé
+`Validation centrale A1 du site` (identifiant YAML validate conservé).
+Après qualification et fusion de cette modification, vérifier que ce
+nouveau nom apparaît une seule fois dans les check-runs d'une PR prête
+à fusionner, puis l'ajouter comme onzième check obligatoire. Ne pas
+remplacer un contrôle déjà requis sans vérifier la règle effective.
+La validation centrale complète reste obligatoire dans la recette
+opérateur, même avant activation administrative. Ne pas sélectionner les jobs live de surveillance, les
 workflows filtrés par chemins, ni le job de gouvernance post-push :
 ils ne s'exécutent pas sur toute PR prête à fusionner. Les contrôles
 spécialisés applicables restent à vérifier pour chaque changement.

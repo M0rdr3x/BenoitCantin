@@ -31,6 +31,7 @@ jobs:
         run: python3 scripts/validate_site_workflow_security.py
 
   validate:
+    name: Validation centrale A1 du site
     needs: workflow-contract
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
