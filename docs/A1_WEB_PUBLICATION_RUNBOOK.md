@@ -43,6 +43,12 @@ Le workflow doit confirmer l'identité par GET authentifié avant tout envoi, pu
 
 Conserver le run réussi et son artefact `netlify-staging-proof.json`. Vérifier source_sha, site_name, les deux permalinks immuables distincts, production_promoted=false et dns_changed=false. Les tests HTTP doivent réussir sur les deux permalinks, pas seulement sur un alias ou la page d'accueil.
 
+## 3 bis. Relevé public du 1er janvier 2027
+
+Le [premier run d'observation directe](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53174212392/job/164663049991) a confirmé à 17:36:05 UTC les quatre réponses HTTP 200 directes et conformes pour l'accueil, SINJIRA, Jeux et Serveurs de jeux. Le marqueur `/.well-known/release.json` retourne HTTP 404 ; la signature Netlify de l'accueil n'est pas confirmée. Le constructeur génère ce marqueur à partir du SHA exact dans l'artefact isolé ; il n'est pas un fichier versionné de la racine Jekyll. L'absence est compatible avec un rendu legacy mais ne démontre pas à elle seule l'hébergeur, la source de publication ou le SHA servi. Ne pas ajouter un SHA statique fictif au dépôt ni élargir les inclusions Jekyll pour masquer ce défaut.
+
+Le [workflow d'observation A1](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/live-portal-observation.yml) comporte des relevés indépendants du confinement des 34 chemins techniques, de l'identité HTTP de l'hébergeur et des en-têtes de quatre pages privées. Ils réutilisent le validateur existant sans téléchargement des corps techniques/privés, après auto-tests hors réseau. Ils s'exécutent sur un push main pertinent ou un lancement manuel sur main, indépendamment du résultat des portails. Les sondes quotidiennes restent dans publication-boundary-watch.yml pour ne pas les dupliquer. Une réussite de construction ne remplace pas ces relevés. Aucun résultat de ces trois sondes n'est encore acquis à la date de ce constat.
+
 ## 4. Décision de publication et retour arrière
 
 La promotion du deploy production-candidate exact et les éventuels changements DNS sont des opérations distinctes, sous contrôle du propriétaire. Aucun workflow de cette procédure ne les autorise automatiquement. Avant approbation : vérifier l'association au bon domaine, l'état des anciens services, le plan de retour arrière, l'absence de modifications Supabase implicites, et l'identité du candidat. Ne pas activer le mode Web Fracture suspendu.
