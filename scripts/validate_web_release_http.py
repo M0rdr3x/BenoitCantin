@@ -123,6 +123,13 @@ EXPECTED_HOME_PORTALS = (
 )
 
 
+class TechnicalStatusRedirectHandler(HTTPRedirectHandler):
+    """Technical probes require a direct 404, never a redirected response."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class SameHostRedirectHandler(HTTPRedirectHandler):
     def __init__(self, allowed_host: str, allow_http: bool = False) -> None:
         super().__init__()
@@ -242,13 +249,16 @@ def request(base_url: str, path: str) -> tuple[int, object, str]:
             "Pragma": "no-cache",
         },
     )
-    opener = build_opener(SameHostRedirectHandler(host, allow_http=local))
+    technical = path in TECHNICAL_404_PATHS
+    handler = (TechnicalStatusRedirectHandler() if technical
+               else SameHostRedirectHandler(host, allow_http=local))
+    opener = build_opener(handler)
     try:
         with opener.open(req, timeout=TIMEOUT_SECONDS) as response:
             # A forbidden technical route is a status probe, not a download.
             # Do not consume error bodies or unexpectedly exposed source files.
             body = (read_response_body(response)
-                    if path not in TECHNICAL_404_PATHS and response.status == 200 else "")
+                    if not technical and response.status == 200 else "")
             return response.status, response.headers, body
     except HTTPError as exc:
         try:
@@ -845,7 +855,12 @@ def self_test() -> None:
         status, _, body = request("http://127.0.0.1:8000", TECHNICAL_404_PATHS[0])
         if status != 200 or body or response.read.called:
             raise SystemExit("ERREUR auto-test HTTP : route technique exposée téléchargée.")
-        for code in (404, 403, 500):
+        if not isinstance(opener.call_args.args[0], TechnicalStatusRedirectHandler):
+            raise SystemExit("ERREUR auto-test HTTP : redirections techniques autorisées.")
+        if TechnicalStatusRedirectHandler().redirect_request(
+                None, None, 302, "fixture", {}, "http://127.0.0.1:8000/") is not None:
+            raise SystemExit("ERREUR auto-test HTTP : redirection technique suivie.")
+        for code in (301, 302, 404, 403, 500):
             fp = MagicMock()
             fp.read.side_effect = AssertionError("Le corps d'erreur ne doit jamais être lu.")
             opener.return_value.open.side_effect = HTTPError(
