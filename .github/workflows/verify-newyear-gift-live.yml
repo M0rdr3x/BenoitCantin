@@ -1,0 +1,47 @@
+name: SINJIRA — Preuve HTTP du cadeau intégral
+on:
+  push:
+    branches: [verify/a1-gift-live-20270102]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Télécharger et vérifier le PDF public exact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Vérifier le GET anonyme et les refus
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import urllib.request
+          import urllib.error
+          URL = 'https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau'
+          SIZE = 4070306
+          SHA = '537dbe86dad08c288d5f559707b888257c40ea6aadb89b5abfbbf9789e1825a6'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          request = urllib.request.Request(URL, headers={'Accept':'application/pdf','Cache-Control':'no-cache'})
+          with opener.open(request, timeout=30) as response:
+              assert response.status == 200, 'HTTP 200 requis'
+              assert response.headers.get_content_type() == 'application/pdf', 'MIME incorrect'
+              assert response.headers.get('Content-Disposition','').lower().startswith('attachment;'), 'Pièce jointe requise'
+              assert response.headers.get('X-Content-Type-Options','').lower() == 'nosniff', 'Protection MIME absente'
+              data = response.read(SIZE + 1)
+              assert len(data) == SIZE, 'Taille incorrecte'
+              assert data.startswith(b'%PDF-'), 'Signature PDF absente'
+              assert hashlib.sha256(data).hexdigest() == SHA, 'Empreinte incorrecte'
+              print('PASS GET anonyme HTTP 200, application/pdf, attachment, nosniff, octets=' + str(len(data)) + ', SHA256=' + SHA)
+          for method, url, expected in [('POST',URL,405),('GET',URL+'?path=other.pdf',404)]:
+              try:
+                  with opener.open(urllib.request.Request(url, method=method),timeout=15) as response:
+                      raise AssertionError('Requête non autorisée acceptée')
+              except urllib.error.HTTPError as error:
+                  with error:
+                      assert error.code == expected, 'Refus HTTP incorrect'
+                  print('PASS refus ' + method + ' HTTP ' + str(expected))
+          print('Preuve du cadeau uniquement : aucun compte, jeton, secret ni mutation.')
+          PY
