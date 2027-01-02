@@ -234,7 +234,7 @@ def check_newyear_release_boundary(browser):
     endpoint = "https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau"
     for javascript_enabled in (True, False):
         ctx = browser.new_context(service_workers="block", locale="fr-CA",
-                                  javascript_enabled=javascript_enabled)
+                                  java_script_enabled=javascript_enabled)
         ctx.route("**/*", lambda route: route.abort())
         try:
             page = ctx.new_page()
