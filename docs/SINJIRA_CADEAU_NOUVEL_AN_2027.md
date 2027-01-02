@@ -9,3 +9,7 @@ Le 1er janvier 2027, l’auteur demande explicitement de débloquer le PDF inté
 - La publication est un cadeau public : les copies téléchargées ne sont pas révocables. Surveiller le quota de trafic du forfait. Aucun changement de forfait, DNS, RLS ou droits d'autres documents.
 
 Cette livraison ciblée ne prouve pas la qualification A1 globale ni la migration Netlify.
+
+## Qualification complémentaire
+
+Le contrat historique du coffre reste inchangé. Le seul écart de configuration admis est le bloc cadeau exact, dont la suppression reproduit bit pour bit le blob Git SHA-1 historique 25ae374498856627279714cd35c462f567f21f88. Le nouveau blob complet 2de3587415784ec4fde793f2524f0fd50555261f est exigé ; toute autre dérive ou modification du JWT du coffre est rejetée. Le manifeste historique n'est pas réécrit et aucune autorisation de déploiement du coffre n'est créée. Les six fonctions sensibles restent exclues du déploiement générique. Les fixtures de ledger et les tests navigateur couvrent désormais ce contrat, sans requête distante.

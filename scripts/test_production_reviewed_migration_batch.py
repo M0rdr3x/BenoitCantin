@@ -31,7 +31,7 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             encoding='utf-8',
         )
         # Le constructeur production applique désormais la quarantaine Edge
-        # avant de produire ses migrations. Reproduire les cinq routes sensibles
+        # avant de produire ses migrations. Reproduire les six routes sensibles
         # avec des sources SYNTHÉTIQUES, sans identifiant ni secret réel.
         (self.supabase / 'config.toml').write_text(
             'project_id = "test"\n'
@@ -39,7 +39,8 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
             '[functions.nova-civic-poll]\nverify_jwt = false\n'
             '[functions.get-document-url]\nverify_jwt = false\n'
             '[functions.send-game-report]\nverify_jwt = false\n'
-            '[functions.life-story-delivery]\nverify_jwt = false\n',
+            '[functions.life-story-delivery]\nverify_jwt = false\n'
+            '[functions.download-livre-i-cadeau]\nverify_jwt = false\n',
             encoding='utf-8',
         )
         functions = self.supabase / 'functions'
@@ -58,6 +59,14 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
         # Les fragments suivants ne contiennent aucune donnée utilisateur.
         # Ils simulent les contrats des trois routes publiquement invoquables.
         other_guards = {
+            'download-livre-i-cadeau': (
+                'MAX_PDF_BYTES = 4070306',
+                '537dbe86dad08c288d5f559707b888257c40ea6aadb89b5abfbbf9789e1825a6',
+                "req.method !== 'GET'", 'requestUrl.search', 'PUBLIC_PATHS.has',
+                "redirect: 'error'", 'actual === expectedHash',
+                'offset + value.byteLength > expectedBytes',
+                'return readVerifiedPdf(response)',
+            ),
             'get-document-url': (
                 'optionalUser(req)', 'project_access_rank', 'createSignedUrl',
                 'MAX_REQUEST_BYTES', 'await readLimitedUtf8Body(',
@@ -127,7 +136,7 @@ class ReviewedProductionMigrationBatchTests(unittest.TestCase):
         self.assertTrue((out / 'migrations' / f'{version}_{name}.sql').is_file())
         self.assertFalse((out / 'functions/security-context').exists())
         self.assertFalse((out / 'functions/nova-civic-poll').exists())
-        for slug in ('get-document-url', 'send-game-report', 'life-story-delivery'):
+        for slug in ('get-document-url', 'send-game-report', 'life-story-delivery', 'download-livre-i-cadeau'):
             self.assertFalse((out / 'functions' / slug).exists())
         self.assertFalse((out / 'NOVA_POLL_SCHEMA_PREDEPLOY.sql').exists())
         marker = (out / 'migrations' / '20260101000000_baseline.sql').read_text('utf-8')

@@ -224,50 +224,41 @@ def check_private_resource_referrers(browser):
 
 
 def check_newyear_release_boundary(browser):
-    """Test the actual event markup and runtime with a synthetic clock, not a release."""
+    """Only the author-approved gift route may replace the expired timer."""
     import re
     root = Path(__file__).resolve().parents[2]
     html = (root / "index.html").read_text(encoding="utf-8")
-    script = (root / "assets/js/sinjira-nouvel-an-2027.js").read_text(encoding="utf-8")
     matches = re.findall(r'<section id="sinjira-nouvel-an"(?=\s|>).*?</section>', html, re.S)
-    assert_true(len(matches) == 1 and html.count("sinjira-nouvel-an-2027.js?v=2") == 1,
-                "New Year event source or cache version changed")
-    pending = "En attente de validation officielle du PDF. Aucun téléchargement disponible."
-    reached = "La date cible est atteinte. Le PDF reste en attente de validation officielle. Aucun téléchargement disponible."
-    target = 1798779600000  # 2027-01-01 05:00:00 UTC / midnight Quebec.
-    for offset, expected, seconds in ((-1000, pending, "01"), (0, reached, "00"),
-                                      (86400000, reached, "00")):
-        ctx = browser.new_context(service_workers="block", locale="fr-CA")
+    assert_true(len(matches) == 1 and "sinjira-nouvel-an-2027.js" not in html,
+                "Expired countdown must not be loaded")
+    endpoint = "https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau"
+    for javascript_enabled in (True, False):
+        ctx = browser.new_context(service_workers="block", locale="fr-CA",
+                                  javascript_enabled=javascript_enabled)
         ctx.route("**/*", lambda route: route.abort())
         try:
             page = ctx.new_page()
             page.set_content(matches[0])
             section = page.locator("#sinjira-nouvel-an")
-            assert_true(section.locator("time").get_attribute("datetime") == "2027-01-01T00:00:00-05:00",
-                        "New Year time zone changed")
-            assert_true(section.locator("[data-ny-status]").inner_text() == pending,
-                        "Native event markup must remain pending")
-            page.evaluate("(value) => { window.__fixtureNow = value; Date.now = () => window.__fixtureNow; }",
-                          target + offset)
-            page.add_script_tag(content=script)
-            assert_true(section.locator("[data-ny-status]").inner_text() == expected,
-                        "New Year date must not unlock publication")
-            assert_true(section.locator("[data-ny='seconds']").inner_text() == seconds,
-                        "Countdown boundary incorrect")
-            assert_true(all(section.locator(f"[data-ny='{unit}']").inner_text() == "00"
-                            for unit in ("days", "hours", "minutes")),
-                        "Countdown boundary incorrect")
-            assert_true(section.locator("a, form, button, iframe, object, embed").count() == 0,
-                        "Unexpected download or action in the pending event")
-            if offset < 0:
-                page.evaluate("(value) => { window.__fixtureNow = value; document.dispatchEvent(new Event('visibilitychange')); }", target)
-                assert_true(section.locator("[data-ny-status]").inner_text() == reached,
-                            "Crossing deadline must remain pending")
-                assert_true(section.locator("a, form, button, iframe, object, embed").count() == 0,
-                            "Deadline activated an unauthorized action")
+            assert_true(section.get_attribute("data-ny-release") == "gift-v1",
+                        "Explicit gift release state required")
+            assert_true(section.locator(".ny-clock, [data-ny-status], script").count() == 0,
+                        "Expired timer or mutable release state present")
+            link = section.locator("a[data-ny-download]")
+            assert_true(link.count() == 1 and link.is_visible(),
+                        "Native gift link required, even without JavaScript")
+            assert_true(link.get_attribute("href") == endpoint and
+                        link.get_attribute("rel") == "noreferrer",
+                        "Gift must use only the dedicated fixed endpoint")
+            assert_true("520 pages" in link.inner_text() and
+                        "sans inscription ni paiement" in section.inner_text(),
+                        "Complete free edition must be identified")
+            assert_true(section.locator("a").count() == 1 and
+                        section.locator("form, button, iframe, object, embed").count() == 0,
+                        "Unexpected action in gift section")
         finally:
             ctx.close()
-    print(f"OK {BROWSER_NAME}: New Year pending state before, at and after Quebec midnight")
+    print(f"OK {BROWSER_NAME}: explicit New Year gift, fixed native download, no live traffic")
 
 
 def check_community_live_pending(browser):
