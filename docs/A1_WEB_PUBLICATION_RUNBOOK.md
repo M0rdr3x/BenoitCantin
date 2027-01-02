@@ -7,18 +7,18 @@ Statut initial : **NO_GO production** (issue #450). La qualification GitHub ne c
 - Choisir un SHA complet de main dont tous les contrôles applicables ont réussi. Ne pas sélectionner un commit de PR non fusionnée.
 - Vérifier que le run `Web A1 — artefacts des trois portails` est un run push réussi du même SHA ; relever le run, l'artefact, son digest SHA-256, la date d'expiration et les deux archives du manifeste. `deployed: false` est une preuve de construction seulement.
 - Utiliser une branche `a1/web-release-*` figée au SHA choisi. Ne pas réutiliser une branche antérieure au contrôle préalable d'identité Netlify.
-- Candidat retenu au 1er janvier 2027 : `8505274ede8345dfaef3298a134955fd14457ae0`, branche `a1/web-release-http-8505274`. Le contrat HTTP renforcé et le portail serveurs actualisé sont intégrés. Les modifications suivantes de #1494 concernent uniquement le diagnostic Lighthouse ; ne pas changer de candidat pour une modification de procédure seule.
-- CI push : 20/20 workflows réussis après relance ciblée de Lighthouse. Premier passage : 19/20, performance 77 %, TBT 830 ms ; relance sur le même SHA : 97 %, TBT 85 ms, seuils inchangés. La variabilité n'est pas expliquée et la recette réelle reste nécessaire.
-- [Run de construction 53094495667](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53094495667), [artefact 18383222935](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53094495667/artifacts/18383222935). Digest externe SHA-256 : `425a8daeb8630b01cd08d22606a4d3cfc3a42a468641cb6b534393d400635f37`. Expiration : 15 janvier 2027 05:28:01 UTC. Métadonnées et manifeste du job réussi relus, archive non téléchargée ni re-hachée indépendamment.
+- Candidat retenu au 2 janvier 2027 : `06a194c50b33e55c34576203789337bb5033d5d6`, branche figée `a1/web-release-gift-06a194c`. Il contient le cadeau Livre I de #1502 et le contrat HTTP renforcé de #1501. L'ancien candidat 8505274 est historique et ne doit plus être sélectionné pour cette recette.
+- CI : 62/62 workflows PR #1502 réussis, puis 51/51 workflows push du candidat réussis, sans échec. [PR #1502](https://github.com/M0rdr3x/BenoitCantin/pull/1502).
+- [Run de construction 53306416102](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53306416102), [artefact 18469601146](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53306416102/artifacts/18469601146). Taille externe 78 678 090 octets. SHA-256 externe : `5971b4fb9c9289dffc02dc300d3fe4d011fb8a0363ed9e80abb35bcb53a06b6c`. Expiration : 16 janvier 2027 13:52:34 UTC. Métadonnées et manifeste du job relus ; archive non téléchargée ni re-hachée indépendamment.
 
 Manifeste du candidat (event=push, deployed=false, SHA exact ci-dessus) :
 
 | Contexte | Archive | Fichiers | Octets | SHA-256 interne |
 | --- | --- | ---: | ---: | --- |
-| Production | portails-production-8505274ede83.zip | 727 | 39398787 | `f89f90c28fd833f9133ff1be804e5f2bddb409e9ca879aae9dbc114f00edc2d0` |
-| Preview | portails-preview-8505274ede83.zip | 727 | 39398787 | `22140c8583fa9359633addff9430e4e6536b02b9b9f98ea28859804ff2b23756` |
+| Production | portails-production-06a194c50b33.zip | 727 | 39398680 | `3bff137c24c6909882e7d6d3f805dc24285182f8b61c7654b3bddd524fa3cf18` |
+| Preview | portails-preview-06a194c50b33.zip | 727 | 39398681 | `45ea83fbfd2228af16080d78a8cc009a93e113bc6d403753b92c760293a8325d` |
 
-Main `1ddcf3a9cdd8e64899de645b1df063390f28bc31` : 20/20 push réussis, [run 53100971755](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53100971755), [artefact 18385333653](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53100971755/artifacts/18385333653). Son manifeste confirme également deux archives de 727 fichiers et deployed=false. Ce résultat ne constitue pas une preuve de mise en ligne et ne remplace pas le candidat retenu.
+Le [contrôle anonyme du cadeau](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53306332150/job/165083312732) du 2 janvier 2027 à 13:50:46 UTC confirme HTTP 200, application/pdf, pièce jointe, nosniff, taille exacte et SHA-256 du maître, refus POST 405 et paramètre GET 404. La fonction dédiée version 1 est active, sans changement des droits du coffre. Cette preuve ne prouve pas l'affichage du bouton sur le domaine officiel.
 
 ## 2. Conditions opérateur avant tout envoi
 
@@ -35,7 +35,7 @@ Ouvrir [Netlify staging — deux deploys immuables](https://github.com/M0rdr3x/B
 
 | Champ | Valeur |
 | --- | --- |
-| expected_sha | `8505274ede8345dfaef3298a134955fd14457ae0` (candidat retenu, sélectionner la branche exacte ci-dessus) |
+| expected_sha | `06a194c50b33e55c34576203789337bb5033d5d6` (sélectionner `a1/web-release-gift-06a194c`) |
 | expected_site_name | nom réel du projet Netlify confirmé par le propriétaire |
 | confirmation | STAGING_ONLY |
 
@@ -47,7 +47,7 @@ Conserver le run réussi et son artefact `netlify-staging-proof.json`. Vérifier
 
 Le [premier run d'observation directe](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53174212392/job/164663049991) a confirmé à 17:36:05 UTC les quatre réponses HTTP 200 directes et conformes pour l'accueil, SINJIRA, Jeux et Serveurs de jeux. Le marqueur `/.well-known/release.json` retourne HTTP 404 ; la signature Netlify de l'accueil n'est pas confirmée. Le constructeur génère ce marqueur à partir du SHA exact dans l'artefact isolé ; il n'est pas un fichier versionné de la racine Jekyll. L'absence est compatible avec un rendu legacy mais ne démontre pas à elle seule l'hébergeur, la source de publication ou le SHA servi. Ne pas ajouter un SHA statique fictif au dépôt ni élargir les inclusions Jekyll pour masquer ce défaut.
 
-Le [workflow d'observation A1](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/live-portal-observation.yml) comporte des relevés indépendants du confinement des 34 chemins techniques, de l'identité HTTP de l'hébergeur et des en-têtes de quatre pages privées. Ils réutilisent le validateur existant sans téléchargement des corps techniques/privés, après auto-tests hors réseau. Ils s'exécutent sur un push main pertinent ou un lancement manuel sur main, indépendamment du résultat des portails. Les sondes quotidiennes restent dans publication-boundary-watch.yml pour ne pas les dupliquer. Une réussite de construction ne remplace pas ces relevés. Le [relevé direct 53200212806](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53200212806) du 1er janvier 2027 à 21:11 UTC confirme 4/4 pages publiques conformes et 34/34 chemins techniques en HTTP 404. Le marqueur de version reste en 404 et la signature Netlify n'est pas confirmée. Les quatre pages privées canoniques échouent chacune sur les mêmes sept critères : Cache-Control non conforme et six en-têtes absents (X-Frame-Options, Referrer-Policy, Pragma, X-Content-Type-Options, Content-Security-Policy, Strict-Transport-Security). Aucun corps privé/technique n'a été lu. Ce relevé n'établit pas une fuite de données. La configuration Netlify prévoit déjà ces protections, mais son application effective reste à prouver. Le smoke de préproduction doit réutiliser le contrat privé strict du moniteur sur les quatre routes canoniques, sans lecture de corps ni redirection, et contrôler la CSP publique réellement prévue par la configuration (object-src 'none', frame-src self/Supabase/Turnstile uniquement). Requalifier puis figer un nouveau candidat contenant ce contrat avant staging ; le candidat historique 8505274 ne contient pas cette amélioration.
+Le [workflow d'observation A1](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/live-portal-observation.yml) comporte des relevés indépendants du confinement des 34 chemins techniques, de l'identité HTTP de l'hébergeur et des en-têtes de quatre pages privées. Ils réutilisent le validateur existant sans téléchargement des corps techniques/privés, après auto-tests hors réseau. Ils s'exécutent sur un push main pertinent ou un lancement manuel sur main, indépendamment du résultat des portails. Les sondes quotidiennes restent dans publication-boundary-watch.yml pour ne pas les dupliquer. Une réussite de construction ne remplace pas ces relevés. Le [relevé direct 53200212806](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53200212806) du 1er janvier 2027 à 21:11 UTC confirme 4/4 pages publiques conformes et 34/34 chemins techniques en HTTP 404. Le marqueur de version reste en 404 et la signature Netlify n'est pas confirmée. Les quatre pages privées canoniques échouent chacune sur les mêmes sept critères : Cache-Control non conforme et six en-têtes absents (X-Frame-Options, Referrer-Policy, Pragma, X-Content-Type-Options, Content-Security-Policy, Strict-Transport-Security). Aucun corps privé/technique n'a été lu. Ce relevé n'établit pas une fuite de données. La configuration Netlify prévoit déjà ces protections, mais son application effective reste à prouver. Le smoke de préproduction doit réutiliser le contrat privé strict du moniteur sur les quatre routes canoniques, sans lecture de corps ni redirection, et contrôler la CSP publique réellement prévue par la configuration (object-src 'none', frame-src self/Supabase/Turnstile uniquement). Le candidat 06a194c contient le contrat renforcé et le cadeau : il remplace 8505274.
 
 ## 4. Décision de publication et retour arrière
 
@@ -62,7 +62,7 @@ python3 scripts/validate_web_release_http.py https://benoitcantin.com/ --context
 
 Remplacer SHA_COMPLET par le SHA réellement sélectionné. Exécuter également [Publication web — frontière technique live](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/publication-boundary-watch.yml) via Run workflow sur main. Les trois jobs live (confidentialité, hébergement, en-têtes privés) doivent réussir, indépendamment du job d'auto-test. Exécuter également le [moniteur indépendant des expositions techniques](https://github.com/M0rdr3x/BenoitCantin/actions/workflows/live-public-security-boundary.yml) sur main et vérifier le job live, pas seulement son auto-test. Le moniteur quotidien ne remplace pas la preuve du SHA exact.
 
-Contrôler visuellement PC et mobile : accueil trois portails, accès Romans, Jeux et Serveurs, navigation du compte, formulaires publics et liens de retour. Ne pas créer de compte réel ni traiter de données personnelles sans autorisation spécifique. L'inventaire serveur non vérifié doit rester indiqué comme tel.
+Contrôler visuellement PC et mobile : accueil trois portails, accès Romans, Jeux et Serveurs, navigation du compte, formulaires publics et liens de retour. Vérifier également que le compteur expiré a disparu et que le bouton natif du cadeau pointe exclusivement vers https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau, y compris sans JavaScript. La preuve du PDF direct ne remplace pas la vérification du bouton. Ne pas créer de compte réel ni traiter de données personnelles sans autorisation spécifique. L'inventaire serveur non vérifié doit rester indiqué comme tel.
 
 Si un contrôle échoue : NO_GO, suspendre les nouvelles promotions, conserver les preuves non sensibles, restaurer uniquement le deploy sûr identifié au préalable ou appliquer le plan de retrait validé, puis répéter les contrôles HTTP. Ne pas déclarer un retour arrière réussi sans preuve réelle.
 
@@ -76,7 +76,7 @@ Renseigner des preuves, pas des affirmations. Ne pas publier d'identifiants priv
 
 | Critère | Preuve attendue | État initial |
 | --- | --- | --- |
-| SHA et CI | SHA complet + run(s) réussis | PROUVÉ en CI pour 8505274 (avec relance Lighthouse documentée) |
+| SHA et CI | SHA complet + run(s) réussis | PROUVÉ en CI pour 06a194c (51/51 push) |
 | Construction isolée | artefact, digest, manifeste exact | PROUVÉ par le run et les métadonnées/manifeste ci-dessus ; re-hachage opérateur à effectuer |
 | Identité et staging | run + preuve des deux deploys distincts | NON PROUVÉ |
 | Source Pages / Netlify | contrôle administratif daté | NON PROUVÉ |
