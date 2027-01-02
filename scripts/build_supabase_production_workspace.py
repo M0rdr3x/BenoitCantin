@@ -96,6 +96,7 @@ def quarantine_unreviewed_edge_deploys(workspace: Path) -> tuple[str, ...]:
         ('get-document-url', False),
         ('send-game-report', False),
         ('life-story-delivery', False),
+        ('download-livre-i-cadeau', False),
     )
     # Bloquer toute nouvelle fonction publique non revue, même si sa source
     # figure dans le workspace. Une route verify_jwt=false ne doit jamais
@@ -131,6 +132,19 @@ def quarantine_unreviewed_edge_deploys(workspace: Path) -> tuple[str, ...]:
             expected = ('Deno.env.get("NOVA_POLL_ENABLED") === "true"', 'if(!await confirmCaptcha(payload.captchaToken))', 'SUPABASE_SERVICE_ROLE_KEY')
             if any(marker not in source for marker in expected):
                 raise SystemExit('Contrat public NOVA modifié : revue indépendante obligatoire.')
+        elif slug == 'download-livre-i-cadeau':
+            # Explicit public gift, excluded from the generic production path.
+            expected = (
+                "MAX_PDF_BYTES = 4070306",
+                "537dbe86dad08c288d5f559707b888257c40ea6aadb89b5abfbbf9789e1825a6",
+                "req.method !== 'GET'", "requestUrl.search", "PUBLIC_PATHS.has",
+                "redirect: 'error'", "actual === expectedHash",
+                "offset + value.byteLength > expectedBytes",
+                "return readVerifiedPdf(response)",
+            )
+            if (any(marker not in source for marker in expected)
+                    or 'createSignedUrl(' in source or 'getPublicUrl(' in source):
+                raise SystemExit('Contrat public du cadeau modifié : revue obligatoire.')
         else:
             # Ces trois routes publiques (verify_jwt=false) servent des PDF
             # ou des liens privés. Leur version déployée diffère du code Git ;
@@ -157,7 +171,7 @@ def quarantine_unreviewed_edge_deploys(workspace: Path) -> tuple[str, ...]:
     candidate = workspace / 'NOVA_POLL_SCHEMA_PREDEPLOY.sql'
     if candidate.is_symlink() or not candidate.is_file():
         raise SystemExit('SQL candidat NOVA absent ou symbolique : arrêt du déploiement.')
-    # S'assurer que les cinq fonctions ont disparu de l'inventaire TOML
+    # S'assurer que les six fonctions ont disparu de l'inventaire TOML
     # avant de supprimer leur copie et jamais une source du dépôt.
     retained = tomllib.loads(config).get('functions', {})
     if set(retained) != set(functions_config) - {slug for slug, _ in quarantine}:

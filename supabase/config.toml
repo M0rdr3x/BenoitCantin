@@ -31,6 +31,10 @@ verify_jwt = false
 [functions.get-private-book-url]
 verify_jwt = true
 
+# Cadeau public explicite : une édition, SHA exact.
+[functions.download-livre-i-cadeau]
+verify_jwt = false
+
 # Livraison privée canonique de l’édition intégrale du Livre I.
 # L’Edge Function vérifie propriétaire/admin ou entitlement produit avant de signer l’URL.
 [functions.get-novel-file-url]
