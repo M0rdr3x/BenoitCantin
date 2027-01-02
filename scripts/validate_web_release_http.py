@@ -6,6 +6,7 @@ import json
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from html.parser import HTMLParser
 import re
 import threading
 from urllib.error import HTTPError, URLError
@@ -283,6 +284,75 @@ def parse_csp(value: str) -> dict[str, list[str]]:
     return directives
 
 
+GIFT_URL = "https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau"
+
+
+class GiftHomeParser(HTMLParser):
+    """Inspect native markup, not arbitrary matches in comments or scripts."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0
+        self.sections = 0
+        self.release = False
+        self.links = []
+        self.invalid = False
+        self.link_open = False
+        self.link_text = []
+
+    def handle_starttag(self, tag, pairs):
+        attrs = dict(pairs)
+        if tag == "script" and "sinjira-nouvel-an-2027.js" in (attrs.get("src") or ""):
+            self.invalid = True
+        if attrs.get("id") == "sinjira-nouvel-an":
+            self.sections += 1
+            if tag != "section" or self.depth:
+                self.invalid = True
+            else:
+                self.depth = 1
+                self.release = attrs.get("data-ny-release") == "gift-v1"
+                if len(attrs) != len(pairs):
+                    self.invalid = True
+        elif self.depth and tag == "section":
+            self.depth += 1
+        if not self.depth:
+            return
+        if ("ny-clock" in (attrs.get("class") or "").split() or
+                "data-ny-status" in attrs or "data-ny" in attrs or
+                tag in {"script", "form", "button", "iframe", "object", "embed", "template"} or
+                "hidden" in attrs or "inert" in attrs or attrs.get("aria-hidden") == "true" and tag != "svg"):
+            self.invalid = True
+        if tag == "a":
+            if self.link_open or len(attrs) != len(pairs):
+                self.invalid = True
+            self.links.append(("data-ny-download" in attrs, attrs.get("href"),
+                               attrs.get("rel"), attrs.get("aria-disabled")))
+            self.link_open = True
+
+    def handle_data(self, data):
+        if self.depth and self.link_open:
+            self.link_text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.depth:
+            self.link_open = False
+        if tag == "section" and self.depth:
+            self.depth -= 1
+
+
+def validate_home_gift(body: str) -> list[str]:
+    parser = GiftHomeParser()
+    try:
+        parser.feed(body)
+        parser.close()
+    except (ValueError, RecursionError):
+        return ["Cadeau Livre I : HTML invalide."]
+    if (parser.sections != 1 or not parser.release or parser.invalid or parser.depth or
+            parser.link_open or parser.links != [(True, GIFT_URL, "noreferrer", None)] or
+            "520 pages" not in " ".join(parser.link_text)):
+        return ["Cadeau Livre I : bouton natif ou état de diffusion non conforme."]
+    return []
+
+
 def validate_home(body: str) -> list[str]:
     errors: list[str] = []
     nav = re.search(
@@ -307,6 +377,7 @@ def validate_home(body: str) -> list[str]:
         errors.append("Bandeau Transparence IA absent de l’accueil.")
     if "/transparence-ia.html" not in body:
         errors.append("Lien Transparence IA absent de l’accueil.")
+    errors.extend(validate_home_gift(body))
     return errors
 
 
@@ -740,6 +811,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
 <a class="home-project" href="/projets/serveurs-jeux/">Serveurs</a>
 </section>
 <aside data-ai-transparency>Transparence IA <a href="/transparence-ia.html">Lire</a></aside>
+<section id="sinjira-nouvel-an" data-ny-release="gift-v1"><a data-ny-download href="https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau" rel="noreferrer">Télécharger le PDF intégral — 520 pages</a></section>
 </body></html>"""
         elif self.path in PORTAL_PAGE_MARKERS:
             body = (
@@ -828,6 +900,29 @@ def self_test() -> None:
     run_fixture("preview-vercel")
     run_fixture("production-candidate")
     run_fixture("production")
+
+    gift = ('<section id="sinjira-nouvel-an" data-ny-release="gift-v1">'
+            f'<a data-ny-download href="{GIFT_URL}" rel="noreferrer">'
+            'Télécharger le PDF intégral — 520 pages</a></section>')
+    if validate_home_gift(gift):
+        raise SystemExit("ERREUR auto-test HTTP : cadeau valide refusé.")
+    for mutant in (
+        "", "<!--" + gift + "-->",
+        gift.replace("gift-v1", "pending"),
+        gift.replace(GIFT_URL, GIFT_URL + "?path=other.pdf"),
+        gift.replace(GIFT_URL, "https://example.invalid/"),
+        gift.replace(' rel="noreferrer"', ""),
+        gift.replace("520 pages", "62 pages"),
+        gift.replace("data-ny-download", "hidden data-ny-download"),
+        gift.replace("data-ny-download", 'aria-disabled="true" data-ny-download'),
+        gift.replace("data-ny-download", 'href="https://example.invalid/" data-ny-download'),
+        gift.replace("</section>", '<div class="ny-clock"></div></section>'),
+        gift.replace("</section>", '<a href="/other">Autre</a></section>'),
+        gift + gift,
+        gift + '<script src="/assets/js/sinjira-nouvel-an-2027.js?v=2"></script>',
+    ):
+        if not validate_home_gift(mutant):
+            raise SystemExit("ERREUR auto-test HTTP : cadeau absent ou altéré accepté.")
 
     portal = "/projets/jeux/"
     if not validate_portal_page(portal, {"Content-Type": "text/html"}, "<html>OK</html>"):
