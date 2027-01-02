@@ -23,6 +23,8 @@ REQUIRED_PUBLIC_ROUTES = {
     f'{BASE_URL}/projets/sinjira/monde-parallele/',
 }
 REQUIRED_OFFLINE_ROUTES = {
+    '/projets/jeux/',
+    '/projets/serveurs-jeux/',
     '/projets/sinjira/communaute/',
     '/projets/sinjira/monde-parallele/',
 }
@@ -208,6 +210,15 @@ def validate_service_worker(errors: list[str]) -> None:
     refs = re.findall(r"['\"]([^'\"]+)['\"]", match.group(1))
     if not refs:
         errors.append('sw.js: liste CORE vide.')
+    if '/assets/css/personal-project-portals-v1.css' not in refs:
+        errors.append('sw.js CORE omet le style des portails indépendants.')
+    if len(refs) != len(set(refs)):
+        errors.append('sw.js CORE contient des doublons.')
+    for raw in refs:
+        if not raw.startswith('/') or raw.startswith('//') or '?' in raw or '#' in raw:
+            errors.append('sw.js CORE: chemin public local exact requis.')
+        if raw.lower().startswith(('/app/', '/compte/', '/admin/', '/histoire-de-vie/', '/supabase/')) or raw.lower().endswith('.pdf'):
+            errors.append('sw.js CORE: document privé ou PDF interdit.')
     missing_offline = sorted(REQUIRED_OFFLINE_ROUTES - set(refs))
     if missing_offline:
         errors.append('sw.js CORE omet des espaces SINJIRA™ majeurs: ' + ', '.join(missing_offline))

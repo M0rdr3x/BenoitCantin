@@ -404,3 +404,33 @@ test('précache : échec de stockage attend les écritures voisines avant nettoy
   assert.equal(finished,3);
   assert.deepEqual([...h.stores.keys()],['another-app-cache',previous]);
 });
+
+test('portails indépendants : pages et style disponibles hors ligne, ancien cache retiré', async () => {
+  const h=harness();
+  h.stores.set('benoitcantin-v24-4-95-public-22',new Map([[ORIGIN+'/',new Response('ancien accueil')]]));
+  await h.lifecycle('install'); await h.lifecycle('activate');
+  assert.equal(h.stores.has('benoitcantin-v24-4-95-public-22'),false);
+  h.writes.length=0; h.setOnline(false);
+  for (const path of ['/projets/jeux/','/projets/serveurs-jeux/']) {
+    assert.equal(await (await h.request(path,{destination:'document'})).text(),'precache:'+path);
+    assert.equal(await (await h.request(path+'?session=fictive',{destination:'document'})).text(),'precache:/offline.html');
+  }
+  const css='/assets/css/personal-project-portals-v1.css';
+  assert.equal(await (await h.request(css+'?v=1',{destination:'style'})).text(),'precache:'+css);
+  const before=h.requests.length;
+  assert.equal(await h.request('https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau'),undefined);
+  assert.equal(h.requests.length,before);
+  assert.equal((await h.request('/assets/media/roman-prive.pdf',{destination:''})).type,'error');
+  assert.equal(await (await h.request('/compte/',{destination:'document'})).text(),'precache:/offline.html');
+  assert.equal(h.writes.length,0);
+});
+test('portail indépendant non admissible : installation refusée, ancien cache préservé', async () => {
+  const h=harness(), previous='benoitcantin-v24-4-95-public-22';
+  h.stores.set(previous,new Map());
+  h.setReply(req=>new URL(req.url).pathname==='/projets/serveurs-jeux/'
+    ? new Response('private',{headers:{'Cache-Control':'private, no-store'}})
+    : new Response('public'));
+  await assert.rejects(h.lifecycle('install'),/précache non admissible/);
+  assert.equal(h.writes.length,0);
+  assert.deepEqual([...h.stores.keys()],['another-app-cache',previous]);
+});
