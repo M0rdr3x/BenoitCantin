@@ -1,0 +1,67 @@
+name: SINJIRA — Preuve du bouton cadeau sur le domaine officiel
+on:
+  push:
+    branches: [verify/a1-gift-home-20270102]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Observer l'accueil public sans identifiants
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          import urllib.error
+          from html.parser import HTMLParser
+          URL = 'https://www.benoitcantin.com/'
+          TARGET = 'https://gpvivleexywljowcqkru.supabase.co/functions/v1/download-livre-i-cadeau'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          class Gift(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.depth = 0
+                  self.sections = 0
+                  self.links = []
+                  self.timer = False
+                  self.release = False
+                  self.script = False
+              def handle_starttag(self, tag, pairs):
+                  attrs = dict(pairs)
+                  if tag == 'script' and 'sinjira-nouvel-an-2027.js' in attrs.get('src',''):
+                      self.script = True
+                  if tag == 'section':
+                      if self.depth:
+                          self.depth += 1
+                      elif attrs.get('id') == 'sinjira-nouvel-an':
+                          self.depth = 1
+                          self.sections += 1
+                          self.release = attrs.get('data-ny-release') == 'gift-v1'
+                  if self.depth:
+                      if 'ny-clock' in (attrs.get('class') or '').split() or 'data-ny-status' in attrs:
+                          self.timer = True
+                      if tag == 'a':
+                          self.links.append(('data-ny-download' in attrs,attrs.get('href'),attrs.get('rel')))
+              def handle_endtag(self, tag):
+                  if tag == 'section' and self.depth:
+                      self.depth -= 1
+          opener = urllib.request.build_opener(NoRedirect())
+          try:
+              with opener.open(urllib.request.Request(URL, headers={'Accept':'text/html','Cache-Control':'no-cache'}), timeout=20) as response:
+                  assert response.status == 200 and response.headers.get_content_type() == 'text/html', 'Accueil HTTP/MIME non conforme'
+                  data = response.read(4194305)
+                  assert len(data) <= 4194304, 'Corps trop volumineux'
+          except urllib.error.HTTPError as error:
+              with error:
+                  print('ECHEC accueil HTTP ' + str(error.code))
+              raise SystemExit(1)
+          p = Gift()
+          p.feed(data.decode('utf-8'))
+          print('Accueil HTTP 200; section=' + str(p.sections) + '; marqueur=' + str(p.release) + '; compteur=' + str(p.timer) + '; ancien script=' + str(p.script))
+          ok = p.sections == 1 and p.release and not p.timer and not p.script and p.links == [(True,TARGET,'noreferrer')]
+          print('PASS bouton cadeau natif exact' if ok else 'ECHEC bouton cadeau absent ou non conforme')
+          raise SystemExit(0 if ok else 1)
+          PY
