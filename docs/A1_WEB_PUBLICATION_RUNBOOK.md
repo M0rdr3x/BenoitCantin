@@ -18,7 +18,7 @@ Manifeste du candidat (event=push, deployed=false, SHA exact ci-dessus) :
 | Production | portails-production-06a194c50b33.zip | 727 | 39398680 | `3bff137c24c6909882e7d6d3f805dc24285182f8b61c7654b3bddd524fa3cf18` |
 | Preview | portails-preview-06a194c50b33.zip | 727 | 39398681 | `45ea83fbfd2228af16080d78a8cc009a93e113bc6d403753b92c760293a8325d` |
 
-Le [contrôle anonyme du cadeau](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53306332150/job/165083312732) du 2 janvier 2027 à 13:50:46 UTC confirme HTTP 200, application/pdf, pièce jointe, nosniff, taille exacte et SHA-256 du maître, refus POST 405 et paramètre GET 404. La fonction dédiée version 1 est active, sans changement des droits du coffre. Cette preuve ne prouve pas l'affichage du bouton sur le domaine officiel.
+Le [contrôle anonyme du cadeau](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53306332150/job/165083312732) du 2 janvier 2027 à 13:50:46 UTC confirme HTTP 200, application/pdf, pièce jointe, nosniff, taille exacte et SHA-256 du maître, refus POST 405 et paramètre GET 404. La fonction dédiée version 1 est active, sans changement des droits du coffre. Cette preuve ne prouve pas l'affichage du bouton sur le domaine officiel. Le [relevé indépendant de l'accueil](https://github.com/M0rdr3x/BenoitCantin/actions/runs/53307715188/job/165087632313) du 2 janvier 2027 à 14:03:14 UTC confirme HTTP 200, une section cadeau, marqueur gift-v1, absence de compteur et d'ancien script, bouton natif vers l'URL exacte. Le contrat HTTP permanent doit désormais refuser un accueil qui perd ce bouton ou réintroduit le compteur. Il ne télécharge pas le PDF à chaque sondage, afin de limiter le trafic ; la preuve binaire distincte reste exigée.
 
 ## 2. Conditions opérateur avant tout envoi
 
